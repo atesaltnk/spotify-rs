@@ -1,0 +1,425 @@
+// Renkler ve simgeler. Simgelerin hepsi bu proje için çizildi (16x16 ve 24x24 kutular);
+// kalp, Material Icons "favorite" yolundan uyarlandı (Apache 2.0).
+
+export global Theme {
+    out property <color> bg: #000000;
+    out property <color> panel: #121212;
+    out property <color> elevated: #1f1f1f;
+    out property <color> elevated-hi: #2a2a2a;
+    out property <color> text: #ffffff;
+    out property <color> sub: #b3b3b3;
+    out property <color> dim: #ffffff4d;
+    out property <color> green: #1ed760;
+    out property <color> green-hi: #3be477;
+    out property <color> hover: #ffffff1a;
+    out property <color> card-hover: #ffffff0f;
+    out property <color> chip: #ffffff12;
+    out property <color> chip-hi: #ffffff24;
+    out property <color> line: #ffffff1a;
+    out property <color> bar-bg: #ffffff4d;
+    out property <color> placeholder: #282828;
+    // Çok satırlı metinlerde satır aralığı: Spotify'ın "normal" satırı 1,37 em, Figtree'ninki 1,2 em.
+    out property <float> leading: 1.14;
+}
+
+export component IcPlay inherits Path {
+    in property <brush> color: #ffffff;
+    width: 16px; height: 16px;
+    viewbox-width: 16; viewbox-height: 16;
+    fill: color;
+    commands: "M4.2 1.9 L13.6 7.3 C14.15 7.62 14.15 8.38 13.6 8.7 L4.2 14.1 C3.65 14.42 3 14.02 3 13.4 L3 2.6 C3 1.98 3.65 1.58 4.2 1.9 Z";
+}
+
+export component IcPause inherits Path {
+    in property <brush> color: #ffffff;
+    width: 16px; height: 16px;
+    viewbox-width: 16; viewbox-height: 16;
+    fill: color;
+    commands: "M3.6 1.5 H5.4 C5.98 1.5 6.4 1.92 6.4 2.5 V13.5 C6.4 14.08 5.98 14.5 5.4 14.5 H3.6 C3.02 14.5 2.6 14.08 2.6 13.5 V2.5 C2.6 1.92 3.02 1.5 3.6 1.5 Z M10.6 1.5 H12.4 C12.98 1.5 13.4 1.92 13.4 2.5 V13.5 C13.4 14.08 12.98 14.5 12.4 14.5 H10.6 C10.02 14.5 9.6 14.08 9.6 13.5 V2.5 C9.6 1.92 10.02 1.5 10.6 1.5 Z";
+}
+
+export component IcNext inherits Path {
+    in property <brush> color: #ffffff;
+    width: 16px; height: 16px;
+    viewbox-width: 16; viewbox-height: 16;
+    fill: color;
+    commands: "M2 2.4 C2 1.8 2.65 1.45 3.15 1.75 L11 7.35 C11.45 7.65 11.45 8.35 11 8.65 L3.15 14.25 C2.65 14.55 2 14.2 2 13.6 Z M12.6 1.5 H13.4 C13.75 1.5 14 1.75 14 2.1 V13.9 C14 14.25 13.75 14.5 13.4 14.5 H12.6 C12.25 14.5 12 14.25 12 13.9 V2.1 C12 1.75 12.25 1.5 12.6 1.5 Z";
+}
+
+export component IcPrev inherits Path {
+    in property <brush> color: #ffffff;
+    width: 16px; height: 16px;
+    viewbox-width: 16; viewbox-height: 16;
+    fill: color;
+    commands: "M14 2.4 C14 1.8 13.35 1.45 12.85 1.75 L5 7.35 C4.55 7.65 4.55 8.35 5 8.65 L12.85 14.25 C13.35 14.55 14 14.2 14 13.6 Z M3.4 1.5 H2.6 C2.25 1.5 2 1.75 2 2.1 V13.9 C2 14.25 2.25 14.5 2.6 14.5 H3.4 C3.75 14.5 4 14.25 4 13.9 V2.1 C4 1.75 3.75 1.5 3.4 1.5 Z";
+}
+
+export component IcShuffle {
+    in property <brush> color: #ffffff;
+    in property <length> thickness: 1.5px;
+    width: 16px; height: 16px;
+    Path {
+        width: 100%; height: 100%;
+        viewbox-width: 16; viewbox-height: 16;
+        stroke: root.color; stroke-width: root.thickness;
+        commands: "M1 4.25 H3.6 C6.8 4.25 8.9 11.75 12.2 11.75 H13 M1 11.75 H3.6 C4.9 11.75 5.9 10.6 6.8 9.2 M9.2 6.8 C10.1 5.4 11 4.25 12.2 4.25 H13";
+    }
+    Path {
+        width: 100%; height: 100%;
+        viewbox-width: 16; viewbox-height: 16;
+        fill: root.color;
+        commands: "M12.3 1.8 L15.4 4.25 L12.3 6.7 Z M12.3 9.3 L15.4 11.75 L12.3 14.2 Z";
+    }
+}
+
+export component IcRepeat {
+    in property <brush> color: #ffffff;
+    in property <bool> one;
+    width: 16px; height: 16px;
+    Path {
+        width: 100%; height: 100%;
+        viewbox-width: 16; viewbox-height: 16;
+        stroke: root.color; stroke-width: 1.5px;
+        commands: "M1.75 9 V7.25 C1.75 5.6 3.1 4.25 4.75 4.25 H12 M14.25 7 V8.75 C14.25 10.4 12.9 11.75 11.25 11.75 H4";
+    }
+    Path {
+        width: 100%; height: 100%;
+        viewbox-width: 16; viewbox-height: 16;
+        fill: root.color;
+        commands: "M11.3 1.8 L14.4 4.25 L11.3 6.7 Z M4.7 9.3 L1.6 11.75 L4.7 14.2 Z";
+    }
+    if one: Rectangle {
+        x: 9px; y: -3px; width: 9px; height: 9px; border-radius: 4.5px;
+        background: root.color;
+        Text { text: "1"; color: #000000; font-size: 7px; font-weight: 900; }
+    }
+}
+
+export component IcPlusCircle inherits Path {
+    in property <brush> color: #ffffff;
+    width: 16px; height: 16px;
+    viewbox-width: 16; viewbox-height: 16;
+    stroke: color; stroke-width: 1.5px;
+    commands: "M8 1.25 A6.75 6.75 0 1 0 8 14.75 A6.75 6.75 0 1 0 8 1.25 Z M8 4.75 V11.25 M4.75 8 H11.25";
+}
+
+export component IcCheckCircle {
+    in property <brush> color: #1ed760;
+    in property <brush> mark: #000000;
+    width: 16px; height: 16px;
+    Path {
+        width: 100%; height: 100%;
+        viewbox-width: 16; viewbox-height: 16;
+        fill: root.color;
+        commands: "M8 0.6 A7.4 7.4 0 1 0 8 15.4 A7.4 7.4 0 1 0 8 0.6 Z";
+    }
+    Path {
+        width: 100%; height: 100%;
+        viewbox-width: 16; viewbox-height: 16;
+        stroke: root.mark; stroke-width: 1.6px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M4.9 8.2 L7 10.3 L11.2 5.9";
+    }
+}
+
+export component IcHome {
+    in property <brush> color: #ffffff;
+    in property <bool> filled;
+    width: 24px; height: 24px;
+    if filled: Path {
+        width: 100%; height: 100%;
+        viewbox-width: 24; viewbox-height: 24;
+        fill: root.color;
+        commands: "M12.63 2.55 C12.27 2.24 11.73 2.24 11.37 2.55 L3.35 9.45 C3.13 9.64 3 9.92 3 10.21 V20 C3 20.55 3.45 21 4 21 H9 V14.5 C9 13.95 9.45 13.5 10 13.5 H14 C14.55 13.5 15 13.95 15 14.5 V21 H20 C20.55 21 21 20.55 21 20 V10.21 C21 9.92 20.87 9.64 20.65 9.45 Z";
+    }
+    if !filled: Path {
+        width: 100%; height: 100%;
+        viewbox-width: 24; viewbox-height: 24;
+        stroke: root.color; stroke-width: 1.8px; stroke-line-join: round;
+        commands: "M12 3.4 L4 10.3 V20.1 H9.6 V14.4 H14.4 V20.1 H20 V10.3 Z";
+    }
+}
+
+export component IcSearch inherits Path {
+    in property <brush> color: #ffffff;
+    width: 24px; height: 24px;
+    viewbox-width: 24; viewbox-height: 24;
+    stroke: color; stroke-width: 2px; stroke-line-cap: round;
+    commands: "M10.5 3.5 A7 7 0 1 0 10.5 17.5 A7 7 0 1 0 10.5 3.5 Z M15.6 15.6 L20.5 20.5";
+}
+
+export component IcSearchSmall inherits Path {
+    in property <brush> color: #ffffff;
+    width: 16px; height: 16px;
+    viewbox-width: 16; viewbox-height: 16;
+    stroke: color; stroke-width: 1.5px; stroke-line-cap: round;
+    commands: "M7 1.75 A5.25 5.25 0 1 0 7 12.25 A5.25 5.25 0 1 0 7 1.75 Z M10.8 10.8 L14.4 14.4";
+}
+
+export component IcBrowse inherits Path {
+    in property <brush> color: #ffffff;
+    width: 24px; height: 24px;
+    viewbox-width: 24; viewbox-height: 24;
+    stroke: color; stroke-width: 1.8px; stroke-line-join: round; stroke-line-cap: round;
+    commands: "M3.75 10.25 H8.6 C8.6 12.1 10.1 13.6 12 13.6 C13.9 13.6 15.4 12.1 15.4 10.25 H20.25 V18.75 C20.25 19.6 19.6 20.25 18.75 20.25 H5.25 C4.4 20.25 3.75 19.6 3.75 18.75 Z M6 6.75 H18 M8 3.75 H16";
+}
+
+export component IcLibrary inherits Path {
+    in property <brush> color: #ffffff;
+    width: 24px; height: 24px;
+    viewbox-width: 24; viewbox-height: 24;
+    stroke: color; stroke-width: 2px; stroke-line-join: round;
+    commands: "M4 3.5 V20.5 M9 3.5 V20.5 M13.6 4.7 L16.6 3.9 L20.9 19.9 L17.9 20.7 Z";
+}
+
+export component IcPlus inherits Path {
+    in property <brush> color: #ffffff;
+    width: 16px; height: 16px;
+    viewbox-width: 16; viewbox-height: 16;
+    stroke: color; stroke-width: 1.5px;
+    commands: "M8 2.5 V13.5 M2.5 8 H13.5";
+}
+
+export component IcArrowRight inherits Path {
+    in property <brush> color: #ffffff;
+    width: 16px; height: 16px;
+    viewbox-width: 16; viewbox-height: 16;
+    stroke: color; stroke-width: 1.5px; stroke-line-join: round;
+    commands: "M2.5 8 H13 M8.75 3.75 L13 8 L8.75 12.25";
+}
+
+export component IcArrowLeft inherits Path {
+    in property <brush> color: #ffffff;
+    width: 16px; height: 16px;
+    viewbox-width: 16; viewbox-height: 16;
+    stroke: color; stroke-width: 1.5px; stroke-line-join: round;
+    commands: "M13.5 8 H3 M7.25 3.75 L3 8 L7.25 12.25";
+}
+
+export component IcChevronLeft inherits Path {
+    in property <brush> color: #ffffff;
+    width: 16px; height: 16px;
+    viewbox-width: 16; viewbox-height: 16;
+    stroke: color; stroke-width: 1.7px; stroke-line-join: round; stroke-line-cap: round;
+    commands: "M10.5 2.75 L5.25 8 L10.5 13.25";
+}
+
+export component IcChevronRight inherits Path {
+    in property <brush> color: #ffffff;
+    width: 16px; height: 16px;
+    viewbox-width: 16; viewbox-height: 16;
+    stroke: color; stroke-width: 1.7px; stroke-line-join: round; stroke-line-cap: round;
+    commands: "M5.5 2.75 L10.75 8 L5.5 13.25";
+}
+
+export component IcList inherits Path {
+    in property <brush> color: #ffffff;
+    width: 16px; height: 16px;
+    viewbox-width: 16; viewbox-height: 16;
+    stroke: color; stroke-width: 1.5px;
+    commands: "M1.5 3.5 H14.5 M1.5 8 H14.5 M1.5 12.5 H14.5";
+}
+
+export component IcClock inherits Path {
+    in property <brush> color: #ffffff;
+    width: 16px; height: 16px;
+    viewbox-width: 16; viewbox-height: 16;
+    stroke: color; stroke-width: 1.4px; stroke-line-cap: round;
+    commands: "M8 1.25 A6.75 6.75 0 1 0 8 14.75 A6.75 6.75 0 1 0 8 1.25 Z M8 4.25 V8 L10.6 9.6";
+}
+
+export component IcMore inherits Path {
+    in property <brush> color: #ffffff;
+    width: 16px; height: 16px;
+    viewbox-width: 16; viewbox-height: 16;
+    fill: color;
+    commands: "M3 6.5 A1.5 1.5 0 1 0 3 9.5 A1.5 1.5 0 1 0 3 6.5 Z M8 6.5 A1.5 1.5 0 1 0 8 9.5 A1.5 1.5 0 1 0 8 6.5 Z M13 6.5 A1.5 1.5 0 1 0 13 9.5 A1.5 1.5 0 1 0 13 6.5 Z";
+}
+
+export component IcVolume {
+    in property <brush> color: #ffffff;
+    in property <int> level: 3; // 0 sessiz, 1 düşük, 2 orta, 3 yüksek
+    width: 16px; height: 16px;
+    Path {
+        width: 100%; height: 100%;
+        viewbox-width: 16; viewbox-height: 16;
+        fill: root.color;
+        commands: "M1.25 5.6 H3.9 L8 2.35 V13.65 L3.9 10.4 H1.25 Z";
+    }
+    Path {
+        visible: root.level >= 1;
+        width: 100%; height: 100%;
+        viewbox-width: 16; viewbox-height: 16;
+        stroke: root.color; stroke-width: 1.4px; stroke-line-cap: round;
+        commands: "M10.3 5.9 C11.3 6.9 11.3 9.1 10.3 10.1";
+    }
+    Path {
+        visible: root.level >= 2;
+        width: 100%; height: 100%;
+        viewbox-width: 16; viewbox-height: 16;
+        stroke: root.color; stroke-width: 1.4px; stroke-line-cap: round;
+        commands: "M12.2 4.2 C14.1 6 14.1 10 12.2 11.8";
+    }
+    Path {
+        visible: root.level >= 3;
+        width: 100%; height: 100%;
+        viewbox-width: 16; viewbox-height: 16;
+        stroke: root.color; stroke-width: 1.4px; stroke-line-cap: round;
+        commands: "M13.9 2.5 C16.5 5.3 16.5 10.7 13.9 13.5";
+    }
+    Path {
+        visible: root.level == 0;
+        width: 100%; height: 100%;
+        viewbox-width: 16; viewbox-height: 16;
+        stroke: root.color; stroke-width: 1.4px; stroke-line-cap: round;
+        commands: "M10.4 5.6 L14.8 10 M14.8 5.6 L10.4 10";
+    }
+}
+
+export component IcNowPlaying {
+    in property <brush> color: #ffffff;
+    width: 16px; height: 16px;
+    Path {
+        width: 100%; height: 100%;
+        viewbox-width: 16; viewbox-height: 16;
+        stroke: root.color; stroke-width: 1.4px;
+        commands: "M2.25 2.75 H13.75 C14.4 2.75 14.75 3.1 14.75 3.75 V12.25 C14.75 12.9 14.4 13.25 13.75 13.25 H2.25 C1.6 13.25 1.25 12.9 1.25 12.25 V3.75 C1.25 3.1 1.6 2.75 2.25 2.75 Z";
+    }
+    Path {
+        width: 100%; height: 100%;
+        viewbox-width: 16; viewbox-height: 16;
+        fill: root.color;
+        commands: "M6.2 5.5 L10.6 8 L6.2 10.5 Z";
+    }
+}
+
+export component IcQueue inherits Path {
+    in property <brush> color: #ffffff;
+    width: 16px; height: 16px;
+    viewbox-width: 16; viewbox-height: 16;
+    stroke: color; stroke-width: 1.4px;
+    commands: "M1.95 2.2 H14.05 V6.6 H1.95 Z M1.25 10.25 H14.75 M1.25 13.75 H14.75";
+}
+
+export component IcX inherits Path {
+    in property <brush> color: #ffffff;
+    width: 16px; height: 16px;
+    viewbox-width: 16; viewbox-height: 16;
+    stroke: color; stroke-width: 1.5px; stroke-line-cap: round;
+    commands: "M3.5 3.5 L12.5 12.5 M12.5 3.5 L3.5 12.5";
+}
+
+// Aşağı ok ve tepsi: indirme / güncelleme.
+export component IcDownload inherits Path {
+    in property <brush> color: #ffffff;
+    width: 16px; height: 16px;
+    viewbox-width: 16; viewbox-height: 16;
+    stroke: color; stroke-width: 1.6px; stroke-line-cap: round; stroke-line-join: round;
+    commands: "M8 1.75 V10.25 M4.5 6.9 L8 10.4 L11.5 6.9 M2 11.75 V14.25 H14 V11.75";
+}
+
+export component IcWinClose inherits Path {
+    in property <brush> color: #ffffff;
+    width: 10px; height: 10px;
+    viewbox-width: 10; viewbox-height: 10;
+    stroke: color; stroke-width: 1px;
+    commands: "M0.5 0.5 L9.5 9.5 M9.5 0.5 L0.5 9.5";
+}
+
+export component IcWinMin inherits Path {
+    in property <brush> color: #ffffff;
+    width: 10px; height: 10px;
+    viewbox-width: 10; viewbox-height: 10;
+    stroke: color; stroke-width: 1px;
+    commands: "M0 5.5 H10";
+}
+
+export component IcWinMax inherits Path {
+    in property <brush> color: #ffffff;
+    in property <bool> restore;
+    width: 10px; height: 10px;
+    viewbox-width: 10; viewbox-height: 10;
+    stroke: color; stroke-width: 1px;
+    commands: "M0.5 0.5 H9.5 V9.5 H0.5 Z";
+}
+
+export component IcWinRestore inherits Path {
+    in property <brush> color: #ffffff;
+    width: 10px; height: 10px;
+    viewbox-width: 10; viewbox-height: 10;
+    stroke: color; stroke-width: 1px;
+    commands: "M0.5 2.5 H7.5 V9.5 H0.5 Z M2.5 2.5 V0.5 H9.5 V7.5 H7.5";
+}
+
+export component IcHeart inherits Path {
+    in property <brush> color: #ffffff;
+    width: 24px; height: 24px;
+    viewbox-width: 24; viewbox-height: 24;
+    fill: color;
+    commands: "M12 21.35 L10.55 20.03 C5.4 15.36 2 12.28 2 8.5 C2 5.42 4.42 3 7.5 3 C9.24 3 10.91 3.81 12 5.09 C13.09 3.81 14.76 3 16.5 3 C19.58 3 22 5.42 22 8.5 C22 12.28 18.6 15.36 13.45 20.04 Z";
+}
+
+export component IcNote {
+    in property <brush> color: #7f7f7f;
+    in property <length> thickness: 1.8px;
+    width: 24px; height: 24px;
+    Path {
+        width: 100%; height: 100%;
+        viewbox-width: 24; viewbox-height: 24;
+        stroke: root.color; stroke-width: root.thickness; stroke-line-join: round;
+        commands: "M9 17.5 V5 L20 3 V15.5";
+    }
+    Path {
+        width: 100%; height: 100%;
+        viewbox-width: 24; viewbox-height: 24;
+        stroke: root.color; stroke-width: root.thickness;
+        commands: "M6 14.5 A3 3 0 1 0 6 20.5 A3 3 0 1 0 6 14.5 Z M17 12.5 A3 3 0 1 0 17 18.5 A3 3 0 1 0 17 12.5 Z";
+    }
+}
+
+export component IcUser inherits Path {
+    in property <brush> color: #7f7f7f;
+    in property <length> thickness: 1.8px;
+    width: 24px; height: 24px;
+    viewbox-width: 24; viewbox-height: 24;
+    stroke: color; stroke-width: thickness; stroke-line-cap: round;
+    commands: "M12 3.5 A4.25 4.25 0 1 0 12 12 A4.25 4.25 0 1 0 12 3.5 Z M3.75 21 C3.75 16.5 7.5 14 12 14 C16.5 14 20.25 16.5 20.25 21";
+}
+
+export component IcSpeaker {
+    in property <brush> color: #1ed760;
+    width: 16px; height: 16px;
+    IcVolume { color: root.color; level: 3; }
+}
+
+export component IcVerified {
+    width: 24px; height: 24px;
+    Path {
+        width: 100%; height: 100%;
+        viewbox-width: 24; viewbox-height: 24;
+        fill: #4cb3ff;
+        commands: "M12 1.5 L14.6 3.4 L17.8 3.3 L18.8 6.4 L21.4 8.3 L20.4 11.4 L21.4 14.5 L18.8 16.4 L17.8 19.5 L14.6 19.4 L12 21.3 L9.4 19.4 L6.2 19.5 L5.2 16.4 L2.6 14.5 L3.6 11.4 L2.6 8.3 L5.2 6.4 L6.2 3.3 L9.4 3.4 Z";
+    }
+    Path {
+        width: 100%; height: 100%;
+        viewbox-width: 24; viewbox-height: 24;
+        stroke: #ffffff; stroke-width: 2px; stroke-line-cap: round; stroke-line-join: round;
+        commands: "M7.8 11.6 L10.6 14.3 L16.2 8.6";
+    }
+}
+
+// Çalan parçanın yanında duran küçük ekolayzer: çubuklar `phase` değiştikçe oynar.
+export component Equalizer {
+    in property <int> phase;
+    in property <bool> active: true;
+    in property <brush> color: #1ed760;
+    width: 14px; height: 14px;
+    property <[float]> h1: [0.45, 0.9, 0.6, 1.0, 0.35, 0.75];
+    property <[float]> h2: [0.95, 0.4, 0.8, 0.5, 1.0, 0.6];
+    property <[float]> h3: [0.6, 1.0, 0.35, 0.85, 0.55, 0.95];
+    property <[float]> h4: [0.8, 0.55, 1.0, 0.4, 0.7, 0.45];
+    property <int> p: active ? Math.mod(phase, 6) : 0;
+    Rectangle { x: 0px; width: 2.5px; height: root.height * (root.active ? root.h1[root.p] : 0.4); y: root.height - self.height; background: root.color; border-radius: 1px; }
+    Rectangle { x: 3.8px; width: 2.5px; height: root.height * (root.active ? root.h2[root.p] : 0.7); y: root.height - self.height; background: root.color; border-radius: 1px; }
+    Rectangle { x: 7.6px; width: 2.5px; height: root.height * (root.active ? root.h3[root.p] : 0.55); y: root.height - self.height; background: root.color; border-radius: 1px; }
+    Rectangle { x: 11.4px; width: 2.5px; height: root.height * (root.active ? root.h4[root.p] : 0.85); y: root.height - self.height; background: root.color; border-radius: 1px; }
+}

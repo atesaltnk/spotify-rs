@@ -1,0 +1,380 @@
+// Küçük yardımcılar: yapılandırma klasörü, günlük, URL kodlama, Türkçe tarih/süre biçimleri, renk.
+
+use std::{
+    fs::File,
+    io::Write,
+    path::PathBuf,
+    sync::Mutex,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+pub fn config_dir() -> PathBuf {
+    let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    base.join("spotify-rs")
+}
+
+pub fn load_client_id() -> Option<String> {
+    if let Ok(v) = std::env::var("SPOTIFY_CLIENT_ID") {
+        if !v.trim().is_empty() {
+            return Some(v.trim().to_string());
+        }
+    }
+    let txt = std::fs::read_to_string(config_dir().join("config.json")).ok()?;
+    let v: serde_json::Value = serde_json::from_str(txt.trim_start_matches('\u{feff}')).ok()?;
+    v.get("client_id")?.as_str().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+static LOG: Mutex<Option<File>> = Mutex::new(None);
+
+pub fn log_init() {
+    let dir = config_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    if let Ok(f) = File::create(dir.join("log.txt")) {
+        *LOG.lock().unwrap() = Some(f);
+    }
+}
+
+/// Günlüğe yazar. Erişim anahtarları buraya asla yazılmaz.
+pub fn log(msg: impl AsRef<str>) {
+    let s = now_secs();
+    let line = format!("[{:02}:{:02}:{:02}] {}\n", (s / 3600) % 24, (s / 60) % 60, s % 60, msg.as_ref());
+    if cfg!(debug_assertions) {
+        eprint!("{line}");
+    }
+    if let Ok(mut g) = LOG.lock() {
+        if let Some(f) = g.as_mut() {
+            let _ = f.write_all(line.as_bytes());
+        }
+    }
+}
+
+/// Spotify'ın şarkı şifre anahtarı isteğini reddettiği ya da yanıtsız bıraktığı durumların
+/// sayısı (librespot "audio key" hatası). Oynatıcı bunu görünce şarkı atlamayı bırakır.
+pub static KEY_REFUSALS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// librespot'un kendi uyarı ve hatalarını günlüğe aktarır. Ayrıntılı iz kayıtları (anahtar
+/// içerebilirler) alınmaz: yalnız uyarı ve üstü, oynatıcı için bilgi düzeyi de.
+struct LibLog;
+
+impl ::log::Log for LibLog {
+    fn enabled(&self, m: &::log::Metadata) -> bool {
+        let t = m.target();
+        t.starts_with("librespot")
+            && (m.level() <= ::log::Level::Warn || (t.starts_with("librespot_playback") && m.level() <= ::log::Level::Info))
+    }
+
+    fn log(&self, r: &::log::Record) {
+        if self.enabled(r.metadata()) {
+            if r.level() == ::log::Level::Error && r.target().starts_with("librespot_core::audio_key") {
+                KEY_REFUSALS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+            log(format!("{} {}: {}", r.level(), r.target(), r.args()));
+        }
+    }
+
+    fn flush(&self) {}
+}
+
+static LIB_LOG: LibLog = LibLog;
+
+pub fn lib_log_init() {
+    if ::log::set_logger(&LIB_LOG).is_ok() {
+        ::log::set_max_level(::log::LevelFilter::Info);
+    }
+}
+
+pub fn now_secs() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+/// RFC 3986 yüzde kodlaması (yalnız ayrılmamış karakterler açık kalır).
+pub fn enc(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 3);
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+pub fn dec(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => out.push(b' '),
+            b'%' if i + 2 < bytes.len() => {
+                let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok());
+                match hex {
+                    Some(v) => {
+                        out.push(v);
+                        i += 2;
+                    }
+                    None => out.push(b'%'),
+                }
+            }
+            c => out.push(c),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+pub fn fmt_ms(ms: u64) -> String {
+    let s = ms / 1000;
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, (s / 60) % 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
+}
+
+/// Liste toplam süresi: "yaklaşık 3 sa. 15 dk." ya da "45 dk. 3 sn."
+pub fn fmt_total(ms: u64) -> String {
+    let s = ms / 1000;
+    if s >= 3600 {
+        let m = (s / 60) % 60;
+        if m == 0 { format!("yaklaşık {} sa.", s / 3600) } else { format!("yaklaşık {} sa. {} dk.", s / 3600, m) }
+    } else {
+        format!("{} dk. {} sn.", s / 60, s % 60)
+    }
+}
+
+/// 1234 -> "1.234"
+pub fn num(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push('.');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe - 719468
+}
+
+fn civil_from_days(z: i64) -> (i64, i64, i64) {
+    let z = z + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+/// "2024-03-05T12:34:56Z" ya da "2024-03-05" -> unix saniyesi
+pub fn parse_iso(s: &str) -> Option<i64> {
+    let y: i64 = s.get(0..4)?.parse().ok()?;
+    let m: i64 = s.get(5..7).and_then(|v| v.parse().ok()).unwrap_or(1);
+    let d: i64 = s.get(8..10).and_then(|v| v.parse().ok()).unwrap_or(1);
+    let (hh, mm, ss): (i64, i64, i64) = if s.len() >= 19 {
+        (s.get(11..13)?.parse().ok()?, s.get(14..16)?.parse().ok()?, s.get(17..19)?.parse().ok()?)
+    } else {
+        (0, 0, 0)
+    };
+    Some(days_from_civil(y, m, d) * 86400 + hh * 3600 + mm * 60 + ss)
+}
+
+const MONTHS: [&str; 12] = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
+
+pub fn date_str(ts: i64) -> String {
+    let (y, m, d) = civil_from_days(ts.div_euclid(86400));
+    format!("{d} {} {y}", MONTHS[((m - 1).clamp(0, 11)) as usize])
+}
+
+/// Eklenme tarihi: yakın zaman için "3 gün önce", eskiler için "5 Kas 2025".
+pub fn fmt_added(ts: i64, now: i64) -> String {
+    if ts <= 0 {
+        return String::new();
+    }
+    let diff = now - ts;
+    if diff < 0 {
+        return date_str(ts);
+    }
+    if diff < 3600 {
+        return format!("{} dakika önce", (diff / 60).max(1));
+    }
+    if diff < 86400 {
+        return format!("{} saat önce", diff / 3600);
+    }
+    if diff < 7 * 86400 {
+        return format!("{} gün önce", diff / 86400);
+    }
+    if diff < 30 * 86400 {
+        return format!("{} hafta önce", diff / (7 * 86400));
+    }
+    date_str(ts)
+}
+
+pub fn year_of(release_date: &str) -> String {
+    release_date.get(0..4).unwrap_or("").to_string()
+}
+
+const MONTHS_LONG: [&str; 12] =
+    ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+
+/// Albüm sayfasının altındaki çıkış tarihi: "6 Ağustos 2021", "Ağustos 2021" ya da "2021".
+pub fn fmt_release(date: &str, precision: &str) -> String {
+    let y = date.get(0..4).unwrap_or("");
+    let m: usize = date.get(5..7).and_then(|v| v.parse().ok()).unwrap_or(0);
+    let d: u32 = date.get(8..10).and_then(|v| v.parse().ok()).unwrap_or(0);
+    let month = m.checked_sub(1).and_then(|i| MONTHS_LONG.get(i));
+    match (precision, month) {
+        ("day", Some(mn)) if d > 0 => format!("{d} {mn} {y}"),
+        ("day" | "month", Some(mn)) => format!("{mn} {y}"),
+        _ => y.to_string(),
+    }
+}
+
+/// Türkçe kurallarına yakın küçük harf (aramada eşleştirme için).
+pub fn tr_lower(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            'I' => 'ı',
+            'İ' => 'i',
+            c => c.to_lowercase().next().unwrap_or(c),
+        })
+        .collect()
+}
+
+/// Spotify açıklamalarındaki HTML etiketlerini ve varlıklarını temizler.
+pub fn clean_desc(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut in_tag = false;
+    for c in s.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
+    out.replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#x27;", "'")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&#x2F;", "/")
+        .replace("&nbsp;", " ")
+        .trim()
+        .to_string()
+}
+
+fn rgb_to_hsl(r: f64, g: f64, b: f64) -> (f64, f64, f64) {
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let l = (max + min) / 2.0;
+    if (max - min).abs() < 1e-9 {
+        return (0.0, 0.0, l);
+    }
+    let d = max - min;
+    let s = if l > 0.5 { d / (2.0 - max - min) } else { d / (max + min) };
+    let h = if max == r {
+        (g - b) / d + if g < b { 6.0 } else { 0.0 }
+    } else if max == g {
+        (b - r) / d + 2.0
+    } else {
+        (r - g) / d + 4.0
+    } / 6.0;
+    (h, s, l)
+}
+
+fn hsl_to_rgb(h: f64, s: f64, l: f64) -> (f64, f64, f64) {
+    if s <= 0.0 {
+        return (l, l, l);
+    }
+    let q = if l < 0.5 { l * (1.0 + s) } else { l + s - l * s };
+    let p = 2.0 * l - q;
+    let f = |mut t: f64| {
+        if t < 0.0 {
+            t += 1.0;
+        }
+        if t > 1.0 {
+            t -= 1.0;
+        }
+        if t < 1.0 / 6.0 {
+            p + (q - p) * 6.0 * t
+        } else if t < 0.5 {
+            q
+        } else if t < 2.0 / 3.0 {
+            p + (q - p) * (2.0 / 3.0 - t) * 6.0
+        } else {
+            p
+        }
+    };
+    (f(h + 1.0 / 3.0), f(h), f(h - 1.0 / 3.0))
+}
+
+/// Kapak resminden başlık zemini için baskın renk: doygun ve orta parlaklıktaki
+/// pikseller ağırlıklı; sonuç beyaz yazının okunacağı koyulukta tutulur.
+pub fn dominant(rgba: &[u8]) -> (u8, u8, u8) {
+    let (mut r, mut g, mut b, mut wsum) = (0f64, 0f64, 0f64, 0f64);
+    for px in rgba.chunks_exact(4).step_by(3) {
+        let (pr, pg, pb) = (px[0] as f64 / 255.0, px[1] as f64 / 255.0, px[2] as f64 / 255.0);
+        let (_, s, l) = rgb_to_hsl(pr, pg, pb);
+        let w = 0.04 + s * (1.0 - (l - 0.5).abs() * 1.6).max(0.0);
+        r += pr * w;
+        g += pg * w;
+        b += pb * w;
+        wsum += w;
+    }
+    if wsum <= 0.0 {
+        return (83, 83, 83);
+    }
+    let (h, s, l) = rgb_to_hsl(r / wsum, g / wsum, b / wsum);
+    let (r, g, b) = hsl_to_rgb(h, s.min(0.72), l.clamp(0.24, 0.42));
+    ((r * 255.0).round() as u8, (g * 255.0).round() as u8, (b * 255.0).round() as u8)
+}
+
+/// Basit karıştırıcı (xorshift); karıştırma sırası için yeterli.
+pub struct Rng(u64);
+
+impl Default for Rng {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Rng {
+    pub fn new() -> Self {
+        let mut seed = [0u8; 8];
+        let _ = getrandom::fill(&mut seed);
+        let s = u64::from_le_bytes(seed) ^ (now_secs() as u64).wrapping_mul(0x9E3779B97F4A7C15);
+        Rng(if s == 0 { 0x2545F4914F6CDD1D } else { s })
+    }
+    pub fn next(&mut self) -> u64 {
+        let mut x = self.0;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.0 = x;
+        x
+    }
+    pub fn below(&mut self, n: usize) -> usize {
+        if n == 0 { 0 } else { (self.next() % n as u64) as usize }
+    }
+    pub fn shuffle<T>(&mut self, v: &mut [T]) {
+        for i in (1..v.len()).rev() {
+            let j = self.below(i + 1);
+            v.swap(i, j);
+        }
+    }
+}

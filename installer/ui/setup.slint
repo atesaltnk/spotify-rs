@@ -1,0 +1,298 @@
+// spotify-rs kurulum sihirbazı. Uygulamanın görünüşüyle aynı: koyu zemin, Figtree, yeşil hap
+// düğmeler, yuvarlak köşeli saydam pencere. Sayfalar: welcome | progress | done | error.
+
+import "../../ui/fonts/Figtree-Regular.ttf";
+import "../../ui/fonts/Figtree-Bold.ttf";
+import "../../ui/fonts/Figtree-ExtraBold.ttf";
+
+import { Theme, IcWinClose, IcCheckCircle } from "../../ui/icons.slint";
+
+component Title inherits Text {
+    font-weight: 700;
+    color: Theme.text;
+    letter-spacing: self.font-size * (self.font-weight >= 800 ? -0.023 : -0.029);
+}
+
+component Pill inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary: true;
+    in property <bool> enabled: true;
+    in property <length> pad: 32px;
+    callback clicked();
+    height: 48px;
+    width: max(112px, t.preferred-width + 2 * root.pad);
+    border-radius: self.height / 2;
+    background: root.primary ? (ta.has-hover && root.enabled ? Theme.green-hi : Theme.green) : #ffffff00;
+    border-width: root.primary ? 0px : 1px;
+    border-color: ta.has-hover ? #ffffff : #7c7c7c;
+    opacity: root.enabled ? 1 : 0.5;
+    t := Text {
+        text: root.text;
+        color: root.primary ? #000000 : #ffffff;
+        font-size: root.height >= 48px ? 16px : 14px;
+        font-weight: 700;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Check {
+    in-out property <bool> checked: true;
+    in property <string> text;
+    height: 28px;
+    width: 18px + 12px + label.preferred-width;
+    Rectangle {
+        x: 0px; y: (parent.height - self.height) / 2;
+        width: 18px; height: 18px; border-radius: 3px;
+        background: root.checked ? (ta.has-hover ? Theme.green-hi : Theme.green) : #ffffff00;
+        border-width: root.checked ? 0px : 1px;
+        border-color: ta.has-hover ? #ffffff : #878787;
+        if root.checked: Path {
+            width: 12px; height: 12px;
+            viewbox-width: 12; viewbox-height: 12;
+            stroke: #000000; stroke-width: 2px; stroke-line-cap: round; stroke-line-join: round;
+            commands: "M2.2 6.4 L5 9.2 L10 3.4";
+        }
+    }
+    label := Text {
+        x: 30px; height: 100%;
+        text: root.text; color: Theme.text; font-size: 14px; vertical-alignment: center;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.checked = !root.checked; }
+    }
+}
+
+component Progress inherits Rectangle {
+    in property <float> value;
+    height: 4px;
+    border-radius: 2px;
+    background: #4d4d4d;
+    Rectangle {
+        x: 0px; y: 0px;
+        width: parent.width * clamp(root.value, 0, 1);
+        height: 100%;
+        border-radius: 2px;
+        background: Theme.green;
+        animate width { duration: 250ms; easing: ease-out; }
+    }
+}
+
+export component SetupWindow inherits Window {
+    title: "spotify-rs kurulumu";
+    width: 600px;
+    height: 460px;
+    background: transparent;
+    no-frame: true;
+    default-font-family: "Figtree";
+    default-font-size: 14px;
+
+    in-out property <string> page: "welcome";
+    // install: ilk kurulum | reinstall: kurulu olanın üstüne | update: uygulamanın başlattığı güncelleme
+    in property <string> mode: "install";
+    in property <string> version;
+    in property <string> old-version;
+    in-out property <string> dir;
+    in-out property <bool> desktop: true;
+    in-out property <bool> start-menu: true;
+    in-out property <bool> launch: true;
+    in property <bool> running;
+    in property <float> progress;
+    in property <string> status;
+    in property <string> error;
+
+    callback install();
+    callback browse();
+    callback finish();
+    callback cancel();
+
+    property <length> pad: 48px;
+    property <length> inner: root.width - 2 * root.pad;
+    property <length> bottom: root.height - 40px - 48px;
+    property <string> verb: root.mode == "install" ? "kur" : root.old-version == root.version ? "yeniden kur" : "güncelle";
+
+    Rectangle {
+        border-radius: 8px;
+        clip: true;
+        background: @linear-gradient(180deg, #1b3a27 0%, #121212 58%);
+
+        WindowMoveArea {
+            x: 0px; y: 0px; width: root.width - 46px; height: 40px;
+        }
+        Rectangle {
+            x: root.width - 46px; y: 0px; width: 46px; height: 32px;
+            background: cta.has-hover && cta.enabled ? #e81123 : #ffffff00;
+            opacity: cta.enabled ? 1 : 0.4;
+            IcWinClose { color: Theme.text; }
+            cta := TouchArea {
+                enabled: root.page != "progress";
+                clicked => {
+                    if root.page == "done" {
+                        root.finish();
+                    } else {
+                        root.cancel();
+                    }
+                }
+            }
+        }
+
+        // ---- karşılama
+        if root.page == "welcome": Rectangle {
+            Image {
+                x: root.pad; y: 48px; width: 64px; height: 64px;
+                source: @image-url("../../assets/icon.png");
+            }
+            Title {
+                x: root.pad; y: 128px;
+                text: "spotify-rs'i " + root.verb;
+                font-size: 32px; font-weight: 800;
+            }
+            Text {
+                x: root.pad; y: 176px; width: root.inner;
+                text: root.mode == "install"
+                    ? "Hızlı ve hafif bir Spotify istemcisi. Kurulum birkaç saniye sürer, yönetici izni istemez."
+                    : "Yüklü sürüm " + root.old-version + ", yeni sürüm " + root.version + ". Ayarların ve oturumun olduğu gibi kalır.";
+                color: Theme.sub; font-size: 14px; wrap: word-wrap; line-height-factor: Theme.leading;
+            }
+            Text {
+                x: root.pad; y: 232px;
+                text: "Kurulacağı klasör"; color: Theme.text; font-size: 14px; font-weight: 700;
+            }
+            Rectangle {
+                x: root.pad; y: 256px; height: 40px;
+                width: root.mode == "install" ? root.inner - change.width - 12px : root.inner;
+                border-radius: 4px;
+                background: #ffffff12;
+                border-width: 1px;
+                border-color: #ffffff1f;
+                Text {
+                    x: 12px; width: parent.width - 24px;
+                    text: root.dir; color: Theme.text; font-size: 14px; overflow: elide;
+                }
+            }
+            change := Pill {
+                x: root.width - root.pad - self.width; y: 256px; height: 40px;
+                visible: root.mode == "install";
+                primary: false; pad: 20px; text: "Değiştir";
+                clicked => { root.browse(); }
+            }
+            Check {
+                x: root.pad; y: 308px;
+                text: "Masaüstüne kısayol koy";
+                checked <=> root.desktop;
+            }
+            Check {
+                x: root.pad; y: 338px;
+                text: "Başlat menüsüne ekle";
+                checked <=> root.start-menu;
+            }
+            Text {
+                x: root.pad; y: root.bottom; height: 48px; width: root.inner - 260px;
+                text: root.running ? "spotify-rs açık; kurulum başlayınca kapatılacak." : "Sürüm " + root.version;
+                color: Theme.sub; font-size: 12px; wrap: word-wrap; vertical-alignment: center;
+            }
+            HorizontalLayout {
+                x: root.width - root.pad - self.width; y: root.bottom; height: 48px;
+                width: self.preferred-width;
+                spacing: 12px;
+                Pill { primary: false; text: "İptal"; clicked => { root.cancel(); } }
+                Pill {
+                    text: root.mode == "install" ? "Kur" : root.old-version == root.version ? "Yeniden kur" : "Güncelle";
+                    clicked => { root.install(); }
+                }
+            }
+        }
+
+        // ---- kuruluyor
+        if root.page == "progress": Rectangle {
+            Image {
+                x: root.pad; y: 48px; width: 64px; height: 64px;
+                source: @image-url("../../assets/icon.png");
+            }
+            Title {
+                x: root.pad; y: 128px;
+                text: root.mode == "install" ? "spotify-rs kuruluyor" : "spotify-rs güncelleniyor";
+                font-size: 32px; font-weight: 800;
+            }
+            Text {
+                x: root.pad; y: 176px; width: root.inner;
+                text: root.status; color: Theme.sub; font-size: 14px; overflow: elide;
+            }
+            Progress {
+                x: root.pad; y: 216px; width: root.inner;
+                value: root.progress;
+            }
+            Text {
+                x: root.pad; y: 232px; width: root.inner;
+                text: round(root.progress * 100) + "%";
+                color: Theme.sub; font-size: 12px; horizontal-alignment: right;
+            }
+        }
+
+        // ---- bitti
+        if root.page == "done": Rectangle {
+            IcCheckCircle {
+                x: root.pad; y: 48px; width: 64px; height: 64px;
+            }
+            Title {
+                x: root.pad; y: 128px;
+                text: root.mode == "install" ? "Kurulum tamamlandı" : "spotify-rs " + root.version + " kuruldu";
+                font-size: 32px; font-weight: 800;
+            }
+            Text {
+                x: root.pad; y: 176px; width: root.inner;
+                text: root.start-menu && root.desktop ? "spotify-rs'i Başlat menüsünden ya da masaüstündeki kısayoldan açabilirsin."
+                    : root.start-menu ? "spotify-rs'i Başlat menüsünden açabilirsin."
+                    : root.desktop ? "spotify-rs'i masaüstündeki kısayoldan açabilirsin."
+                    : "Uygulama şu klasörde: " + root.dir;
+                color: Theme.sub; font-size: 14px; wrap: word-wrap; line-height-factor: Theme.leading;
+            }
+            Check {
+                x: root.pad; y: 232px;
+                text: "spotify-rs'i şimdi aç";
+                checked <=> root.launch;
+            }
+            Pill {
+                x: root.width - root.pad - self.width; y: root.bottom;
+                text: "Bitir";
+                clicked => { root.finish(); }
+            }
+        }
+
+        // ---- hata
+        if root.page == "error": Rectangle {
+            Image {
+                x: root.pad; y: 48px; width: 64px; height: 64px;
+                source: @image-url("../../assets/icon.png");
+            }
+            Title {
+                x: root.pad; y: 128px;
+                text: root.mode == "install" ? "Kurulum tamamlanamadı" : "Güncelleme tamamlanamadı";
+                font-size: 32px; font-weight: 800;
+            }
+            Text {
+                x: root.pad; y: 176px; width: root.inner; height: root.bottom - 176px - 16px;
+                text: root.error; color: Theme.sub; font-size: 14px; wrap: word-wrap;
+                line-height-factor: Theme.leading; overflow: elide;
+            }
+            HorizontalLayout {
+                x: root.width - root.pad - self.width; y: root.bottom; height: 48px;
+                width: self.preferred-width;
+                spacing: 12px;
+                Pill { primary: false; text: "Kapat"; clicked => { root.cancel(); } }
+                Pill { text: "Tekrar dene"; clicked => { root.install(); } }
+            }
+        }
+    }
+
+    // ince açık kenar çizgisi (uygulamadaki gibi)
+    Rectangle {
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: #ffffff14;
+    }
+}

@@ -1,0 +1,64 @@
+# main'e her push'ta: uygulamayı ve kurulum sihirbazını derler, "build-<n>" sürümü olarak
+# yayınlar. Sürümün yanındaki latest.json'u kurulu uygulamalar okur; kendi derleme
+# numaralarından büyükse üst çubukta "Güncelleme var" düğmesi çıkar (src/update.rs).
+name: Sürüm
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - ".gitignore"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      SPOTIFY_RS_BUILD: ${{ github.run_number }}
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Uygulamayı derle
+        run: cargo build --release --locked -p spotify-rs
+
+      - name: Kurulum sihirbazını derle
+        run: cargo build --release --locked -p spotify-rs-setup
+
+      - name: Sürümü yayınla
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          $n = $env:SPOTIFY_RS_BUILD
+          $tag = "build-$n"
+          $setup = "target/release/spotify-rs-setup.exe"
+          $version = (Get-Item "target/release/spotify-rs.exe").VersionInfo.ProductVersion
+          $notes = if ($env:COMMIT_MSG) { $env:COMMIT_MSG } else { "spotify-rs $version" }
+          $latest = [ordered]@{
+            build   = [int]$n
+            version = $version
+            url     = "https://github.com/${{ github.repository }}/releases/download/$tag/spotify-rs-setup.exe"
+            sha256  = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
+            size    = (Get-Item $setup).Length
+            commit  = "${{ github.sha }}"
+          }
+          $latest | ConvertTo-Json | Set-Content latest.json -Encoding utf8NoBOM
+          Get-Content latest.json
+          $notes | Set-Content notes.md -Encoding utf8NoBOM
+          # Önce taslak: dosyaların hepsi yüklenmeden uygulamalar yarım sürüm görmesin.
+          gh release create $tag $setup latest.json --draft --title "spotify-rs $version" --notes-file notes.md --target "${{ github.sha }}"
+          gh release edit $tag --draft=false --latest
