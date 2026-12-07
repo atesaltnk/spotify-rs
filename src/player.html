@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="strict-origin">
+<title>spotify-rs</title>
+</head>
+<body style="background:#000">
+<script>
+// spotify-rs'in görünmez çalıcı sayfası. Spotify'ın resmî Web Playback SDK'sı burada çalışır;
+// komutlar uygulamadan olay akışıyla (/events) gelir, çalıcının durumu /event ile geri gider.
+(() => {
+  const P = new URLSearchParams(location.search);
+  const K = P.get('k') || '';
+  const V = Math.min(1, Math.max(0, parseFloat(P.get('v') || '0.6') || 0));
+  const D = P.get('d') === '1'; // test kipi: komutlar günlüğe yazılır
+  document.title = 'spotify-rs ' + (P.get('t') || '');
+  const u = p => p + (p.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(K);
+  const post = o => fetch(u('/event'), {
+    method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(o)
+  }).catch(() => {});
+  const log = m => post({type: 'log', msg: String(m).slice(0, 500)});
+  addEventListener('error', e => log('hata: ' + e.message));
+  addEventListener('unhandledrejection', e => log('söz reddedildi: ' + ((e.reason && e.reason.message) || e.reason)));
+
+  // Sayfa yenilense de deneme sayısı unutulmasın.
+  const tries = () => +(sessionStorage.getItem('tries') || 0);
+  const retry = why => {
+    const n = tries();
+    if (n >= 6) { log('vazgeçildi: ' + why); return; }
+    sessionStorage.setItem('tries', n + 1);
+    log('yeniden denenecek (' + (n + 1) + '): ' + why);
+    setTimeout(() => location.reload(), 15000);
+  };
+
+  let player = null, playing = false;
+  // Test kipinde durumların kısa özeti günlüğe yazılır.
+  const brief = s => !s ? 'yok' :
+    (s.paused ? 'dur' : 'çal') + ' konum=' + Math.round(s.position) + ' yük=' + !!s.loading +
+    ' süre=' + Math.round(s.duration) + (s.timestamp ? ' yaş=' + (Date.now() - s.timestamp) : '') + ' ' +
+    ((s.track_window && s.track_window.current_track && s.track_window.current_track.name) || '');
+
+  window.onSpotifyWebPlaybackSDKReady = () => {
+    player = new Spotify.Player({
+      name: 'spotify-rs',
+      volume: V,
+      enableMediaSession: true,
+      getOAuthToken: cb => fetch(u('/token'))
+        .then(r => r.json())
+        .then(j => cb(j.token))
+        .catch(e => log('anahtar alınamadı: ' + e))
+    });
+    player.addListener('ready', ({device_id}) => {
+      sessionStorage.removeItem('tries');
+      post({type: 'ready', device_id});
+    });
+    player.addListener('not_ready', ({device_id}) => post({type: 'not_ready', device_id}));
+    player.addListener('player_state_changed', s => {
+      playing = !!(s && !s.paused);
+      if (D) log('durum: ' + brief(s));
+      post({type: 'state', state: s || null});
+    });
+    for (const k of ['initialization_error', 'authentication_error', 'account_error', 'playback_error']) {
+      player.addListener(k, ({message}) => {
+        post({type: 'error', kind: k, message: message || ''});
+        if (k === 'initialization_error') retry(message);
+      });
+    }
+    player.addListener('autoplay_failed', () => post({type: 'error', kind: 'autoplay_failed', message: ''}));
+    player.connect().then(ok => log('connect: ' + ok));
+  };
+
+  setTimeout(() => { if (!window.Spotify) retry('SDK betiği yüklenmedi'); }, 20000);
+
+  // Uygulamadan gelen komutlar.
+  const run = c => {
+    if (!player) { log('çalıcı hazır değilken komut: ' + c.cmd); return; }
+    if (D) log('komut: ' + JSON.stringify(c));
+    let r;
+    switch (c.cmd) {
+      case 'pause': r = player.pause(); break;
+      case 'resume': r = player.resume(); break;
+      case 'seek': r = player.seek(Math.max(0, c.ms | 0)); break;
+      case 'volume': r = player.setVolume(Math.min(1, Math.max(0, +c.v || 0))); break;
+      case 'state': r = player.getCurrentState().then(s => post({type: 'state', state: s || null})); break;
+      case 'disconnect': r = player.disconnect(); break;
+      default: return;
+    }
+    Promise.resolve(r).then(
+      () => { if (D) log('tamam: ' + c.cmd); },
+      e => log(c.cmd + ' başarısız: ' + ((e && e.message) || e))
+    );
+  };
+
+  // Komutlar uzun yoklamayla alınır: istek, komut gelene (en çok 20 sn) kadar açık kalır.
+  // Uygulama kapanırsa (art arda bağlanılamazsa) sayfa çalıcıyı bırakıp kendini kapatır.
+  (async () => {
+    let lost = 0, first = true;
+    for (;;) {
+      try {
+        const r = await fetch(u('/cmd'), {cache: 'no-store'});
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        if (first && D) log('komut kanalı açık');
+        first = false;
+        lost = 0;
+        for (const c of await r.json()) run(c);
+      } catch (e) {
+        if (++lost >= 6) {
+          if (player) player.disconnect();
+          window.close();
+          return;
+        }
+        await new Promise(res => setTimeout(res, 2000));
+      }
+    }
+  })();
+
+  // Çalarken konumu ara ara bildir; uygulama aradaki süreyi kendisi sayar.
+  setInterval(() => {
+    if (player && playing) player.getCurrentState().then(s => {
+      if (D) log('tik: ' + brief(s));
+      if (s) post({type: 'state', state: s, tick: true});
+    });
+  }, 5000);
+})();
+</script>
+<script src="https://sdk.scdn.co/spotify-player.js"></script>
+</body>
+</html>

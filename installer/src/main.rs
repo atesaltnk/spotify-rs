@@ -1,0 +1,327 @@
+//! spotify-rs kurulum sihirbazı.
+//!
+//! Uygulama exe'si bu dosyanın içinde sıkıştırılmış durur (build.rs). Yönetici izni istemez:
+//! `%LOCALAPPDATA%\Programs\spotify-rs`'e kurar, Başlat menüsü ve masaüstü kısayolu koyar,
+//! Ayarlar > Uygulamalar'a kaldırma kaydı yazar (kaldırmayı uygulamanın kendisi yapar:
+//! `spotify-rs.exe --uninstall`).
+//!
+//! Komut satırı:
+//! - (boş)                 sihirbaz
+//! - `--update --pid N`     uygulamanın başlattığı güncelleme: N kapanınca kurar, uygulamayı yeniden açar
+//! - `--dir YOL`            kurulum klasörü (yoksa kayıtlı kurulum, o da yoksa varsayılan)
+//! - `--silent`             pencere açmadan kur (`--update` ile birlikte de olur)
+//! - `--no-launch`          sessiz güncellemeden sonra uygulamayı açma
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+#[path = "../../src/setupkit.rs"]
+mod setupkit;
+#[path = "../../src/winicon.rs"]
+mod winicon;
+
+mod debug;
+mod shell;
+
+use setupkit::Registration;
+use slint::ComponentHandle;
+use std::{
+    io::Write,
+    path::{Path, PathBuf},
+    rc::Rc,
+    time::Duration,
+};
+
+slint::include_modules!();
+
+const VERSION: &str = env!("SPOTIFY_RS_VERSION");
+static PAYLOAD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/payload.bin"));
+const PAYLOAD_SIZE: &str = env!("SPOTIFY_RS_PAYLOAD_SIZE");
+const FONT_LICENSE: &[u8] = include_bytes!("../../ui/fonts/OFL.txt");
+
+#[derive(Default)]
+struct Args {
+    update: bool,
+    silent: bool,
+    no_launch: bool,
+    wait_pid: Option<u32>,
+    dir: Option<PathBuf>,
+}
+
+fn args() -> Args {
+    let mut a = Args::default();
+    let mut it = std::env::args().skip(1);
+    while let Some(x) = it.next() {
+        match x.as_str() {
+            "--update" => a.update = true,
+            "--silent" => a.silent = true,
+            "--no-launch" => a.no_launch = true,
+            "--pid" => a.wait_pid = it.next().and_then(|v| v.parse().ok()),
+            "--dir" => a.dir = it.next().map(PathBuf::from),
+            _ => {}
+        }
+    }
+    a
+}
+
+#[derive(Clone)]
+struct Plan {
+    dir: PathBuf,
+    desktop: bool,
+    start_menu: bool,
+    /// Güncellemede kısayollara dokunulmaz (kullanıcı silmişse geri gelmesin).
+    shortcuts: bool,
+    wait_pid: Option<u32>,
+}
+
+/// `%TEMP%\spotify-rs-setup.log`: sessiz kurulumun ve güncellemenin tek iz kaydı.
+fn log(msg: &str) {
+    let path = std::env::temp_dir().join("spotify-rs-setup.log");
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(f, "[{VERSION}] {msg}");
+    }
+}
+
+fn main() {
+    shell::init();
+    let a = args();
+    let installed = setupkit::installed();
+    let dir = a
+        .dir
+        .clone()
+        .or_else(|| installed.as_ref().map(|i| i.dir.clone()))
+        .unwrap_or_else(setupkit::default_install_dir);
+    log(&format!("başladı: güncelleme={} sessiz={} klasör={}", a.update, a.silent, dir.display()));
+
+    if a.silent {
+        let first = installed.is_none();
+        let plan = Plan {
+            dir,
+            desktop: if first { true } else { setupkit::desktop_link().is_some_and(|l| l.exists()) },
+            start_menu: true,
+            shortcuts: !a.update,
+            wait_pid: a.wait_pid,
+        };
+        let r = install(&plan, &|_, s| log(s));
+        match &r {
+            Ok(()) => log("kurulum bitti"),
+            Err(e) => log(&format!("HATA: {e}")),
+        }
+        if r.is_ok() && a.update && !a.no_launch {
+            launch(&plan.dir);
+        }
+        std::process::exit(if r.is_ok() { 0 } else { 1 });
+    }
+
+    if let Err(e) = run_ui(a, installed, dir) {
+        log(&format!("pencere açılamadı: {e}"));
+    }
+}
+
+fn run_ui(a: Args, installed: Option<setupkit::Installed>, dir: PathBuf) -> Result<(), slint::PlatformError> {
+    let ui = SetupWindow::new()?;
+    let mode = if a.update {
+        "update"
+    } else if installed.is_some() {
+        "reinstall"
+    } else {
+        "install"
+    };
+    ui.set_mode(mode.into());
+    ui.set_version(VERSION.into());
+    ui.set_old_version(installed.as_ref().map(|i| i.version.clone()).unwrap_or_default().into());
+    ui.set_dir(dir.display().to_string().into());
+    if installed.is_some() {
+        // Yeniden kurulumda var olan kısayollar korunur, olmayanlar zorla eklenmez.
+        ui.set_desktop(setupkit::desktop_link().is_some_and(|l| l.exists()));
+        ui.set_start_menu(setupkit::start_menu_link().is_some_and(|l| l.exists()));
+    }
+    ui.set_running(!setupkit::running(None).is_empty());
+
+    let update = a.update;
+    let wait_pid = a.wait_pid;
+    ui.on_install({
+        let w = ui.as_weak();
+        move || {
+            let Some(ui) = w.upgrade() else { return };
+            let plan = Plan {
+                dir: PathBuf::from(ui.get_dir().as_str()),
+                desktop: ui.get_desktop(),
+                start_menu: ui.get_start_menu(),
+                shortcuts: !update,
+                wait_pid,
+            };
+            ui.set_progress(0.0);
+            ui.set_status("Hazırlanıyor…".into());
+            ui.set_page("progress".into());
+            let w = w.clone();
+            std::thread::spawn(move || {
+                shell::init();
+                let report = |p: f32, s: &str| {
+                    log(s);
+                    let s = s.to_string();
+                    let _ = w.upgrade_in_event_loop(move |ui| {
+                        ui.set_progress(p);
+                        ui.set_status(s.into());
+                    });
+                };
+                let r = install(&plan, &report);
+                if let Err(e) = &r {
+                    log(&format!("HATA: {e}"));
+                }
+                let _ = w.upgrade_in_event_loop(move |ui| match r {
+                    Ok(()) if update => {
+                        launch(&plan.dir);
+                        let _ = slint::quit_event_loop();
+                    }
+                    Ok(()) => ui.set_page("done".into()),
+                    Err(e) => {
+                        ui.set_error(e.into());
+                        ui.set_page("error".into());
+                    }
+                });
+            });
+        }
+    });
+    ui.on_browse({
+        let w = ui.as_weak();
+        move || {
+            let Some(ui) = w.upgrade() else { return };
+            let current = PathBuf::from(ui.get_dir().as_str());
+            if let Some(mut p) = shell::pick_folder(&current) {
+                // Seçilen klasörün içine kendi klasörümüz açılır (masaüstüne dosya dökülmesin).
+                if !p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(setupkit::APP)) {
+                    p.push(setupkit::APP);
+                }
+                ui.set_dir(p.display().to_string().into());
+            }
+        }
+    });
+    ui.on_finish({
+        let w = ui.as_weak();
+        move || {
+            if let Some(ui) = w.upgrade() {
+                if ui.get_launch() {
+                    launch(Path::new(ui.get_dir().as_str()));
+                }
+            }
+            let _ = slint::quit_event_loop();
+        }
+    });
+    ui.on_cancel(|| {
+        let _ = slint::quit_event_loop();
+    });
+
+    if update {
+        ui.invoke_install();
+    }
+
+    // Pencere simgesi (exe'deki çok boyutlu simgeden, uygulamadaki gibi).
+    let icon_timer = Rc::new(slint::Timer::default());
+    {
+        let me = Rc::downgrade(&icon_timer);
+        let mut tries = 0u32;
+        icon_timer.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
+            tries += 1;
+            if winicon::apply() || tries >= 50 {
+                if let Some(t) = me.upgrade() {
+                    t.stop();
+                }
+            }
+        });
+    }
+    let _debug = std::env::var_os("SPOTIFY_RS_SETUP_DEBUG").map(|d| debug::start(&ui, PathBuf::from(d)));
+
+    ui.run()
+}
+
+fn install(p: &Plan, report: &dyn Fn(f32, &str)) -> Result<(), String> {
+    // Her adım kısa bir süre görünsün: kurulum bir saniyeden kısa sürüyor.
+    let step = |v: f32, s: &str| {
+        report(v, s);
+        std::thread::sleep(Duration::from_millis(180));
+    };
+    if let Some(pid) = p.wait_pid {
+        step(0.05, "spotify-rs'in kapanması bekleniyor…");
+        if !setupkit::wait_exit(pid, Duration::from_secs(20)) {
+            setupkit::close_and_wait(&[pid], Duration::from_secs(10));
+        }
+    }
+    // Açık kalan her kopya kapatılır: ikisi aynı oynatıcı profilini kullanamaz.
+    let others = setupkit::running(None);
+    if !others.is_empty() {
+        step(0.08, "spotify-rs kapatılıyor…");
+        if !setupkit::close_and_wait(&others, Duration::from_secs(10)) {
+            return Err("spotify-rs kapatılamadı. Uygulamayı kapatıp tekrar dene.".into());
+        }
+    }
+
+    step(0.15, "Dosyalar açılıyor…");
+    let size: usize = PAYLOAD_SIZE.parse().unwrap_or(0);
+    let data = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(PAYLOAD, size)
+        .map_err(|e| format!("Kurulum dosyası bozuk ({:?}). Yeniden indirip dene.", e.status))?;
+    if data.len() != size {
+        return Err("Kurulum dosyası bozuk (boyut tutmuyor). Yeniden indirip dene.".into());
+    }
+
+    step(0.45, "Dosyalar kopyalanıyor…");
+    let dir = &p.dir;
+    std::fs::create_dir_all(dir).map_err(|e| format!("Klasör oluşturulamadı: {} ({e})", dir.display()))?;
+    let exe = dir.join(setupkit::EXE);
+    let new = dir.join("spotify-rs.exe.new");
+    std::fs::write(&new, &data).map_err(|e| format!("Dosya yazılamadı: {} ({e})", new.display()))?;
+    if exe.exists() && std::fs::remove_file(&exe).is_err() {
+        // Hâlâ çalışan bir exe silinemez ama adı değiştirilebilir; uygulama sonra onu siler.
+        let mut old = dir.join(setupkit::OLD_EXE);
+        if old.exists() && std::fs::remove_file(&old).is_err() {
+            old = dir.join(format!("spotify-rs.old-{}.exe", std::process::id()));
+        }
+        std::fs::rename(&exe, &old).map_err(|e| format!("Eski sürüm değiştirilemedi: {} ({e})", exe.display()))?;
+    }
+    std::fs::rename(&new, &exe).map_err(|e| format!("Dosya yerine konamadı: {} ({e})", exe.display()))?;
+    let lic = dir.join("licenses");
+    let _ = std::fs::create_dir_all(&lic);
+    let _ = std::fs::write(lic.join("Figtree-OFL.txt"), FONT_LICENSE);
+
+    if p.shortcuts {
+        step(0.75, "Kısayollar oluşturuluyor…");
+        for (want, link) in [(p.start_menu, setupkit::start_menu_link()), (p.desktop, setupkit::desktop_link())] {
+            let Some(link) = link else { continue };
+            if want {
+                if let Some(parent) = link.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                shell::create_link(&link, &exe, dir, "spotify-rs")
+                    .map_err(|e| format!("Kısayol oluşturulamadı: {} ({e})", link.display()))?;
+            } else {
+                let _ = std::fs::remove_file(&link);
+            }
+        }
+    }
+
+    step(0.9, "Uygulamalar listesine ekleniyor…");
+    let size_kb = (data.len() / 1024) as u32 + 64;
+    setupkit::register(&Registration { dir, version: VERSION, size_kb })?;
+    report(1.0, "Tamamlandı");
+    std::thread::sleep(Duration::from_millis(300));
+    Ok(())
+}
+
+fn launch(dir: &Path) {
+    let exe = dir.join(setupkit::EXE);
+    let spawn = |flags: u32| {
+        let mut c = std::process::Command::new(&exe);
+        c.current_dir(dir).env_remove("SPOTIFY_RS_SETUP_DEBUG");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            c.creation_flags(flags);
+        }
+        c.spawn()
+    };
+    // Sihirbaz bir iş nesnesindeyse uygulama onunla birlikte kapanmasın (izin yoksa düz açılır).
+    const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+    match spawn(CREATE_BREAKAWAY_FROM_JOB).or_else(|_| spawn(0)) {
+        Ok(_) => log("uygulama açıldı"),
+        Err(e) => log(&format!("uygulama açılamadı: {e}")),
+    }
+}
