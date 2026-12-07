@@ -219,6 +219,11 @@ fn call(ui: &AppWindow, name: &str, arg: &str) -> String {
         "lib-collapsed" => g.set_lib_collapsed(arg == "true"),
         "right" => g.set_right_mode(arg.into()),
         "update" => g.invoke_update_clicked(),
+        "client-input" => g.set_client_id_input(arg.into()),
+        "save-client" => g.invoke_save_client_id(arg.into()),
+        "change-client" => g.invoke_change_client_id(),
+        "client-back" => g.invoke_client_back(),
+        "dashboard" => g.invoke_open_dashboard(),
         _ => return format!("bilinmeyen çağrı: {name}"),
     }
     "ok".into()
@@ -289,6 +294,13 @@ fn state(ui: &AppWindow, extra: &dyn Fn() -> String) -> String {
     let g = ui.global::<AppState>();
     let mut s = String::new();
     let _ = writeln!(s, "login={} msg={:?} toast={:?} user={:?}", g.get_login_state(), g.get_login_msg(), g.get_toast(), g.get_user_name());
+    let _ = writeln!(
+        s,
+        "client-input-len={} client-error={:?} has-client={}",
+        g.get_client_id_input().len(),
+        g.get_client_error(),
+        g.get_has_client()
+    );
     let _ = writeln!(
         s,
         "version={} update={:?} update-version={:?} update-progress={:.2}",

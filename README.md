@@ -14,8 +14,11 @@ Edge penceresinde çalar, çalma Spotify Web API'siyle yönetilir.
 `%LOCALAPPDATA%\Programs\spotify-rs`'e kurulur, Başlat menüsüne ve (istersen) masaüstüne kısayol
 eklenir. Kaldırmak için: Ayarlar > Uygulamalar > spotify-rs > Kaldır.
 
-İlk açılışta kendi Spotify geliştirici uygulamanın Client ID'si istenir
-(`%APPDATA%\spotify-rs\config.json`, `{"client_id": "..."}`); giriş bilgileri yalnız bu bilgisayarda kalır.
+İlk açılışta giriş ekranı, kendi Spotify geliştirici uygulamanı nasıl oluşturacağını adım adım
+gösterir: [geliştirici panelinde](https://developer.spotify.com/dashboard) bir uygulama aç, Redirect URI
+olarak `http://127.0.0.1:8898/login` ekle, Web API ve Web Playback SDK'yı seç, Client ID'yi ekrandaki
+alana yapıştır. Client ID `%APPDATA%\spotify-rs\config.json`'a kaydedilir; giriş bilgileri yalnız bu
+bilgisayarda kalır. Giriş ekranındaki "Client ID'yi değiştir" ile sonradan değiştirilebilir.
 
 ## Güncellemeler
 
