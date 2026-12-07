@@ -48,6 +48,15 @@ export global AppState {
     // giriş
     in-out property <string> login-state: "boot"; // boot | need-client | login | waiting | ready
     in-out property <string> login-msg;
+    // İlk açılış: kullanıcının Spotify geliştirici uygulamasının Client ID'si.
+    in-out property <string> client-id-input;
+    in-out property <string> client-error;
+    in-out property <bool> has-client; // değiştirirken "Vazgeç" görünsün
+    out property <string> redirect-uri: "http://127.0.0.1:8898/login";
+    callback save-client-id(string);
+    callback change-client-id();
+    callback client-back();
+    callback open-dashboard();
     in-out property <string> toast;
     in-out property <string> user-name;
     in-out property <string> user-initial;
@@ -1277,14 +1286,170 @@ component GridView inherits Rectangle {
 
 // ---------------------------------------------------------------- giriş
 
+// İlk açılışta Client ID kurulumundaki numaralı adım.
+component SetupStep inherits HorizontalLayout {
+    in property <string> num;
+    in property <string> text;
+    spacing: 12px;
+    VerticalLayout {
+        alignment: start;
+        Rectangle {
+            width: 24px; height: 24px; border-radius: 12px;
+            background: Theme.elevated-hi;
+            Text { text: root.num; font-size: 12px; font-weight: 700; color: Theme.text; }
+        }
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.text;
+        font-size: 14px; color: Theme.sub; wrap: word-wrap;
+        line-height-factor: Theme.leading;
+        vertical-alignment: center;
+        min-height: 24px;
+    }
+}
+
+component SmallPill inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 32px;
+    width: spt.preferred-width + 32px;
+    border-radius: 16px;
+    background: #ffffff00;
+    border-width: 1px;
+    border-color: spa.has-hover ? #ffffff : #7c7c7c;
+    spt := Text { text: root.text; font-size: 14px; font-weight: 700; color: Theme.text; }
+    spa := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// Client ID yoksa (ya da değiştirilirken) giriş ekranında gösterilen kurulum: kullanıcı
+// yapılandırma dosyasıyla uğraşmadan kendi Spotify geliştirici uygulamasını bağlar.
+component ClientSetup inherits ScrollFrame {
+    property <bool> copied;
+    content-height: col.preferred-height;
+    Timer {
+        interval: 2s;
+        running: root.copied;
+        triggered => { root.copied = false; }
+    }
+    col := VerticalLayout {
+        width: root.width;
+        height: max(root.view-height, self.preferred-height);
+        alignment: center;
+        padding: 40px;
+        padding-left: max(40px, (root.width - 520px) / 2);
+        padding-right: max(40px, (root.width - 520px) / 2);
+        spacing: 16px;
+        Title {
+            text: "Spotify uygulamanı bağla";
+            font-size: 32px; font-weight: 800; wrap: word-wrap;
+        }
+        Text {
+            text: "spotify-rs, Spotify'a kendi geliştirici uygulamanla bağlanır. Bunu bir kez yaparsın, birkaç dakika sürer.";
+            font-size: 16px; color: Theme.sub; wrap: word-wrap;
+            line-height-factor: Theme.leading;
+        }
+        VerticalLayout {
+            spacing: 14px;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            SetupStep { num: "1"; text: "Spotify geliştirici panelini aç, Spotify hesabınla gir ve Create app'e bas. Ad ve açıklama istediğin gibi olabilir."; }
+            HorizontalLayout {
+                padding-left: 36px;
+                alignment: start;
+                SmallPill { text: "Geliştirici panelini aç"; clicked => { AppState.open-dashboard(); } }
+            }
+            SetupStep { num: "2"; text: "Redirect URIs alanına bu adresi ekle (Add'e bas):"; }
+            HorizontalLayout {
+                padding-left: 36px;
+                spacing: 8px;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: 40px; border-radius: 4px;
+                    background: Theme.elevated;
+                    uri := TextInput {
+                        x: 12px; width: parent.width - 24px; height: 100%;
+                        text: AppState.redirect-uri;
+                        read-only: true;
+                        single-line: true;
+                        font-size: 14px; color: Theme.text; vertical-alignment: center;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    SmallPill {
+                        text: root.copied ? "Kopyalandı" : "Kopyala";
+                        clicked => {
+                            uri.select-all();
+                            uri.copy();
+                            uri.clear-selection();
+                            root.copied = true;
+                        }
+                    }
+                }
+            }
+            SetupStep { num: "3"; text: "\"Which API/SDKs are you planning to use?\" sorusunda Web API ve Web Playback SDK'yı işaretle, koşulları kabul edip Save'e bas."; }
+            SetupStep { num: "4"; text: "Açılan uygulama sayfasındaki Client ID'yi kopyalayıp aşağıya yapıştır."; }
+        }
+        Text { text: "Client ID"; font-size: 14px; font-weight: 700; color: Theme.text; }
+        Rectangle {
+            height: 48px; border-radius: 4px;
+            background: Theme.panel;
+            border-width: cid.has-focus ? 2px : 1px;
+            border-color: cid.has-focus || cta.has-hover ? #ffffff : (AppState.client-error != "" ? #f3727f : #878787);
+            cta := TouchArea { mouse-cursor: text; clicked => { cid.focus(); } }
+            if AppState.client-id-input == "": Text {
+                x: 14px;
+                text: "32 karakterlik kod, ör. 1a2b3c4d5e…";
+                font-size: 16px; color: #ffffff59; vertical-alignment: center;
+            }
+            cid := TextInput {
+                x: 14px; width: parent.width - 28px; height: 100%;
+                text <=> AppState.client-id-input;
+                single-line: true;
+                font-size: 16px; color: Theme.text; vertical-alignment: center;
+                edited => { AppState.client-error = ""; }
+                accepted => { AppState.save-client-id(self.text); }
+            }
+        }
+        if AppState.client-error != "": Text {
+            text: AppState.client-error;
+            font-size: 14px; color: #f3727f; wrap: word-wrap;
+            line-height-factor: Theme.leading;
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 24px;
+            padding-top: 8px;
+            Rectangle {
+                width: st.preferred-width + 64px; height: 48px; border-radius: 24px;
+                background: AppState.client-id-input == "" ? #1ed76080 : (sta.has-hover ? Theme.green-hi : Theme.green);
+                st := Text { text: "Kaydet ve giriş yap"; font-size: 16px; font-weight: 700; color: #000000; }
+                sta := TouchArea {
+                    enabled: AppState.client-id-input != "";
+                    mouse-cursor: pointer;
+                    clicked => { AppState.save-client-id(AppState.client-id-input); }
+                }
+            }
+            if AppState.has-client: Text {
+                text: "Vazgeç";
+                font-size: 14px; font-weight: 700; vertical-alignment: center;
+                color: bta.has-hover ? Theme.text : Theme.sub;
+                bta := TouchArea { mouse-cursor: pointer; clicked => { AppState.client-back(); } }
+            }
+        }
+    }
+}
+
 component LoginView inherits Rectangle {
     background: @linear-gradient(180deg, #1f1f1f 0%, #121212 100%);
-    VerticalLayout {
+    if AppState.login-state == "need-client": ClientSetup { }
+    if AppState.login-state != "need-client": VerticalLayout {
         alignment: center;
         padding: 48px;
         spacing: 16px;
         Title {
-            text: AppState.login-state == "need-client" ? "Client ID gerekli" : AppState.login-state == "waiting" ? "Tarayıcıda onayla" : AppState.login-state == "boot" ? "Bağlanıyor…" : "Spotify hesabınla bağlan";
+            text: AppState.login-state == "waiting" ? "Tarayıcıda onayla" : AppState.login-state == "boot" ? "Bağlanıyor…" : "Spotify hesabınla bağlan";
             font-size: 32px;
             horizontal-alignment: center; wrap: word-wrap;
         }
@@ -1313,6 +1478,15 @@ component LoginView inherits Rectangle {
                 font-size: 14px; font-weight: 700;
                 color: cta.has-hover ? Theme.text : Theme.sub;
                 cta := TouchArea { clicked => { AppState.login-cancel(); } }
+            }
+        }
+        if AppState.login-state == "login": HorizontalLayout {
+            alignment: center;
+            Text {
+                text: "Client ID'yi değiştir";
+                font-size: 14px; font-weight: 700;
+                color: chta.has-hover ? Theme.text : Theme.sub;
+                chta := TouchArea { mouse-cursor: pointer; clicked => { AppState.change-client-id(); } }
             }
         }
     }

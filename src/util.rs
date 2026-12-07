@@ -24,6 +24,35 @@ pub fn load_client_id() -> Option<String> {
     v.get("client_id")?.as_str().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
+/// Kullanıcının yapıştırdığı Client ID'yi denetler: Spotify'ınkiler 32 onaltılık karakter.
+pub fn parse_client_id(s: &str) -> Result<String, &'static str> {
+    let id: String = s.chars().filter(|c| !c.is_whitespace()).collect();
+    if id.is_empty() {
+        return Err("Client ID'yi yapıştır.");
+    }
+    if id.len() != 32 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(
+            "Bu bir Client ID'ye benzemiyor: 32 karakter, yalnız rakam ve a–f harfleri olmalı. Client Secret'ı değil, Client ID'yi kopyala.",
+        );
+    }
+    Ok(id.to_ascii_lowercase())
+}
+
+/// Client ID'yi config.json'a yazar; dosyadaki başka ayarlar korunur.
+pub fn save_client_id(id: &str) -> std::io::Result<()> {
+    let dir = config_dir();
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join("config.json");
+    let mut v = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(t.trim_start_matches('\u{feff}')).ok())
+        .filter(|v| v.is_object())
+        .unwrap_or_else(|| serde_json::json!({}));
+    v["client_id"] = serde_json::Value::String(id.to_string());
+    let txt = serde_json::to_string_pretty(&v).map_err(std::io::Error::other)?;
+    std::fs::write(path, txt)
+}
+
 static LOG: Mutex<Option<File>> = Mutex::new(None);
 
 pub fn log_init() {

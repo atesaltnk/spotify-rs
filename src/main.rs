@@ -56,7 +56,16 @@ const LOGIN_HINT: &str =
     "Kitaplığın, çalma listelerin ve müziğin için Spotify hesabınla giriş yap. Çalmak için Spotify Premium gerekir.";
 const WAIT_HINT: &str = "Tarayıcıda açılan Spotify sayfasında izin ver; uygulama kendiliğinden devam eder. \
      Tarayıcıda \"Invalid redirect URI\" görürsen Spotify geliştirici panelinde uygulamanın Redirect URIs \
-     listesine http://127.0.0.1:8898/login adresini ekle.";
+     listesine http://127.0.0.1:8898/login adresini ekle. \"INVALID_CLIENT\" görürsen Client ID yanlış: \
+     Vazgeç'e basıp Client ID'yi değiştir.";
+const DASHBOARD_URL: &str = "https://developer.spotify.com/dashboard";
+
+fn open_in_browser(url: &str) {
+    #[cfg(windows)]
+    let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
+    #[cfg(not(windows))]
+    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+}
 
 fn liked_color() -> Color {
     Color::from_rgb_u8(80, 56, 160)
@@ -659,7 +668,8 @@ struct App {
     rt: tokio::runtime::Handle,
     ui: slint::Weak<AppWindow>,
     http: reqwest::Client,
-    client_id: Option<String>,
+    /// Kullanıcının Spotify geliştirici uygulaması; ilk açılışta giriş ekranından girilir.
+    client_id: Mutex<Option<String>>,
     api: Mutex<Option<Arc<Api>>>,
     /// librespot oturumu: şarkı bilgileri (sanatçının popüler şarkıları, başkalarının listeleri) için.
     session: Mutex<Option<Session>>,
@@ -826,10 +836,16 @@ impl App {
             log("giriş bağlantısı auth_url.txt dosyasına yazıldı");
             return;
         }
-        #[cfg(windows)]
-        let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
-        #[cfg(not(windows))]
-        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+        open_in_browser(url);
+    }
+
+    /// Giriş dışındaki bağlantılar (geliştirici paneli); test kipinde yalnız link.txt'ye yazılır.
+    fn open_link(&self, url: &str) {
+        if let Some(d) = &self.debug {
+            let _ = std::fs::write(d.join("link.txt"), url);
+            return;
+        }
+        open_in_browser(url);
     }
 
     fn fetch_image(self: &Arc<Self>, url: String, size: u32, key: String) {
@@ -879,16 +895,20 @@ impl App {
 
     // ------------------------------------------------------------ giriş
 
+    fn client_id(&self) -> Option<String> {
+        lock(&self.client_id).clone()
+    }
+
     async fn boot(self: Arc<Self>) {
-        let Some(cid) = self.client_id.clone() else {
-            let path = util::config_dir().join("config.json");
-            self.set_login(
-                "need-client",
-                format!(
-                    "Spotify geliştirici panelinden aldığın Client ID'yi {} dosyasına {{\"client_id\": \"…\"}} biçiminde yaz ve uygulamayı yeniden aç.",
-                    path.display()
-                ),
-            );
+        let Some(cid) = self.client_id() else {
+            self.ui_do(|_, ui| {
+                let g = ui.global::<AppState>();
+                g.set_has_client(false);
+                g.set_client_id_input(SharedString::new());
+                g.set_client_error(SharedString::new());
+                g.set_login_msg(SharedString::new());
+                g.set_login_state("need-client".into());
+            });
             return;
         };
         match Api::from_saved(&cid, self.http.clone()).await {
@@ -913,8 +933,41 @@ impl App {
         self.rt.spawn(async move { app.start_login().await });
     }
 
+    /// Giriş ekranındaki Client ID alanı: denetle, kaydet, girişi başlat.
+    fn save_client_id(self: &Arc<Self>, ui: &AppWindow, text: &str) {
+        let g = ui.global::<AppState>();
+        let id = match util::parse_client_id(text) {
+            Ok(id) => id,
+            Err(msg) => {
+                g.set_client_error(msg.into());
+                return;
+            }
+        };
+        if let Err(e) = util::save_client_id(&id) {
+            log(format!("Client ID kaydedilemedi: {e}"));
+            g.set_client_error(format!("Kaydedilemedi: {e}").into());
+            return;
+        }
+        log("Client ID kaydedildi");
+        *lock(&self.client_id) = Some(id.clone());
+        g.set_client_id_input(id.into());
+        g.set_client_error(SharedString::new());
+        g.set_has_client(true);
+        let app = self.clone();
+        self.rt.spawn(async move { app.start_login().await });
+    }
+
+    fn change_client_id(&self, ui: &AppWindow) {
+        self.login_cancel.notify_waiters();
+        let g = ui.global::<AppState>();
+        g.set_client_id_input(self.client_id().unwrap_or_default().into());
+        g.set_client_error(SharedString::new());
+        g.set_has_client(self.client_id().is_some());
+        g.set_login_state("need-client".into());
+    }
+
     async fn start_login(self: Arc<Self>) {
-        let Some(cid) = self.client_id.clone() else { return };
+        let Some(cid) = self.client_id() else { return };
         self.login_cancel.notify_waiters();
         tokio::time::sleep(Duration::from_millis(150)).await;
         self.set_login("waiting", WAIT_HINT);
@@ -1121,7 +1174,7 @@ impl App {
 
     async fn connect_player(self: &Arc<Self>) -> Result<Session> {
         let cache = player::cache()?;
-        let own = self.client_id.clone();
+        let own = self.client_id();
         if let Some(creds) = cache.credentials() {
             // Kayıtlı kimlik, onu üreten istemcinin kimliğiyle denenir; bilinmiyorsa ikisi de.
             let saved = player::saved_client_id().filter(|c| c != player::PLAYER_CLIENT_ID);
@@ -3653,6 +3706,19 @@ fn wire(ui: &AppWindow, app: &Arc<App>) {
         g.set_login_state("login".into());
         g.set_login_msg(LOGIN_HINT.into());
     });
+    on!(on_save_client_id, |ui, app, text| { app.save_client_id(ui, &text) });
+    on!(on_change_client_id, |ui, app| { app.change_client_id(ui) });
+    on!(on_client_back, |ui, app| {
+        let _ = app;
+        let g = ui.global::<AppState>();
+        g.set_client_error(SharedString::new());
+        g.set_login_state("login".into());
+        g.set_login_msg(LOGIN_HINT.into());
+    });
+    on!(on_open_dashboard, |ui, app| {
+        let _ = ui;
+        app.open_link(DASHBOARD_URL);
+    });
     on!(on_logout, |ui, app| { app.logout(ui) });
     on!(on_nav_home, |ui, app| { app.navigate(ui, Nav::Home) });
     on!(on_nav_back, |ui, app| { app.nav_step(ui, -1) });
@@ -3742,7 +3808,7 @@ fn main() -> Result<()> {
         rt: rt.handle().clone(),
         ui: ui.as_weak(),
         http: api::http_client(),
-        client_id: util::load_client_id(),
+        client_id: Mutex::new(util::load_client_id()),
         api: Mutex::new(None),
         session: Mutex::new(None),
         engine: Mutex::new(None),
