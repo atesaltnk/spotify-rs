@@ -234,17 +234,50 @@ fn run_ui(a: Args, installed: Option<setupkit::Installed>, dir: PathBuf) -> Resu
     ui.run()
 }
 
+/// Yeni exe'yi yerine koyar; klasör hiçbir an exe'siz kalmaz. Önce doğrudan taşır (çalışmayan
+/// eski exe'nin üstüne yazar). Olmazsa (eski exe hâlâ çalışıyor ya da virüs tarayıcısı yeni
+/// dosyayı tutuyor) eskisinin adını değiştirir, birkaç kez dener, yine olmazsa eskisini geri koyar.
+fn replace_exe(dir: &Path, new: &Path, exe: &Path) -> Result<(), String> {
+    if std::fs::rename(new, exe).is_ok() {
+        return Ok(());
+    }
+    let mut old = None;
+    if exe.exists() {
+        // Hâlâ çalışan bir exe silinemez ama adı değiştirilebilir; uygulama sonra onu siler.
+        let mut o = dir.join(setupkit::OLD_EXE);
+        if o.exists() && std::fs::remove_file(&o).is_err() {
+            o = dir.join(format!("spotify-rs.old-{}.exe", std::process::id()));
+        }
+        std::fs::rename(exe, &o).map_err(|e| format!("Eski sürüm değiştirilemedi: {} ({e})", exe.display()))?;
+        old = Some(o);
+    }
+    let mut last = None;
+    for _ in 0..10 {
+        match std::fs::rename(new, exe) {
+            Ok(()) => return Ok(()),
+            Err(e) => last = Some(e),
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    if let Some(o) = old {
+        let _ = std::fs::rename(&o, exe);
+    }
+    let e = last.map(|e| e.to_string()).unwrap_or_default();
+    Err(format!("Dosya yerine konamadı: {} ({e})", exe.display()))
+}
+
 fn install(p: &Plan, report: &dyn Fn(f32, &str)) -> Result<(), String> {
     // Her adım kısa bir süre görünsün: kurulum bir saniyeden kısa sürüyor.
     let step = |v: f32, s: &str| {
         report(v, s);
         std::thread::sleep(Duration::from_millis(180));
     };
-    if let Some(pid) = p.wait_pid {
+    // Güncellemeyi başlatan uygulamanın kendiliğinden kapanması beklenir. Kimlik yalnız hâlâ
+    // spotify-rs.exe'ye aitse kullanılır: Windows kapanan sürecin kimliğini başka bir sürece
+    // verebilir (ör. "Tekrar dene" dakikalar sonra basılırsa). Kapanmazsa aşağıdaki adım kapatır.
+    if let Some(pid) = p.wait_pid.filter(|pid| setupkit::running(None).contains(pid)) {
         step(0.05, "spotify-rs'in kapanması bekleniyor…");
-        if !setupkit::wait_exit(pid, Duration::from_secs(20)) {
-            setupkit::close_and_wait(&[pid], Duration::from_secs(10));
-        }
+        setupkit::wait_exit(pid, Duration::from_secs(20));
     }
     // Açık kalan her kopya kapatılır: ikisi aynı oynatıcı profilini kullanamaz.
     let others = setupkit::running(None);
@@ -269,15 +302,7 @@ fn install(p: &Plan, report: &dyn Fn(f32, &str)) -> Result<(), String> {
     let exe = dir.join(setupkit::EXE);
     let new = dir.join("spotify-rs.exe.new");
     std::fs::write(&new, &data).map_err(|e| format!("Dosya yazılamadı: {} ({e})", new.display()))?;
-    if exe.exists() && std::fs::remove_file(&exe).is_err() {
-        // Hâlâ çalışan bir exe silinemez ama adı değiştirilebilir; uygulama sonra onu siler.
-        let mut old = dir.join(setupkit::OLD_EXE);
-        if old.exists() && std::fs::remove_file(&old).is_err() {
-            old = dir.join(format!("spotify-rs.old-{}.exe", std::process::id()));
-        }
-        std::fs::rename(&exe, &old).map_err(|e| format!("Eski sürüm değiştirilemedi: {} ({e})", exe.display()))?;
-    }
-    std::fs::rename(&new, &exe).map_err(|e| format!("Dosya yerine konamadı: {} ({e})", exe.display()))?;
+    replace_exe(dir, &new, &exe)?;
     let lic = dir.join("licenses");
     let _ = std::fs::create_dir_all(&lic);
     let _ = std::fs::write(lic.join("Figtree-OFL.txt"), FONT_LICENSE);

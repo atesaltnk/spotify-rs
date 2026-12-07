@@ -46,6 +46,9 @@ impl App {
             return;
         };
         tokio::time::sleep(Duration::from_secs(5)).await;
+        // Güncellemeden hemen sonra kurulum dosyası açılışta hâlâ çalışıyordu (uygulamayı o
+        // başlattı); artık kapanmıştır, indirilen kurulum ve eski exe şimdi silinebilir.
+        cleanup();
         loop {
             match latest(&self.http).await {
                 Ok(Some(r)) if r.build > me => {

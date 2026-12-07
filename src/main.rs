@@ -28,7 +28,7 @@ use std::{
     rc::Rc,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -690,6 +690,8 @@ struct App {
     st: Mutex<State>,
     img_sem: Arc<Semaphore>,
     login_cancel: Notify,
+    /// Tarayıcıyla girişin sıra numarası; iptal ya da yeni giriş artırır (eski sonuç atılır).
+    login_gen: AtomicU64,
     auth_url: Mutex<String>,
     player_starting: AtomicBool,
     debug: Option<PathBuf>,
@@ -872,9 +874,15 @@ impl App {
             (true, true, true) => "hazır",
         };
         let session = lock(&self.session).is_some();
+        let creds = match player::cache().ok().and_then(|c| c.credentials()).map(|c| self.creds_owner(&c)) {
+            None => "yok",
+            Some(None) => "bilinmiyor",
+            Some(Some(true)) => "bu hesap",
+            Some(Some(false)) => "başka hesap",
+        };
         let st = self.st();
         format!(
-            "web={web} session={session} window={} engine={engine} api={api} queue={} qpos={} shuffle={} repeat={} ctx={:?} cur={:?} playing={} pos={} req={} loaded={} pages={} liked_known={} recents={} home={}\n",
+            "web={web} session={session} creds={creds} window={} engine={engine} api={api} queue={} qpos={} shuffle={} repeat={} ctx={:?} cur={:?} playing={} pos={} req={} loaded={} pages={} liked_known={} recents={} home={}\n",
             st.web_window.len(),
             st.queue.len(),
             st.qpos,
@@ -923,19 +931,45 @@ impl App {
 
     fn login_clicked(self: &Arc<Self>, ui: &AppWindow) {
         if ui.global::<AppState>().get_login_state() == "waiting" {
+            // Bir giriş zaten sürüyor: yalnız tarayıcı sayfası yeniden açılır, ikinci akış başlamaz.
             let url = lock(&self.auth_url).clone();
             if !url.is_empty() {
                 self.open_url(&url);
-                return;
             }
+            return;
         }
+        self.begin_login(ui);
+    }
+
+    /// Tek bir giriş akışı başlatır. Durum hemen "waiting" olur (çift tıklama ikinci akış açmasın);
+    /// her akış bir sıra numarası alır, iptal ya da yeni akış eskisinin sonucunu geçersiz kılar.
+    fn begin_login(self: &Arc<Self>, ui: &AppWindow) {
+        let g = ui.global::<AppState>();
+        g.set_login_state("waiting".into());
+        g.set_login_msg(WAIT_HINT.into());
+        lock(&self.auth_url).clear();
+        let seq = self.login_gen.fetch_add(1, Ordering::SeqCst) + 1;
         let app = self.clone();
-        self.rt.spawn(async move { app.start_login().await });
+        self.rt.spawn(async move { app.start_login(seq).await });
+    }
+
+    /// Süren girişi iptal eder: bekleyen akış durur, sonradan gelen sonucu yok sayılır.
+    fn cancel_login(&self) {
+        self.login_gen.fetch_add(1, Ordering::SeqCst);
+        self.login_cancel.notify_waiters();
+        lock(&self.auth_url).clear();
+    }
+
+    fn login_current(&self, seq: u64) -> bool {
+        self.login_gen.load(Ordering::SeqCst) == seq
     }
 
     /// Giriş ekranındaki Client ID alanı: denetle, kaydet, girişi başlat.
     fn save_client_id(self: &Arc<Self>, ui: &AppWindow, text: &str) {
         let g = ui.global::<AppState>();
+        if g.get_login_state() != "need-client" {
+            return;
+        }
         let id = match util::parse_client_id(text) {
             Ok(id) => id,
             Err(msg) => {
@@ -953,12 +987,11 @@ impl App {
         g.set_client_id_input(id.into());
         g.set_client_error(SharedString::new());
         g.set_has_client(true);
-        let app = self.clone();
-        self.rt.spawn(async move { app.start_login().await });
+        self.begin_login(ui);
     }
 
     fn change_client_id(&self, ui: &AppWindow) {
-        self.login_cancel.notify_waiters();
+        self.cancel_login();
         let g = ui.global::<AppState>();
         g.set_client_id_input(self.client_id().unwrap_or_default().into());
         g.set_client_error(SharedString::new());
@@ -966,21 +999,28 @@ impl App {
         g.set_login_state("need-client".into());
     }
 
-    async fn start_login(self: Arc<Self>) {
+    async fn start_login(self: Arc<Self>, seq: u64) {
         let Some(cid) = self.client_id() else { return };
+        // Önceki akış hâlâ tarayıcıyı bekliyorsa durur ve 8898 numaralı portu bırakır.
         self.login_cancel.notify_waiters();
         tokio::time::sleep(Duration::from_millis(150)).await;
-        self.set_login("waiting", WAIT_HINT);
+        if !self.login_current(seq) {
+            return;
+        }
         match self.oauth_flow(&cid, api::WEB_REDIRECT, api::SCOPES).await {
+            // Kod alınıp anahtar alınırken "Vazgeç" ya da Client ID değişikliği olduysa sonuç atılır.
+            Ok(_) if !self.login_current(seq) => log("giriş sonucu yok sayıldı (iptal edildi)"),
             Ok(tok) => {
                 let api = Api::new(cid, tok.clone(), self.http.clone());
                 api.save(&tok);
-                self.after_login(api).await;
+                self.after_login_gen(api, Some(seq)).await;
             }
             Err(e) if e.is::<Cancelled>() => {}
             Err(e) => {
                 log(format!("giriş: {e:#}"));
-                self.set_login("login", format!("Giriş tamamlanamadı: {e:#}"));
+                if self.login_current(seq) {
+                    self.set_login("login", format!("Giriş tamamlanamadı: {e:#}"));
+                }
             }
         }
     }
@@ -1003,8 +1043,20 @@ impl App {
     }
 
     async fn after_login(self: Arc<Self>, api: Arc<Api>) {
+        self.after_login_gen(api, None).await;
+    }
+
+    /// `seq`: tarayıcıyla yapılan girişin sıra numarası; hesap bilgisi gelene dek iptal
+    /// edildiyse giriş tamamlanmaz.
+    async fn after_login_gen(self: Arc<Self>, api: Arc<Api>, seq: Option<u64>) {
         *lock(&self.api) = Some(api.clone());
-        let user = match api.me().await {
+        let me = api.me().await;
+        if seq.is_some_and(|g| !self.login_current(g)) {
+            *lock(&self.api) = None;
+            log("giriş sonucu yok sayıldı (iptal edildi)");
+            return;
+        }
+        let user = match me {
             Ok(u) => u,
             Err(e) => {
                 *lock(&self.api) = None;
@@ -1050,7 +1102,7 @@ impl App {
     }
 
     fn logout(self: &Arc<Self>, ui: &AppWindow) {
-        self.login_cancel.notify_waiters();
+        self.cancel_login();
         Api::forget();
         player::forget_credentials();
         *lock(&self.api) = None;
@@ -1172,10 +1224,27 @@ impl App {
         }
     }
 
+    /// Kayıtlı librespot kimliği giriş yapılan hesabın mı? (Spotify kullanıcı adı = Web API'deki
+    /// kullanıcı kimliği.) Bilinmiyorsa `None`.
+    fn creds_owner(&self, c: &Credentials) -> Option<bool> {
+        let me = self.st().user.id.clone();
+        match c.username.as_deref() {
+            Some(u) if !u.is_empty() && !me.is_empty() => Some(u.eq_ignore_ascii_case(&me)),
+            _ => None,
+        }
+    }
+
     async fn connect_player(self: &Arc<Self>) -> Result<Session> {
         let cache = player::cache()?;
         let own = self.client_id();
-        if let Some(creds) = cache.credentials() {
+        let mut cached = cache.credentials();
+        if cached.as_ref().is_some_and(|c| self.creds_owner(c) == Some(false)) {
+            // Ör. Client ID değişip başka bir hesapla girildiyse: eski hesabın kimliği kullanılmaz.
+            log("kayıtlı çalma kimliği başka bir hesaba ait; siliniyor");
+            player::forget_credentials();
+            cached = None;
+        }
+        if let Some(creds) = cached {
             // Kayıtlı kimlik, onu üreten istemcinin kimliğiyle denenir; bilinmiyorsa ikisi de.
             let saved = player::saved_client_id().filter(|c| c != player::PLAYER_CLIENT_ID);
             let order: Vec<Option<String>> = match (saved, own.clone()) {
@@ -3700,8 +3769,7 @@ fn wire(ui: &AppWindow, app: &Arc<App>) {
     }
     on!(on_login, |ui, app| { app.login_clicked(ui) });
     on!(on_login_cancel, |ui, app| {
-        app.login_cancel.notify_waiters();
-        lock(&app.auth_url).clear();
+        app.cancel_login();
         let g = ui.global::<AppState>();
         g.set_login_state("login".into());
         g.set_login_msg(LOGIN_HINT.into());
@@ -3822,6 +3890,7 @@ fn main() -> Result<()> {
         st: Mutex::new(State::default()),
         img_sem: Arc::new(Semaphore::new(6)),
         login_cancel: Notify::new(),
+        login_gen: AtomicU64::new(0),
         auth_url: Mutex::new(String::new()),
         player_starting: AtomicBool::new(false),
         debug: debug::dir(),
