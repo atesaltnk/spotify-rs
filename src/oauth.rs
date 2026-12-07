@@ -134,13 +134,14 @@ pub async fn wait_code(listener: &TcpListener, p: &Pending) -> Result<String> {
             respond(&mut sock, "404 Not Found", "").await;
             continue;
         }
-        if let Some(err) = query_param(query, "error") {
-            respond(&mut sock, "200 OK", &page("Giriş iptal edildi", "spotify-rs'e dönüp yeniden deneyebilirsin.")).await;
-            bail!("Spotify girişi onaylanmadı ({err})");
-        }
+        // Önce state: eski bir sekmenin (ya da başka birinin) dönüşü bu denemeyi bozmasın.
         if query_param(query, "state").as_deref() != Some(p.state.as_str()) {
             respond(&mut sock, "400 Bad Request", &page("Geçersiz istek", "Bu bağlantı eski bir giriş denemesine ait.")).await;
             continue;
+        }
+        if let Some(err) = query_param(query, "error") {
+            respond(&mut sock, "200 OK", &page("Giriş iptal edildi", "spotify-rs'e dönüp yeniden deneyebilirsin.")).await;
+            bail!("Spotify girişi onaylanmadı ({err})");
         }
         if let Some(code) = query_param(query, "code") {
             respond(&mut sock, "200 OK", &page("Giriş tamamlandı", "Bu sekmeyi kapatıp spotify-rs'e dönebilirsin.")).await;

@@ -33,15 +33,17 @@ pub fn run(silent: bool) {
             }
         }
     }
+    // Bilgi kutusu silme komutundan önce: kutu açıkken bu exe çalışıyor ve silinemez, komut ise
+    // yalnız ~2 sn bekliyor. Kutu kapanınca süreç hemen biter.
+    if !silent {
+        info("spotify-rs kaldırıldı.");
+    }
     // Dosyalar yalnız kayıtlı kurulum klasöründen çalışılıyorsa silinir (ör. geliştirme derlemesi değil).
     let exe = std::env::current_exe().ok();
     if let (Some(dir), Some(reg)) = (exe.as_deref().and_then(Path::parent), registered.as_deref()) {
         if same_dir(dir, reg) {
             delete_after_exit(dir);
         }
-    }
-    if !silent {
-        info("spotify-rs kaldırıldı.");
     }
 }
 
