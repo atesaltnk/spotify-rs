@@ -25,7 +25,38 @@ pub const SCOPES: &[&str] = &[
     "user-read-recently-played",
     "user-top-read",
     "user-follow-read",
+    "playlist-modify-public",
+    "playlist-modify-private",
+    "user-follow-modify",
 ];
+
+/// Kayıtlı oturumun geçerli sayılması için şart olan izinler. Liste düzenleme ve takip izinleri
+/// sonradan eklendi: onlar eksikse oturum kapanmaz, ilk kullanımda bir kez izin istenir.
+pub const BASE_SCOPES: &[&str] = &[
+    "streaming",
+    "user-read-private",
+    "user-read-email",
+    "user-read-playback-state",
+    "user-modify-playback-state",
+    "user-library-read",
+    "user-library-modify",
+    "playlist-read-private",
+    "playlist-read-collaborative",
+    "user-read-recently-played",
+    "user-top-read",
+    "user-follow-read",
+];
+
+/// Liste oluşturma/düzenleme ve sanatçı takibi için gereken izinler.
+pub const MODIFY_SCOPES: &[&str] = &["playlist-modify-public", "playlist-modify-private", "user-follow-modify"];
+
+#[derive(Clone, Debug, Default)]
+pub struct Device {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub active: bool,
+}
 
 #[derive(Debug)]
 pub struct HttpError {
@@ -332,7 +363,7 @@ impl Api {
             return Ok(None);
         }
         let saved: Vec<&str> = v["scopes"].as_str().unwrap_or("").split_whitespace().collect();
-        if !SCOPES.iter().all(|s| saved.contains(s)) {
+        if !BASE_SCOPES.iter().all(|s| saved.contains(s)) {
             log("kayıtlı oturumda gereken izinlerin bazıları yok, yeniden giriş gerekiyor");
             return Ok(None);
         }
@@ -368,6 +399,18 @@ impl Api {
 
     pub fn forget() {
         let _ = std::fs::remove_file(auth_path());
+    }
+
+    pub async fn has_scopes(&self, need: &[&str]) -> bool {
+        let t = self.token.lock().await;
+        need.iter().all(|n| t.scopes.iter().any(|s| s == n))
+    }
+
+    /// Ek izinlerle alınan yeni anahtara geçer (oturum kapanmadan).
+    pub async fn set_token(&self, t: Token) {
+        let mut cur = self.token.lock().await;
+        *cur = t;
+        self.save(&cur);
     }
 
     pub async fn access_token(&self) -> Result<String> {
@@ -742,9 +785,94 @@ impl Api {
             Ok(_) => Ok(()),
             Err(e) if matches!(http_status(&e), Some(404) | Some(405)) => {
                 let id = uri.rsplit(':').next().unwrap_or("");
-                self.request(method, &format!("/me/tracks?ids={id}")).await.map(|_| ())
+                let path = match uri.split(':').nth(1).unwrap_or("") {
+                    "album" => format!("/me/albums?ids={id}"),
+                    "artist" => format!("/me/following?type=artist&ids={id}"),
+                    "playlist" => format!("/playlists/{id}/followers"),
+                    _ => format!("/me/tracks?ids={id}"),
+                };
+                self.request(method, &path).await.map(|_| ())
             }
             Err(e) => Err(e),
         }
+    }
+
+    // ------------------------------------------------------------ çalma listesi düzenleme
+
+    /// Yeni (gizli) çalma listesi; kartı döner.
+    pub async fn create_playlist(&self, name: &str) -> Result<Card> {
+        let body = serde_json::json!({ "name": name, "public": false, "description": "" });
+        let v = self.request_with(reqwest::Method::POST, "/me/playlists", Some(&body)).await?;
+        let mut c = playlist_card(&v).context("yeni liste okunamadı")?;
+        if c.title.is_empty() {
+            c.title = name.to_string();
+        }
+        Ok(c)
+    }
+
+    pub async fn add_to_playlist(&self, pid: &str, uris: &[String]) -> Result<()> {
+        for chunk in uris.chunks(100) {
+            let body = serde_json::json!({ "uris": chunk });
+            match self.request_with(reqwest::Method::POST, &format!("/playlists/{pid}/items"), Some(&body)).await {
+                Ok(_) => {}
+                Err(e) if matches!(http_status(&e), Some(404) | Some(405)) => {
+                    self.request_with(reqwest::Method::POST, &format!("/playlists/{pid}/tracks"), Some(&body)).await?;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn remove_from_playlist(&self, pid: &str, uri: &str) -> Result<()> {
+        let body = serde_json::json!({ "items": [{ "uri": uri }] });
+        match self.request_with(reqwest::Method::DELETE, &format!("/playlists/{pid}/items"), Some(&body)).await {
+            Ok(_) => Ok(()),
+            Err(e) if matches!(http_status(&e), Some(400) | Some(404) | Some(405)) => {
+                let body = serde_json::json!({ "tracks": [{ "uri": uri }] });
+                self.request_with(reqwest::Method::DELETE, &format!("/playlists/{pid}/tracks"), Some(&body)).await.map(|_| ())
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    pub async fn edit_playlist(&self, pid: &str, name: &str, desc: &str) -> Result<()> {
+        let body = serde_json::json!({ "name": name, "description": desc });
+        self.request_with(reqwest::Method::PUT, &format!("/playlists/{pid}"), Some(&body)).await.map(|_| ())
+    }
+
+    // ------------------------------------------------------------ cihazlar
+
+    pub async fn devices(&self) -> Result<Vec<Device>> {
+        let v = self.get("/me/player/devices").await?;
+        Ok(arr(&v["devices"])
+            .iter()
+            .filter_map(|d| {
+                let id = d["id"].as_str()?.to_string();
+                Some(Device {
+                    id,
+                    name: s(d, "name"),
+                    kind: s(d, "type"),
+                    active: d["is_active"].as_bool().unwrap_or(false),
+                })
+            })
+            .collect())
+    }
+
+    /// Çalmayı verilen cihaza taşır.
+    pub async fn transfer(&self, device: &str, play: bool) -> Result<()> {
+        let body = serde_json::json!({ "device_ids": [device], "play": play });
+        self.request_with(reqwest::Method::PUT, "/me/player", Some(&body)).await.map(|_| ())
+    }
+
+    /// Etkin cihazdaki çalma (başka bir cihazda çalarken uzaktan kumanda için). Etkin çalma yoksa Null.
+    pub async fn playback(&self) -> Result<Value> {
+        self.get("/me/player").await
+    }
+
+    /// Etkin cihaza komut: "pause", "play", "next", "previous".
+    pub async fn remote(&self, cmd: &str) -> Result<()> {
+        let method = if cmd == "next" || cmd == "previous" { reqwest::Method::POST } else { reqwest::Method::PUT };
+        self.request(method, &format!("/me/player/{cmd}")).await.map(|_| ())
     }
 }

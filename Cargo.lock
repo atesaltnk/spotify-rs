@@ -5906,6 +5906,7 @@ dependencies = [
  "librespot-core",
  "librespot-metadata",
  "librespot-playback",
+ "librespot-protocol",
  "log",
  "reqwest 0.13.5",
  "serde",

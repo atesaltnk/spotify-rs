@@ -1,45 +1,48 @@
-"""spotify-rs logosu: yeşil daire içinde üç siyah ekolayzer çubuğu (bu proje için çizildi;
-Spotify'ın kendi logosu tescilli marka olduğu için kullanılmaz).
+"""spotify-rs logosu: kırmızı daire içinde bir nokta ve ondan sağa yayılan üç siyah ses dalgası
+(bu proje için çizildi; Spotify'ın kendi logosu tescilli marka olduğu için kullanılmaz).
 
-Her boyut ayrı çizilir: çubuklar piksel ızgarasına oturur (küçük boyutlarda bulanmasın),
-daire kenarı 8 kat örneklemeyle yumuşatılır. Çıktı: icon.ico (çok boyutlu; build.rs exe'ye
-gömer, src/winicon.rs pencereye verir), icon.png (256) ve istenirse önizleme (koyu ve açık
-zeminde küçük boyutlar 4 kat büyütülmüş).
+Her boyut ayrı çizilir; çizgiler 8 kat örneklemeyle yumuşatılır. Çıktı: icon.ico (çok boyutlu;
+build.rs exe'ye gömer, src/winicon.rs pencereye verir), icon.png (256) ve istenirse önizleme
+(koyu ve açık zeminde küçük boyutlar 4 kat büyütülmüş).
 Kullanım: python assets/make_icon.py [çıktı klasörü, varsayılan bu klasör] [önizleme.png]
 Gerekli: Pillow.
 """
+import math
 import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-GREEN = (30, 215, 96, 255)  # #1ED760, uygulamanın tema yeşili
-BAR = (0, 0, 0, 255)
+RED = (233, 20, 41, 255)  # #E91429
+INK = (0, 0, 0, 255)
 SS = 8  # örnekleme katı
-BAR_W = 0.125  # çubuk genişliği / boyut
-GAP = 0.08  # çubuk arası / boyut
-HEIGHTS = (0.27, 0.48, 0.36)  # çubuk boyları / boyut (sol, orta, sağ)
+DOT = (0.30, 0.50)  # dalgaların çıktığı noktanın merkezi / boyut
+DOT_R = 0.075  # nokta yarıçapı / boyut
+WAVES = (0.19, 0.31, 0.43)  # dalga yarıçapları / boyut
+WAVES_SMALL = (0.22, 0.40)  # 24 piksel ve altı: üç dalga birbirine karışır, iki dalga çizilir
+SPAN = 52  # dalganın yataydan her iki yana açısı (derece)
+STROKE = 0.082  # dalga kalınlığı / boyut
 SIZES = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
 
 
 def draw(s: int) -> Image.Image:
-    w = max(2, round(BAR_W * s))
-    g = max(1, round(GAP * s))
-    total = 3 * w + 2 * g
-    x0 = (s - total) // 2
-    big = Image.new("RGBA", (s * SS, s * SS), (0, 0, 0, 0))
+    n = s * SS
+    big = Image.new("RGBA", (n, n), (0, 0, 0, 0))
     d = ImageDraw.Draw(big)
-    d.ellipse((0, 0, s * SS - 1, s * SS - 1), fill=GREEN)
-    for i, hr in enumerate(HEIGHTS):
-        h = max(w, round(hr * s))
-        y0 = (s - h) // 2
-        x = x0 + i * (w + g)
-        d.rounded_rectangle(
-            (x * SS, y0 * SS, (x + w) * SS - 1, (y0 + h) * SS - 1),
-            radius=w * SS // 2,
-            fill=BAR,
-        )
-    # Pillow RGBA'yı önceden çarpılmış alfayla küçültür: kenar pikselleri yeşil kalır.
+    d.ellipse((0, 0, n - 1, n - 1), fill=RED)
+    cx, cy = DOT[0] * n, DOT[1] * n
+    r = DOT_R * n
+    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=INK)
+    half = max(STROKE * s, 1.6 if s <= 24 else 1.15) * SS / 2  # küçük boyutlarda çizgi 1 pikselden incelmesin
+    for wr in (WAVES_SMALL if s <= 24 else WAVES):
+        rad = wr * n
+        # Yay, uçları yuvarlak olsun diye sık dizilmiş disklerle çizilir.
+        steps = max(24, int(rad * math.radians(2 * SPAN) / (half / 3)))
+        for i in range(steps + 1):
+            a = math.radians(-SPAN + 2 * SPAN * i / steps)
+            x, y = cx + rad * math.cos(a), cy - rad * math.sin(a)
+            d.ellipse((x - half, y - half, x + half, y + half), fill=INK)
+    # Pillow RGBA'yı önceden çarpılmış alfayla küçültür: kenar pikselleri kırmızı kalır.
     return big.resize((s, s), Image.Resampling.BOX)
 
 
