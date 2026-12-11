@@ -326,6 +326,14 @@ fn install(p: &Plan, report: &dyn Fn(f32, &str)) -> Result<(), String> {
     step(0.9, "Uygulamalar listesine ekleniyor…");
     let size_kb = (data.len() / 1024) as u32 + 64;
     setupkit::register(&Registration { dir, version: VERSION, size_kb })?;
+    // Simge değişmiş olabilir: görev çubuğuna sabitlenmiş ve diğer kısayollar yenisini göstersin.
+    let mut links: Vec<PathBuf> = [setupkit::start_menu_link(), setupkit::desktop_link()].into_iter().flatten().collect();
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        links.push(PathBuf::from(appdata).join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\spotify-rs.lnk"));
+    }
+    let mut paths: Vec<&Path> = vec![&exe];
+    paths.extend(links.iter().filter(|l| l.exists()).map(|l| l.as_path()));
+    shell::refresh_icons(&paths);
     report(1.0, "Tamamlandı");
     std::thread::sleep(Duration::from_millis(300));
     Ok(())
