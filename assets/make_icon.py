@@ -1,9 +1,12 @@
-"""spotify-rs logosu: kırmızı daire içinde bir nokta ve ondan sağa yayılan üç siyah ses dalgası
-(bu proje için çizildi; Spotify'ın kendi logosu tescilli marka olduğu için kullanılmaz).
+"""spotify-rs simgesi: tuvali kenara kadar dolduran kırmızı daire ve içinde üç beyaz yay.
 
-Her boyut ayrı çizilir; çizgiler 8 kat örneklemeyle yumuşatılır. Çıktı: icon.ico (çok boyutlu;
-build.rs exe'ye gömer, src/winicon.rs pencereye verir), icon.png (256) ve istenirse önizleme
-(koyu ve açık zeminde küçük boyutlar 4 kat büyütülmüş).
+Tasarım kullanıcının verdiği 32x32 .ico'dan (yalnız o boyutta vardı) alındı ve vektörel olarak
+yeniden çizildi: yaylar o görüntüdeki uç ve tepe noktalarından geçen çember yaylarıdır. Her boyut
+ayrı çizilir ve 8 kat örneklemeyle yumuşatılır; böylece 256 piksele kadar keskin kalır.
+
+Çıktı: icon.ico (16-256 arası çok boyutlu; build.rs exe'ye ve kurulum sihirbazına gömer,
+src/winicon.rs pencereye verir), icon.png (256, kurulum sihirbazının ekranlarında) ve istenirse
+önizleme (koyu ve açık zeminde küçük boyutlar 4 kat büyütülmüş).
 Kullanım: python assets/make_icon.py [çıktı klasörü, varsayılan bu klasör] [önizleme.png]
 Gerekli: Pillow.
 """
@@ -13,34 +16,57 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-RED = (233, 20, 41, 255)  # #E91429
-INK = (0, 0, 0, 255)
+RED = (247, 0, 40, 255)  # #F70028, verilen simgedeki renk
+INK = (255, 255, 255, 255)
 SS = 8  # örnekleme katı
-DOT = (0.30, 0.50)  # dalgaların çıktığı noktanın merkezi / boyut
-DOT_R = 0.075  # nokta yarıçapı / boyut
-WAVES = (0.19, 0.31, 0.43)  # dalga yarıçapları / boyut
-WAVES_SMALL = (0.22, 0.40)  # 24 piksel ve altı: üç dalga birbirine karışır, iki dalga çizilir
-SPAN = 52  # dalganın yataydan her iki yana açısı (derece)
-STROKE = 0.082  # dalga kalınlığı / boyut
+UNIT = 32.0  # aşağıdaki noktalar 32'lik ızgarada (verilen simgenin boyutu)
+# Her yay: sol uç, tepe, sağ uç ve çizgi kalınlığı (32'lik ızgarada). Uçlar yuvarlak.
+ARCS = (
+    ((4.6, 11.4), (12.5, 10.0), (26.3, 13.9), 2.5),
+    ((7.7, 15.9), (13.5, 15.0), (23.0, 17.8), 2.25),
+    ((8.8, 20.0), (13.8, 19.0), (21.3, 21.8), 2.0),
+)
 SIZES = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
+
+
+def circle_through(a, b, c):
+    """Üç noktadan geçen çemberin merkezi ve yarıçapı."""
+    (ax, ay), (bx, by), (cx, cy) = a, b, c
+    d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by))
+    ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / d
+    uy = ((ax * ax + ay * ay) * (cx - bx) + (bx * bx + by * by) * (ax - cx) + (cx * cx + cy * cy) * (bx - ax)) / d
+    return (ux, uy), math.hypot(ax - ux, ay - uy)
+
+
+def arc_points(a, b, c, steps):
+    """a'dan b üzerinden c'ye giden çember yayı üzerinde eşit aralıklı noktalar."""
+    (ux, uy), r = circle_through(a, b, c)
+    t0 = math.atan2(a[1] - uy, a[0] - ux)
+    t1 = math.atan2(b[1] - uy, b[0] - ux)
+    t2 = math.atan2(c[1] - uy, c[0] - ux)
+
+    def norm(t):  # t0'dan başlayarak artan yönde açı farkı
+        return (t - t0) % (2 * math.pi)
+
+    span = norm(t2)
+    if norm(t1) > span:  # b, artan yönde değil: ters yönden git
+        span -= 2 * math.pi
+    return [(ux + r * math.cos(t0 + span * i / steps), uy + r * math.sin(t0 + span * i / steps)) for i in range(steps + 1)]
 
 
 def draw(s: int) -> Image.Image:
     n = s * SS
+    k = n / UNIT
     big = Image.new("RGBA", (n, n), (0, 0, 0, 0))
     d = ImageDraw.Draw(big)
     d.ellipse((0, 0, n - 1, n - 1), fill=RED)
-    cx, cy = DOT[0] * n, DOT[1] * n
-    r = DOT_R * n
-    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=INK)
-    half = max(STROKE * s, 1.6 if s <= 24 else 1.15) * SS / 2  # küçük boyutlarda çizgi 1 pikselden incelmesin
-    for wr in (WAVES_SMALL if s <= 24 else WAVES):
-        rad = wr * n
+    for a, b, c, w in ARCS:
+        # Küçük boyutlarda çizgi bir pikselden incelmesin.
+        half = max(w * k, 1.25 * SS) / 2
+        pts = arc_points(a, b, c, 160)
         # Yay, uçları yuvarlak olsun diye sık dizilmiş disklerle çizilir.
-        steps = max(24, int(rad * math.radians(2 * SPAN) / (half / 3)))
-        for i in range(steps + 1):
-            a = math.radians(-SPAN + 2 * SPAN * i / steps)
-            x, y = cx + rad * math.cos(a), cy - rad * math.sin(a)
+        for x, y in pts:
+            x, y = x * k, y * k
             d.ellipse((x - half, y - half, x + half, y + half), fill=INK)
     # Pillow RGBA'yı önceden çarpılmış alfayla küçültür: kenar pikselleri kırmızı kalır.
     return big.resize((s, s), Image.Resampling.BOX)
