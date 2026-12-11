@@ -10,6 +10,7 @@ getrandom = "0.3"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 librespot-core = "0.8.0"
 librespot-metadata = "0.8.0"
+librespot-protocol = "0.8.0"
 librespot-playback = "0.8.0"
 log = "0.4.35"
 sha2 = "0.10"

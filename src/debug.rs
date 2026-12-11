@@ -224,6 +224,56 @@ fn call(ui: &AppWindow, name: &str, arg: &str) -> String {
         "change-client" => g.invoke_change_client_id(),
         "client-back" => g.invoke_client_back(),
         "dashboard" => g.invoke_open_dashboard(),
+        // Parça menüsü: "page 3" sayfadaki 4. parça, "search 0", "queue 1", "recent 0".
+        "track-menu" => {
+            let (origin, idx) = arg.split_once(' ').unwrap_or((arg, "0"));
+            let i: usize = idx.parse().unwrap_or(0);
+            let model = match origin {
+                "search" => g.get_search_tracks(),
+                "queue" => g.get_queue_next(),
+                "recent" => g.get_recent_tracks(),
+                _ => g.get_page_tracks(),
+            };
+            let Some(item) = model.row_data(i) else { return format!("{origin} listesinde {i}. öğe yok") };
+            g.set_menu_x(200.0);
+            g.set_menu_y(200.0);
+            g.invoke_track_menu(item, origin.into(), i as i32);
+        }
+        "page-menu" => {
+            g.set_menu_x(300.0);
+            g.set_menu_y(300.0);
+            g.invoke_page_menu();
+        }
+        "menu-action" => g.invoke_menu_action(arg.into()),
+        "menu-close" => g.set_menu_open(false),
+        "sleep-menu" => {
+            g.set_menu_kind("sleep".into());
+            g.set_menu_x(900.0);
+            g.set_menu_y(700.0);
+            g.set_menu_open(true);
+        }
+        "page-save" => g.invoke_page_save(),
+        "new-playlist" => g.invoke_new_playlist(),
+        "dialog" => g.set_dialog(arg.into()),
+        "dialog-name" => g.set_dialog_name(arg.into()),
+        "dialog-ok" => g.invoke_dialog_ok(),
+        "lyrics" => g.invoke_toggle_lyrics(),
+        "lyrics-seek" => g.invoke_lyrics_seek(arg.parse().unwrap_or(0)),
+        "settings" => g.invoke_open_settings(),
+        "autoplay" => g.invoke_set_autoplay(arg != "false"),
+        "np-on-play" => g.invoke_set_np_on_play(arg == "true"),
+        "clear-queue" => g.invoke_clear_queue(),
+        "queue-tab" => {
+            g.set_queue_tab(arg.into());
+            g.invoke_queue_tab_changed();
+        }
+        "play-recent" => g.invoke_play_recent(arg.parse().unwrap_or(0)),
+        "devices" => g.invoke_open_devices(),
+        "pick-device" => {
+            let (id, name) = arg.split_once(' ').unwrap_or((arg, ""));
+            g.invoke_pick_device(id.into(), name.into());
+        }
+        "key-action" => g.invoke_key_action(arg.into()),
         _ => return format!("bilinmeyen çağrı: {name}"),
     }
     "ok".into()

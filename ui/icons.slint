@@ -423,3 +423,39 @@ export component Equalizer {
     Rectangle { x: 7.6px; width: 2.5px; height: root.height * (root.active ? root.h3[root.p] : 0.55); y: root.height - self.height; background: root.color; border-radius: 1px; }
     Rectangle { x: 11.4px; width: 2.5px; height: root.height * (root.active ? root.h4[root.p] : 0.85); y: root.height - self.height; background: root.color; border-radius: 1px; }
 }
+
+// Mikrofon: şarkı sözleri.
+export component IcMic inherits Path {
+    in property <brush> color: #ffffff;
+    width: 16px; height: 16px;
+    viewbox-width: 16; viewbox-height: 16;
+    stroke: color; stroke-width: 1.4px; stroke-line-cap: round;
+    commands: "M8 1.5 C9.4 1.5 10.5 2.6 10.5 4 V7 C10.5 8.4 9.4 9.5 8 9.5 C6.6 9.5 5.5 8.4 5.5 7 V4 C5.5 2.6 6.6 1.5 8 1.5 Z M3.25 7 C3.25 9.6 5.4 11.75 8 11.75 C10.6 11.75 12.75 9.6 12.75 7 M8 11.75 V14.5 M5.5 14.5 H10.5";
+}
+
+// Hoparlör kutusu ve telefon: Spotify Connect cihazları.
+export component IcDevices inherits Path {
+    in property <brush> color: #ffffff;
+    width: 16px; height: 16px;
+    viewbox-width: 16; viewbox-height: 16;
+    stroke: color; stroke-width: 1.4px; stroke-line-join: round;
+    commands: "M1.75 1.75 H8.75 V14.25 H1.75 Z M5.25 8 A2 2 0 1 0 5.25 12 A2 2 0 1 0 5.25 8 Z M5.25 4.25 V4.35 M11.25 4.75 H14.25 V14.25 H11.25 Z";
+}
+
+// Hilal: uyku zamanlayıcısı.
+export component IcMoon inherits Path {
+    in property <brush> color: #ffffff;
+    width: 16px; height: 16px;
+    viewbox-width: 16; viewbox-height: 16;
+    stroke: color; stroke-width: 1.4px; stroke-line-join: round;
+    commands: "M13.6 9.9 A6 6 0 1 1 6.1 2.4 A4.9 4.9 0 0 0 13.6 9.9 Z";
+}
+
+// Dişli yerine üç kaydırıcı: ayarlar.
+export component IcSliders inherits Path {
+    in property <brush> color: #ffffff;
+    width: 16px; height: 16px;
+    viewbox-width: 16; viewbox-height: 16;
+    stroke: color; stroke-width: 1.4px; stroke-line-cap: round;
+    commands: "M2 4 H14 M2 8 H14 M2 12 H14 M5 2.5 V5.5 M10.5 6.5 V9.5 M6.5 10.5 V13.5";
+}

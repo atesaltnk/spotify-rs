@@ -3,10 +3,12 @@
 mod api;
 mod debug;
 mod demo;
+mod features;
 mod meta;
 mod oauth;
 mod player;
 mod setupkit;
+mod spot;
 mod uninstall;
 mod update;
 mod util;
@@ -24,7 +26,7 @@ use slint::{Color, ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPix
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet, VecDeque},
-    path::PathBuf,
+    path::{Path, PathBuf},
     rc::Rc,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
@@ -124,6 +126,12 @@ struct PageData {
     ready: bool,
     /// Parçalar gelmeye devam ediyor.
     busy: bool,
+    /// Listenin sahibi (kendi listesi mi diye).
+    owner_id: String,
+    /// Albüm / başkasının listesi / sanatçı kitaplıkta mı (bilinmiyorsa None).
+    saved: Option<bool>,
+    /// Sanatçı biyografisi.
+    bio: String,
 }
 
 impl PageData {
@@ -154,6 +162,8 @@ enum Nav {
     Page(String),
     Search(String),
     Grid(String, Vec<Card>),
+    Lyrics,
+    Settings,
 }
 
 #[derive(Default)]
@@ -219,6 +229,36 @@ struct State {
     web_fix_at: Option<Instant>,
     /// Günlüğe yalnız değişiklik yazılsın diye son görülen (parça, duraklatıldı mı).
     web_seen: (String, bool),
+
+    /// `queue[..ctx_len]` bağlamın parçaları; sonrakiler sıraya eklenenler ve otomatik çalma.
+    ctx_len: usize,
+    /// Bağlam her değiştiğinde artar (eski otomatik çalma yanıtları atılır).
+    ctx_gen: u64,
+    /// `order[qpos+1 ..= qpos+uq]`: kullanıcının "Sıraya ekle" ile eklediği parçalar.
+    uq: usize,
+    /// Otomatik çalma (ayar) ve `order` içinde otomatik çalma parçalarının başladığı yer.
+    autoplay: bool,
+    auto_from: Option<usize>,
+    auto_busy: bool,
+    auto_next: String,
+    /// Bağlam bitti, öneriler gelince çalmaya devam edilecek.
+    auto_resume: bool,
+    auto_fail_at: Option<Instant>,
+    /// Son çalınan parçalar (otomatik çalmaya tohum, yinelemeyi önler).
+    played: VecDeque<Track>,
+    /// Sıra panelinde gösterilen "Son çalınanlar" (oynatmak için).
+    recent_view: Vec<Track>,
+    /// Çalmaya başlayınca "Şu anda çalan" görünümü açılsın (ayar).
+    np_on_play: bool,
+    /// Son yüklenen sözler: (parça, sözler; yoksa None) ve yüklenmekte olan parça.
+    lyrics: Option<(String, Option<spot::Lyrics>)>,
+    lyrics_busy: String,
+    /// Uyku zamanlayıcısı.
+    sleep_at: Option<Instant>,
+    sleep_eot: bool,
+    /// Başka bir Spotify Connect cihazında çalıyorsa o cihazın adı.
+    remote: String,
+    remote_polling: bool,
 }
 
 impl State {
@@ -479,6 +519,7 @@ struct UiState {
     search_sections: SectionList,
     grid: CardList,
     queue: TrackList,
+    recent: TrackList,
     top: Option<Card>,
     page_cover: String,
     page_owner_img: String,
@@ -631,6 +672,7 @@ fn apply_image(key: String, url: String, size: u32, img: Option<api::Rgba>, colo
         u.page_tracks.refresh(&url, size, &image);
         u.search_tracks.refresh(&url, size, &image);
         u.queue.refresh(&url, size, &image);
+        u.recent.refresh(&url, size, &image);
         let g = ui.global::<AppState>();
         if size == IMG_L {
             if u.top.as_ref().is_some_and(|t| t.img_l == url) {
@@ -882,7 +924,7 @@ impl App {
         };
         let st = self.st();
         format!(
-            "web={web} session={session} creds={creds} window={} engine={engine} api={api} queue={} qpos={} shuffle={} repeat={} ctx={:?} cur={:?} playing={} pos={} req={} loaded={} pages={} liked_known={} recents={} home={}\n",
+            "web={web} session={session} creds={creds} window={} engine={engine} api={api} queue={} qpos={} shuffle={} repeat={} ctx={:?} cur={:?} playing={} pos={} req={} loaded={} pages={} liked_known={} recents={} home={}\norder={} ctx_len={} uq={} auto_from={:?} autoplay={} auto_busy={} auto_resume={} played={} remote={:?} sleep_eot={} sleep={}\n",
             st.web_window.len(),
             st.queue.len(),
             st.qpos,
@@ -897,7 +939,18 @@ impl App {
             st.pages.len(),
             st.liked.len(),
             st.recents.len(),
-            st.home.len()
+            st.home.len(),
+            st.order.len(),
+            st.ctx_len,
+            st.uq,
+            st.auto_from,
+            st.autoplay,
+            st.auto_busy,
+            st.auto_resume,
+            st.played.len(),
+            st.remote,
+            st.sleep_eot,
+            st.sleep_at.is_some()
         )
     }
 
@@ -1118,11 +1171,13 @@ impl App {
         }
         {
             let mut st = self.st();
-            let (v, s, r) = (st.volume, st.shuffle, st.repeat);
+            let (v, s, r, ap, npp) = (st.volume, st.shuffle, st.repeat, st.autoplay, st.np_on_play);
             *st = State::default();
             st.volume = v;
             st.shuffle = s;
             st.repeat = r;
+            st.autoplay = ap;
+            st.np_on_play = npp;
         }
         with_ui(|u| {
             u.library.clear();
@@ -1493,8 +1548,12 @@ impl App {
                 let wrapped = kq.is_some_and(|kq| k > kq) && p <= st.qpos;
                 match track_at(st, p) {
                     Some(t) if !(wrapped && st.repeat == 0) => {
+                        if p > st.qpos {
+                            st.uq = st.uq.saturating_sub(p - st.qpos);
+                        }
                         st.qpos = p;
                         st.cur = Some(t.clone());
+                        features::note_played(st, &t);
                         st.player_loaded = true;
                         st.playing = !s.paused;
                         st.pos_ms = s.position;
@@ -1508,10 +1567,13 @@ impl App {
                 }
             } else {
                 let at_end = st.player_loaded && st.qpos + 1 >= st.order.len() && st.repeat == 0;
+                // Gönderilen listenin son parçası bitti, sırada (sonradan eklenen ya da otomatik
+                // çalma) parça var: Spotify'ın kendi önerisi yerine sıradaki çalınır.
+                let window_end = st.player_loaded && st.web_window.last() == Some(&st.qpos) && st.qpos + 1 < st.order.len();
                 let just_ended = st.web_ended_at.is_some_and(|t| t.elapsed() < Duration::from_secs(20));
-                if at_end || (just_ended && !s.paused) {
+                if at_end || window_end || (just_ended && !s.paused) {
                     // Sıra bitince Spotify'ın kendiliğinden çaldığı öneri.
-                    Act::Stop(at_end)
+                    Act::Stop(at_end || window_end)
                 } else if s.uri.is_empty() || s.paused {
                     // Duraklatılmış, sırada olmayan parça (ör. biten sıranın son parçası): yapılacak bir şey yok.
                     return;
@@ -1521,6 +1583,13 @@ impl App {
                     st.queue = vec![t.clone()];
                     st.order = vec![0];
                     st.qpos = 0;
+                    st.ctx_len = 1;
+                    st.ctx_gen += 1;
+                    st.uq = 0;
+                    st.auto_from = None;
+                    st.auto_next.clear();
+                    st.auto_resume = false;
+                    features::note_played(st, &t);
                     st.ctx_id.clear();
                     st.ctx_name.clear();
                     st.cur = Some(t.clone());
@@ -1550,6 +1619,7 @@ impl App {
                     app.render_queue(ui);
                 });
                 self.track_extras(&t);
+                self.after_track_change();
                 if refill {
                     let pos = s.position;
                     self.web_play(pos);
@@ -1575,6 +1645,7 @@ impl App {
                     app.render_queue(ui);
                 });
                 self.track_extras(&t);
+                self.after_track_change();
             }
         }
     }
@@ -1874,6 +1945,9 @@ impl App {
             };
             st.ctx_id = cid;
             st.queue = vec![t.clone()];
+            st.ctx_len = 1;
+            st.ctx_gen += 1;
+            st.uq = 0;
             st.order = vec![0];
             st.qpos = 0;
             st.cur = Some(t.clone());
@@ -2139,6 +2213,8 @@ impl App {
         }
         match nav {
             Nav::Home => g.set_view("home".into()),
+            Nav::Lyrics => self.show_lyrics(ui),
+            Nav::Settings => g.set_view("settings".into()),
             Nav::Page(id) => self.open_page(ui, id),
             Nav::Search(q) => {
                 g.set_view("search".into());
@@ -2339,6 +2415,7 @@ impl App {
             title: if id == LIKED { "Beğenilen Şarkılar".into() } else { card.title.clone() },
             desc: card.desc.clone(),
             owner: card.owner_name.clone(),
+            owner_id: card.owner_id.clone(),
             owner_img: if id == LIKED || (!card.owner_id.is_empty() && card.owner_id == st.user.id) {
                 st.user.img.clone()
             } else {
@@ -2422,6 +2499,10 @@ impl App {
         g.set_page_has_dates(p.has_dates);
         g.set_page_has_album(p.has_album);
         g.set_page_has_cover(p.has_cover);
+        self.page_flags(ui, p);
+        if p.ready && p.saved.is_none() && p.id != LIKED && !self.is_own(&self.st(), p) {
+            self.spawn_check_saved(&p.id);
+        }
         let fixed = p.liked.then(liked_color);
         with_ui(|u| {
             if reset || u.page_id != p.id {
@@ -2465,6 +2546,7 @@ impl App {
         g.set_page_release(p.release.as_str().into());
         g.set_page_copy(p.copy.as_str().into());
         g.set_page_meta(meta.into());
+        self.page_flags(ui, &p);
         g.set_page_loading(p.busy && have + new.len() == 0);
         g.set_page_note(p.note.as_str().into());
         with_ui(|u| {
@@ -2666,6 +2748,7 @@ impl App {
                     title: card.title.clone(),
                     desc: card.desc.clone(),
                     owner: card.owner_name.clone(),
+                    owner_id: card.owner_id.clone(),
                     owner_img: if mine { own_img } else { String::new() },
                     cover: card.img_l.clone(),
                     tracks,
@@ -2909,6 +2992,8 @@ impl App {
                 if !secs.is_empty() {
                     app.set_page_sections(&id, secs);
                 }
+                // Bölümlerden sonra: biyografi ve "Hayranların beğendikleri" (bölümlerin ardına).
+                app.spawn_artist_extras(&id, &arid);
             });
         }
         Ok(())
@@ -3059,18 +3144,37 @@ impl App {
         if tracks.is_empty() {
             return;
         }
-        {
+        let np_on_play = {
             let mut guard = self.st();
             let st = &mut *guard;
+            // Spotify'daki gibi: "Sıraya ekle" ile eklenenler yeni bağlamda da şu anki parçadan sonra çalar.
+            let queued: Vec<Track> =
+                st.order.iter().skip(st.qpos + 1).take(st.uq).filter_map(|&i| st.queue.get(i).cloned()).collect();
             let start = start.min(tracks.len() - 1);
             let (order, qpos) = make_order(tracks.len(), start, st.shuffle, &mut st.rng);
+            st.ctx_len = tracks.len();
             st.queue = tracks;
             st.order = order;
             st.qpos = qpos;
+            st.uq = queued.len();
+            for (k, t) in queued.into_iter().enumerate() {
+                let i = st.queue.len();
+                st.queue.push(t);
+                st.order.insert(qpos + 1 + k, i);
+            }
             st.ctx_id = ctx_id;
             st.ctx_name = ctx_name;
+            st.ctx_gen += 1;
+            st.auto_from = None;
+            st.auto_next.clear();
+            st.auto_resume = false;
+            st.auto_fail_at = None;
             st.fails = 0;
             st.restored = false;
+            st.np_on_play
+        };
+        if np_on_play {
+            self.ui_do(|_, ui| ui.global::<AppState>().set_right_mode("np".into()));
         }
         self.load_current(true);
     }
@@ -3085,6 +3189,7 @@ impl App {
             let mut st = self.st();
             let Some(t) = st.order.get(st.qpos).and_then(|&i| st.queue.get(i)).cloned() else { return };
             st.cur = Some(t.clone());
+            features::note_played(&mut st, &t);
             st.pos_ms = 0;
             st.pos_at = None;
             st.playing = play;
@@ -3106,6 +3211,7 @@ impl App {
             app.render_queue(ui);
         });
         self.track_extras(&track);
+        self.after_track_change();
     }
 
     fn web_load_current(self: &Arc<Self>, play: bool) {
@@ -3115,6 +3221,9 @@ impl App {
             let Some(t) = st.order.get(st.qpos).and_then(|&i| st.queue.get(i)).cloned() else { return };
             let was_loaded = st.player_loaded;
             st.cur = Some(t.clone());
+            if play {
+                features::note_played(&mut st, &t);
+            }
             st.pos_ms = 0;
             st.pos_at = None;
             st.playing = play;
@@ -3143,6 +3252,17 @@ impl App {
             app.render_queue(ui);
         });
         self.track_extras(&track);
+        self.after_track_change();
+    }
+
+    /// Çalan parça değişince: otomatik çalma gerekiyor mu, sözler açıksa yenileri.
+    fn after_track_change(self: &Arc<Self>) {
+        self.check_autoplay();
+        self.ui_do(|app, ui| {
+            if ui.global::<AppState>().get_view().as_str() == "lyrics" {
+                app.load_lyrics();
+            }
+        });
     }
 
     fn reload_current(self: &Arc<Self>, play: bool) {
@@ -3199,32 +3319,71 @@ impl App {
     }
 
     fn next(self: &Arc<Self>, auto: bool) {
+        if !auto && self.remote_active() {
+            self.remote_cmd("next");
+            return;
+        }
         if !auto && self.st().restored {
             self.resume_restored(1);
             return;
         }
-        let play = {
+        enum Step {
+            Load(bool),
+            WaitAutoplay,
+        }
+        let step = {
             let mut st = self.st();
             if st.order.is_empty() {
                 return;
             }
-            if auto && st.repeat == 2 {
-                true
+            let step = if auto && st.repeat == 2 {
+                Step::Load(true)
             } else if st.qpos + 1 < st.order.len() {
                 st.qpos += 1;
-                true
+                st.uq = st.uq.saturating_sub(1);
+                Step::Load(true)
             } else if st.repeat == 1 {
                 st.qpos = 0;
-                true
+                st.uq = 0;
+                Step::Load(true)
+            } else if auto && st.autoplay && st.auto_fail_at.is_none_or(|t| t.elapsed() > Duration::from_secs(60)) {
+                // Bağlam bitti: benzer şarkılar gelince devam edilir (istek zaten yoldaysa onu bekler).
+                st.auto_resume = true;
+                st.pos_ms = st.cur.as_ref().map(|t| t.duration_ms).unwrap_or(0);
+                st.playing = false;
+                st.pos_at = None;
+                st.player_loaded = false;
+                Step::WaitAutoplay
             } else {
                 st.qpos = 0;
-                false
+                st.uq = 0;
+                Step::Load(false)
+            };
+            // Uyku zamanlayıcısı "parçanın sonunda": sıradaki yüklenir ama çalmaz.
+            if auto && st.sleep_eot {
+                st.sleep_eot = false;
+                match step {
+                    Step::Load(_) => Step::Load(false),
+                    w => w,
+                }
+            } else {
+                step
             }
         };
-        self.load_current(play);
+        match step {
+            Step::Load(play) => self.load_current(play),
+            Step::WaitAutoplay => {
+                self.ui_do(|app, ui| app.render_np(ui));
+                self.check_autoplay();
+            }
+        }
     }
 
     fn prev(self: &Arc<Self>) {
+        if self.remote_active() {
+            self.remote_cmd("previous");
+            return;
+        }
         if self.st().restored {
             self.resume_restored(-1);
             return;
@@ -3245,6 +3404,11 @@ impl App {
     }
 
     fn toggle_play(self: &Arc<Self>) {
+        if self.remote_active() {
+            let playing = self.st().playing;
+            self.remote_cmd(if playing { "pause" } else { "play" });
+            return;
+        }
         if self.st().restored {
             self.resume_restored(0);
             return;
@@ -3381,41 +3545,34 @@ impl App {
     }
 
     fn toggle_shuffle(self: &Arc<Self>) {
-        {
+        let reordered = {
             let mut guard = self.st();
             let st = &mut *guard;
             st.shuffle = !st.shuffle;
-            let n = st.queue.len();
-            if n > 0 {
-                let cur = st.order.get(st.qpos).copied().unwrap_or(0);
-                if st.shuffle {
-                    let (o, q) = make_order(n, cur, true, &mut st.rng);
-                    st.order = o;
-                    st.qpos = q;
-                } else {
-                    st.order = (0..n).collect();
-                    st.qpos = cur;
+            let n = st.ctx_len.min(st.queue.len());
+            let cur = st.order.get(st.qpos).copied().unwrap_or(0);
+            // Sıraya eklenen ya da otomatik çalma parçası çalıyorsa bağlam şimdilik karıştırılmaz.
+            if n == 0 || cur >= n {
+                false
+            } else {
+                let queued: Vec<usize> = st.order.iter().skip(st.qpos + 1).take(st.uq).copied().collect();
+                let (mut o, q) = if st.shuffle { make_order(n, cur, true, &mut st.rng) } else { ((0..n).collect(), cur) };
+                for (k, i) in queued.iter().enumerate() {
+                    o.insert(q + 1 + k, *i);
                 }
+                st.order = o;
+                st.qpos = q;
+                // Otomatik çalma parçaları yeni sıranın sonuna göre yeniden istenir.
+                st.auto_from = None;
+                st.auto_next.clear();
+                true
             }
-        }
+        };
         // Tarayıcı çalıcısındaki liste eski sıradadır: yeni sırayla, kalınan yerden yeniden gönderilir.
-        if self.web_mode() {
-            let resend = {
-                let mut st = self.st();
-                if !st.player_loaded {
-                    None
-                } else if st.playing {
-                    Some(st.position())
-                } else {
-                    st.player_loaded = false;
-                    st.pos_ms = st.position();
-                    None
-                }
-            };
-            if let Some(pos) = resend {
-                self.web_play(pos);
-            }
+        if reordered {
+            self.resend_if_loaded();
         }
+        self.check_autoplay();
         self.ui_do(|app, ui| {
             app.render_np(ui);
             app.render_queue(ui);
@@ -3437,6 +3594,9 @@ impl App {
                 }
             });
         }
+        if repeat == 0 {
+            self.check_autoplay();
+        }
         self.ui_do(|app, ui| app.render_np(ui));
     }
 
@@ -3446,6 +3606,7 @@ impl App {
             if st.order.is_empty() {
                 return;
             }
+            st.uq = st.uq.saturating_sub(i + 1);
             st.qpos = (st.qpos + 1 + i).min(st.order.len() - 1);
         }
         self.load_current(true);
@@ -3581,18 +3742,34 @@ impl App {
         });
     }
 
-    fn render_queue(self: &Arc<Self>, _ui: &AppWindow) {
-        let (tracks, flags) = {
-            let st = self.st();
+    fn render_queue(self: &Arc<Self>, ui: &AppWindow) {
+        let (tracks, flags, uq, auto, busy, recent, rflags) = {
+            let mut st = self.st();
             let next: Vec<Track> =
                 st.order.iter().skip(st.qpos + 1).take(50).filter_map(|&i| st.queue.get(i).cloned()).collect();
             let flags: Vec<bool> = next.iter().map(|t| st.is_liked(&t.uri)).collect();
-            (next, flags)
+            let auto = match st.auto_from {
+                Some(a) => a.saturating_sub(st.qpos + 1) as i32,
+                None => -1,
+            };
+            let recent = Self::recent_list(&st);
+            let rflags: Vec<bool> = recent.iter().map(|t| st.is_liked(&t.uri)).collect();
+            st.recent_view = recent.clone();
+            (next, flags, st.uq.min(50) as i32, auto, st.auto_busy || st.auto_resume, recent, rflags)
         };
+        let g = ui.global::<AppState>();
+        g.set_queue_uq(uq);
+        g.set_queue_auto(auto);
+        g.set_auto_loading(busy);
+        let want_recent = g.get_queue_tab().as_str() == "recent";
         with_ui(|u| {
             let items = track_items(u, &tracks, &flags, true, 0..usize::MAX, 0);
             u.queue.model.set_vec(items);
             u.queue.tracks = tracks;
+            // Kapaklar yalnız sekme açıkken istenir; sekmeye geçince yeniden çizilir.
+            let ritems = track_items(u, &recent, &rflags, true, if want_recent { 0..usize::MAX } else { 0..0 }, 0);
+            u.recent.model.set_vec(ritems);
+            u.recent.tracks = recent;
         });
     }
 
@@ -3641,6 +3818,9 @@ impl PageData {
             total: self.total,
             ready: self.ready,
             busy: self.busy,
+            owner_id: self.owner_id.clone(),
+            saved: self.saved,
+            bio: self.bio.clone(),
         }
     }
 }
@@ -3660,6 +3840,8 @@ fn apply_settings(app: &App, ui: &AppWindow) {
     let volume = v["volume"].as_f64().map(|x| x as f32).unwrap_or(0.6).clamp(0.0, 1.0);
     let shuffle = v["shuffle"].as_bool().unwrap_or(false);
     let repeat = v["repeat"].as_i64().unwrap_or(0).clamp(0, 2) as i32;
+    let autoplay = v["autoplay"].as_bool().unwrap_or(true);
+    let np_on_play = v["np_on_play"].as_bool().unwrap_or(false);
     // Çalma motoru: "web" (Spotify'ın resmî tarayıcı çalıcısı, Windows'ta varsayılan) ya da "librespot".
     let pref = match v["engine"].as_str() {
         Some("librespot") => "librespot",
@@ -3672,7 +3854,11 @@ fn apply_settings(app: &App, ui: &AppWindow) {
         st.volume = volume;
         st.shuffle = shuffle;
         st.repeat = repeat;
+        st.autoplay = autoplay;
+        st.np_on_play = np_on_play;
     }
+    g.set_autoplay(autoplay);
+    g.set_np_on_play(np_on_play);
     g.set_volume(volume);
     g.set_shuffle(shuffle);
     g.set_repeat_mode(repeat);
@@ -3692,9 +3878,9 @@ fn apply_settings(app: &App, ui: &AppWindow) {
 
 fn settings_json(app: &App, ui: &AppWindow) -> String {
     let g = ui.global::<AppState>();
-    let (volume, shuffle, repeat) = {
+    let (volume, shuffle, repeat, autoplay, np_on_play) = {
         let st = lock(&app.st);
-        (st.volume, st.shuffle, st.repeat)
+        (st.volume, st.shuffle, st.repeat, st.autoplay, st.np_on_play)
     };
     let engine = lock(&app.engine_pref).clone();
     serde_json::json!({
@@ -3702,6 +3888,8 @@ fn settings_json(app: &App, ui: &AppWindow) -> String {
         "volume": volume,
         "shuffle": shuffle,
         "repeat": repeat,
+        "autoplay": autoplay,
+        "np_on_play": np_on_play,
         "right_mode": g.get_right_mode().as_str(),
         "lib_collapsed": g.get_lib_collapsed(),
         "lib_alpha": g.get_lib_alpha(),
@@ -3727,6 +3915,7 @@ fn init_ui(ui: &AppWindow, app: Arc<App>) {
         search_sections: SectionList::new(),
         grid: CardList::new(IMG_L),
         queue: TrackList::new(),
+        recent: TrackList::new(),
         top: None,
         page_cover: String::new(),
         page_owner_img: String::new(),
@@ -3749,6 +3938,7 @@ fn init_ui(ui: &AppWindow, app: Arc<App>) {
     g.set_search_sections(ModelRc::from(u.search_sections.model.clone()));
     g.set_grid_items(ModelRc::from(u.grid.model.clone()));
     g.set_queue_next(ModelRc::from(u.queue.model.clone()));
+    g.set_recent_tracks(ModelRc::from(u.recent.model.clone()));
     UI.with(|c| *c.borrow_mut() = Some(u));
 }
 
@@ -3848,6 +4038,41 @@ fn wire(ui: &AppWindow, app: &Arc<App>) {
         app.cycle_repeat()
     });
     on!(on_like, |ui, app, uri, v| { app.like(ui, uri.to_string(), v) });
+    on!(on_set_autoplay, |ui, app, v| {
+        let _ = ui;
+        app.set_autoplay(v)
+    });
+    on!(on_set_np_on_play, |ui, app, v| {
+        app.st().np_on_play = v;
+        ui.global::<AppState>().set_np_on_play(v);
+    });
+    on!(on_clear_queue, |ui, app| {
+        let _ = ui;
+        app.clear_queue()
+    });
+    on!(on_queue_tab_changed, |ui, app| { app.render_queue(ui) });
+    on!(on_play_recent, |ui, app, i| {
+        let _ = ui;
+        app.play_recent(i.max(0) as usize)
+    });
+    on!(on_track_menu, |ui, app, item, origin, index| { app.open_track_menu(ui, item, &origin, index) });
+    on!(on_page_menu, |ui, app| { app.open_page_menu(ui) });
+    on!(on_menu_action, |ui, app, action| { app.menu_action(ui, &action) });
+    on!(on_page_save, |ui, app| { app.page_save(ui) });
+    on!(on_new_playlist, |ui, app| {
+        let _ = ui;
+        app.create_playlist(None, Vec::new())
+    });
+    on!(on_dialog_ok, |ui, app| { app.dialog_ok(ui) });
+    on!(on_toggle_lyrics, |ui, app| { app.toggle_lyrics(ui) });
+    on!(on_lyrics_seek, |ui, app, ms| {
+        let _ = ui;
+        app.lyrics_seek(ms)
+    });
+    on!(on_open_devices, |ui, app| { app.open_devices(ui) });
+    on!(on_pick_device, |ui, app, id, name| { app.pick_device(ui, &id, &name) });
+    on!(on_open_settings, |ui, app| { app.navigate(ui, Nav::Settings) });
+    on!(on_key_action, |ui, app, action| { app.key_action(ui, &action) });
     on!(on_rows_visible, |ui, app, kind, first, count| {
         let _ = ui;
         app.rows_visible(kind.as_str(), first, count)
@@ -3909,6 +4134,8 @@ fn main() -> Result<()> {
         tick.start(slint::TimerMode::Repeated, Duration::from_millis(250), move || {
             let Some(ui) = w.upgrade() else { return };
             a.tick(&ui);
+            a.sleep_tick(&ui);
+            a.lyrics_tick(&ui);
             n = n.wrapping_add(1);
             if n % 8 == 0 {
                 let s = settings_json(&a, &ui);

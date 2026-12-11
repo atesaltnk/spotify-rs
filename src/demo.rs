@@ -182,7 +182,8 @@ fn playlist_card(i: usize) -> Card {
         subtitle: format!("Çalma listesi • {owner}"),
         img_s: s,
         img_l: l,
-        owner_id: owner.into(),
+        // Demo kullanıcısının kendi listeleri (düzenle / sil / parçayı kaldır menüleri için).
+        owner_id: if owner == "Demo Kullanıcı" { "demo".into() } else { owner.into() },
         owner_name: owner.into(),
         desc: desc.into(),
         total: 24,
@@ -277,6 +278,7 @@ impl crate::App {
                 title: c.title.clone(),
                 desc: c.desc.clone(),
                 owner: c.owner_name.clone(),
+                owner_id: c.owner_id.clone(),
                 cover: c.img_l.clone(),
                 total: tracks.len() as u32,
                 tracks,
@@ -319,6 +321,7 @@ impl crate::App {
                 total: tracks.len() as u32,
                 tracks,
                 sections: vec![(format!("{} tarafından daha fazlası", ARTISTS[*ar]), more)],
+                saved: Some(i % 2 == 0),
                 ready: true,
                 ..Default::default()
             });
@@ -340,6 +343,8 @@ impl crate::App {
                 tracks: top,
                 has_cover: true,
                 sections: vec![("Albümler".into(), own(false)), ("Single'lar ve EP'ler".into(), own(true))],
+                saved: Some(i % 3 == 0),
+                bio: format!("{name}, bu demo kitaplığındaki uydurma bir sanatçıdır. Gerçek hesapla girişte burada Spotify'daki biyografi görünür."),
                 ready: true,
                 ..Default::default()
             });
@@ -411,6 +416,7 @@ impl crate::App {
             st.hist_pos = 0;
             st.queue = queue.clone();
             st.order = (0..queue.len()).collect();
+            st.ctx_len = queue.len();
             st.qpos = qpos;
             st.ctx_id = "playlist:dP0".into();
             st.ctx_name = PLAYLISTS[0].0.into();
