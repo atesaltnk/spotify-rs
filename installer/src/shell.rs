@@ -1,6 +1,9 @@
 //! Kabuk işleri (COM): kısayol (.lnk) oluşturma ve klasör seçme penceresi.
 
-use std::path::{Path, PathBuf};
+use std::{
+    os::windows::ffi::OsStrExt,
+    path::{Path, PathBuf},
+};
 use windows::{
     Win32::{
         System::Com::{
@@ -9,6 +12,7 @@ use windows::{
         UI::{
             Shell::{
                 FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, IShellItem, IShellLinkW,
+                SHCNE_ASSOCCHANGED, SHCNE_UPDATEITEM, SHCNF_FLUSH, SHCNF_IDLIST, SHCNF_PATHW, SHChangeNotify,
                 SHCreateItemFromParsingName, SIGDN_FILESYSPATH, ShellLink,
             },
             WindowsAndMessaging::GetForegroundWindow,
@@ -38,6 +42,20 @@ pub fn create_link(link: &Path, target: &Path, workdir: &Path, desc: &str) -> wi
         file.Save(&HSTRING::from(link.as_os_str()), true.into())?;
     }
     Ok(())
+}
+
+/// Kabuğa dosyaların değiştiğini bildirir: Windows simge önbelleğini yeniler. Yoksa görev çubuğuna
+/// sabitlenmiş kısayol, aynı yoldaki exe'nin simgesi değişse de eski simgeyi göstermeye devam eder.
+pub fn refresh_icons(paths: &[&Path]) {
+    // SAFETY: yollar işlev boyunca yaşayan, sıfırla biten UTF-16 dizileridir; SHCNF_FLUSH ile
+    // bildirim işlenmeden dönülmez.
+    unsafe {
+        for p in paths {
+            let w: Vec<u16> = p.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+            SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW | SHCNF_FLUSH, Some(w.as_ptr().cast()), None);
+        }
+        SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST | SHCNF_FLUSH, None, None);
+    }
 }
 
 /// Windows'un klasör seçme penceresi; `start` (ya da var olan ilk üst klasörü) açık gelir.
