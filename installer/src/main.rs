@@ -1,16 +1,16 @@
-//! spotify-rs kurulum sihirbazı.
+//! spotify-rs setup wizard.
 //!
-//! Uygulama exe'si bu dosyanın içinde sıkıştırılmış durur (build.rs). Yönetici izni istemez:
-//! `%LOCALAPPDATA%\Programs\spotify-rs`'e kurar, Başlat menüsü ve masaüstü kısayolu koyar,
-//! Ayarlar > Uygulamalar'a kaldırma kaydı yazar (kaldırmayı uygulamanın kendisi yapar:
+//! The app exe sits compressed inside this file (build.rs). No administrator rights needed:
+//! installs to `%LOCALAPPDATA%\Programs\spotify-rs`, adds Start menu and desktop shortcuts,
+//! writes an uninstall entry to Settings > Apps (the app itself does the uninstall:
 //! `spotify-rs.exe --uninstall`).
 //!
-//! Komut satırı:
-//! - (boş)                 sihirbaz
-//! - `--update --pid N`     uygulamanın başlattığı güncelleme: N kapanınca kurar, uygulamayı yeniden açar
-//! - `--dir YOL`            kurulum klasörü (yoksa kayıtlı kurulum, o da yoksa varsayılan)
-//! - `--silent`             pencere açmadan kur (`--update` ile birlikte de olur)
-//! - `--no-launch`          sessiz güncellemeden sonra uygulamayı açma
+//! Command line:
+//! - (none)                the wizard
+//! - `--update --pid N`     update started by the app: installs once N exits, then reopens the app
+//! - `--dir PATH`           install folder (otherwise the registered install, otherwise the default)
+//! - `--silent`             install without a window (also works together with `--update`)
+//! - `--no-launch`          don't open the app after a silent update
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -68,12 +68,12 @@ struct Plan {
     dir: PathBuf,
     desktop: bool,
     start_menu: bool,
-    /// Güncellemede kısayollara dokunulmaz (kullanıcı silmişse geri gelmesin).
+    /// Updates leave the shortcuts alone (if the user deleted them, they stay deleted).
     shortcuts: bool,
     wait_pid: Option<u32>,
 }
 
-/// `%TEMP%\spotify-rs-setup.log`: sessiz kurulumun ve güncellemenin tek iz kaydı.
+/// `%TEMP%\spotify-rs-setup.log`: the only trace of silent installs and updates.
 fn log(msg: &str) {
     let path = std::env::temp_dir().join("spotify-rs-setup.log");
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
@@ -131,7 +131,7 @@ fn run_ui(a: Args, installed: Option<setupkit::Installed>, dir: PathBuf) -> Resu
     ui.set_old_version(installed.as_ref().map(|i| i.version.clone()).unwrap_or_default().into());
     ui.set_dir(dir.display().to_string().into());
     if installed.is_some() {
-        // Yeniden kurulumda var olan kısayollar korunur, olmayanlar zorla eklenmez.
+        // On reinstall, existing shortcuts are kept and missing ones are not forced back.
         ui.set_desktop(setupkit::desktop_link().is_some_and(|l| l.exists()));
         ui.set_start_menu(setupkit::start_menu_link().is_some_and(|l| l.exists()));
     }
@@ -188,7 +188,7 @@ fn run_ui(a: Args, installed: Option<setupkit::Installed>, dir: PathBuf) -> Resu
             let Some(ui) = w.upgrade() else { return };
             let current = PathBuf::from(ui.get_dir().as_str());
             if let Some(mut p) = shell::pick_folder(&current) {
-                // Seçilen klasörün içine kendi klasörümüz açılır (masaüstüne dosya dökülmesin).
+                // Our own folder is created inside the chosen folder (so files don't spill onto the desktop).
                 if !p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(setupkit::APP)) {
                     p.push(setupkit::APP);
                 }
@@ -215,7 +215,7 @@ fn run_ui(a: Args, installed: Option<setupkit::Installed>, dir: PathBuf) -> Resu
         ui.invoke_install();
     }
 
-    // Pencere simgesi (exe'deki çok boyutlu simgeden, uygulamadaki gibi).
+    // Window icon (from the multi-size icon in the exe, as in the app).
     let icon_timer = Rc::new(slint::Timer::default());
     {
         let me = Rc::downgrade(&icon_timer);
@@ -234,16 +234,17 @@ fn run_ui(a: Args, installed: Option<setupkit::Installed>, dir: PathBuf) -> Resu
     ui.run()
 }
 
-/// Yeni exe'yi yerine koyar; klasör hiçbir an exe'siz kalmaz. Önce doğrudan taşır (çalışmayan
-/// eski exe'nin üstüne yazar). Olmazsa (eski exe hâlâ çalışıyor ya da virüs tarayıcısı yeni
-/// dosyayı tutuyor) eskisinin adını değiştirir, birkaç kez dener, yine olmazsa eskisini geri koyar.
+/// Puts the new exe in place; the folder is never left without an exe. First it moves the file
+/// directly (over the old exe if that is not running). If that fails (the old exe is still running
+/// or a virus scanner holds the new file), it renames the old one and retries a few times; if it
+/// still fails, it puts the old one back.
 fn replace_exe(dir: &Path, new: &Path, exe: &Path) -> Result<(), String> {
     if std::fs::rename(new, exe).is_ok() {
         return Ok(());
     }
     let mut old = None;
     if exe.exists() {
-        // Hâlâ çalışan bir exe silinemez ama adı değiştirilebilir; uygulama sonra onu siler.
+        // A running exe can't be deleted but can be renamed; the app deletes it later.
         let mut o = dir.join(setupkit::OLD_EXE);
         if o.exists() && std::fs::remove_file(&o).is_err() {
             o = dir.join(format!("spotify-rs.old-{}.exe", std::process::id()));
@@ -267,19 +268,19 @@ fn replace_exe(dir: &Path, new: &Path, exe: &Path) -> Result<(), String> {
 }
 
 fn install(p: &Plan, report: &dyn Fn(f32, &str)) -> Result<(), String> {
-    // Her adım kısa bir süre görünsün: kurulum bir saniyeden kısa sürüyor.
+    // Keep each step visible briefly: installing takes less than a second.
     let step = |v: f32, s: &str| {
         report(v, s);
         std::thread::sleep(Duration::from_millis(180));
     };
-    // Güncellemeyi başlatan uygulamanın kendiliğinden kapanması beklenir. Kimlik yalnız hâlâ
-    // spotify-rs.exe'ye aitse kullanılır: Windows kapanan sürecin kimliğini başka bir sürece
-    // verebilir (ör. "Tekrar dene" dakikalar sonra basılırsa). Kapanmazsa aşağıdaki adım kapatır.
+    // The app that started the update is expected to exit on its own. The process id is used only
+    // while it still belongs to spotify-rs.exe: Windows can give an exited process's id to another
+    // process (e.g. when "Try again" is pressed minutes later). If it doesn't exit, the next step closes it.
     if let Some(pid) = p.wait_pid.filter(|pid| setupkit::running(None).contains(pid)) {
         step(0.05, "spotify-rs'in kapanması bekleniyor…");
         setupkit::wait_exit(pid, Duration::from_secs(20));
     }
-    // Açık kalan her kopya kapatılır: ikisi aynı oynatıcı profilini kullanamaz.
+    // Every copy still open is closed: two copies can't use the same player profile.
     let others = setupkit::running(None);
     if !others.is_empty() {
         step(0.08, "spotify-rs kapatılıyor…");
@@ -326,7 +327,7 @@ fn install(p: &Plan, report: &dyn Fn(f32, &str)) -> Result<(), String> {
     step(0.9, "Uygulamalar listesine ekleniyor…");
     let size_kb = (data.len() / 1024) as u32 + 64;
     setupkit::register(&Registration { dir, version: VERSION, size_kb })?;
-    // Simge değişmiş olabilir: görev çubuğuna sabitlenmiş ve diğer kısayollar yenisini göstersin.
+    // The icon may have changed: make the taskbar pin and the other shortcuts show the new one.
     let mut links: Vec<PathBuf> = [setupkit::start_menu_link(), setupkit::desktop_link()].into_iter().flatten().collect();
     if let Some(appdata) = std::env::var_os("APPDATA") {
         links.push(PathBuf::from(appdata).join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\spotify-rs.lnk"));
@@ -351,7 +352,7 @@ fn launch(dir: &Path) {
         }
         c.spawn()
     };
-    // Sihirbaz bir iş nesnesindeyse uygulama onunla birlikte kapanmasın (izin yoksa düz açılır).
+    // If the wizard runs in a job object, the app must not close with it (opens normally if that isn't allowed).
     const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
     match spawn(CREATE_BREAKAWAY_FROM_JOB).or_else(|_| spawn(0)) {
         Ok(_) => log("uygulama açıldı"),

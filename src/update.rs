@@ -1,9 +1,9 @@
-//! Güncelleme. `main`'e her push'ta GitHub Actions (`.github/workflows/release.yml`) uygulamayı
-//! ve kurulum sihirbazını derleyip `build-<n>` adıyla yayınlar; yanına `latest.json` koyar.
-//! Uygulama açılıştan kısa süre sonra ve yarım saatte bir bu dosyaya bakar. Kendi derleme
-//! numarasından büyük bir sürüm varsa üst çubukta "Güncelleme var" düğmesi çıkar; basılınca
-//! kurulum dosyası indirilir, boyutu ve SHA-256'sı doğrulanır, sihirbaz `--update` ile
-//! başlatılır ve uygulama kapanır. Sihirbaz dosyaları değiştirip uygulamayı yeniden açar.
+//! Updates. On every push to `main`, GitHub Actions (`.github/workflows/release.yml`) builds the app
+//! and the setup wizard and publishes them as `build-<n>`, with a `latest.json` next to them.
+//! The app checks that file shortly after launch and every half hour. If there is a version with a
+//! higher build number than its own, an "Update available" button appears in the top bar; pressing it
+//! downloads the installer, verifies its size and SHA-256, starts the wizard with `--update` and
+//! closes the app. The wizard replaces the files and reopens the app.
 
 use crate::{App, AppState, AppWindow, lock, setupkit, util::log};
 use anyhow::{Context, Result, bail};
@@ -19,12 +19,12 @@ use std::{
     time::Duration,
 };
 
-/// Görünen sürüm: `0.1.<derleme>`; yerel derlemede Cargo.toml'daki sürüm.
+/// The displayed version: `0.1.<build>`; for local builds, the version in Cargo.toml.
 pub const VERSION: &str = env!("SPOTIFY_RS_VERSION");
 
 const CHECK_EVERY: Duration = Duration::from_secs(30 * 60);
 
-/// GitHub Actions'ın verdiği derleme numarası. Yerel derlemede yok: güncelleme denetlenmez.
+/// The build number given by GitHub Actions. Absent in local builds: no update check.
 pub fn build() -> Option<u32> {
     option_env!("SPOTIFY_RS_BUILD_NUM").and_then(|b| b.parse().ok())
 }
@@ -39,15 +39,15 @@ pub struct Release {
 }
 
 impl App {
-    /// Arka planda: açılıştan kısa süre sonra ve yarım saatte bir yeni sürüm var mı bakar.
+    /// In the background: checks for a new version shortly after launch and every half hour.
     pub(crate) async fn update_loop(self: Arc<Self>) {
         let Some(me) = build() else {
             log("yerel derleme: güncellemeler denetlenmiyor");
             return;
         };
         tokio::time::sleep(Duration::from_secs(5)).await;
-        // Güncellemeden hemen sonra kurulum dosyası açılışta hâlâ çalışıyordu (uygulamayı o
-        // başlattı); artık kapanmıştır, indirilen kurulum ve eski exe şimdi silinebilir.
+        // Right after an update the installer was still running at launch (it started the app);
+        // by now it has exited, so the downloaded installer and the old exe can be deleted.
         cleanup();
         loop {
             match latest(&self.http).await {
@@ -72,7 +72,7 @@ impl App {
         }
     }
 
-    /// "Güncelleme var" düğmesi.
+    /// The "Update available" button.
     pub(crate) fn update_clicked(self: &Arc<Self>, ui: &AppWindow) {
         let g = ui.global::<AppState>();
         let state = g.get_update_state();
@@ -99,7 +99,7 @@ impl App {
                     log(format!("güncelleme başlatıldı: {}; uygulama kapanıyor", rel.version));
                     app.ui_do(|_, ui| {
                         ui.global::<AppState>().set_update_state("installing".into());
-                        // Sihirbaz bu süreç kapanınca dosyaları değiştirip uygulamayı yeniden açar.
+                        // Once this process exits, the wizard replaces the files and reopens the app.
                         let _ = slint::quit_event_loop();
                     });
                 }
@@ -119,7 +119,7 @@ async fn latest(http: &reqwest::Client) -> Result<Option<Release>> {
     let url = format!("https://github.com/{}/releases/latest/download/latest.json", setupkit::REPO);
     let resp = http.get(&url).send().await?;
     if resp.status() == reqwest::StatusCode::NOT_FOUND {
-        return Ok(None); // henüz yayınlanmış sürüm yok
+        return Ok(None); // no version published yet
     }
     Ok(Some(resp.error_for_status()?.json().await?))
 }
@@ -153,7 +153,7 @@ async fn download(http: &reqwest::Client, r: &Release, progress: impl Fn(f32)) -
     Ok(path)
 }
 
-/// Sihirbazı güncelleme kipinde başlatır: bu süreç kapanınca bu exe'nin klasörüne kurar.
+/// Starts the wizard in update mode: once this process exits, it installs into this exe's folder.
 fn start_setup(setup: &Path) -> Result<()> {
     let exe = std::env::current_exe().context("exe yolu alınamadı")?;
     let dir = exe.parent().context("exe klasörü yok")?.to_path_buf();
@@ -167,14 +167,14 @@ fn start_setup(setup: &Path) -> Result<()> {
         }
         c.spawn()
     };
-    // Uygulama bir iş nesnesindeyse sihirbaz onunla birlikte kapanmasın (izin yoksa düz açılır).
+    // If the app runs in a job object, the wizard must not close with it (opens normally if that isn't allowed).
     const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
     spawn(CREATE_BREAKAWAY_FROM_JOB).or_else(|_| spawn(0)).context("kurulum sihirbazı başlatılamadı")?;
     Ok(())
 }
 
-/// Açılışta: güncellemeden kalan eski exe'yi ve indirilmiş kurulum dosyalarını siler
-/// (hâlâ çalışan sihirbazınki silinemez, bir sonraki açılışa kalır).
+/// At launch: deletes the old exe left over from an update and the downloaded installers
+/// (the one of a wizard that is still running can't be deleted; it waits for the next launch).
 pub fn cleanup() {
     if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
         if let Ok(rd) = std::fs::read_dir(&dir) {

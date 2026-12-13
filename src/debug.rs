@@ -1,7 +1,7 @@
-//! Test kancası. Uygulama SPOTIFY_RS_DEBUG=<klasör> ile açılırsa o klasördeki cmd.txt'yi
-//! izler, içindeki komutları sırayla uygular, çıktıyı out.txt'ye yazar ve bitince done.txt
-//! bırakır. Giriş bağlantısı tarayıcıda açılmak yerine auth_url.txt'ye yazılır.
-//! Ekran görüntüsü yalnızca bu pencerenin kendi çiziminden alınır (masaüstünden değil).
+//! Test hook. When the app is started with SPOTIFY_RS_DEBUG=<folder>, it watches that folder's
+//! cmd.txt, runs its commands in order, writes the output to out.txt and leaves done.txt when
+//! finished. The sign-in link is written to auth_url.txt instead of being opened in the browser.
+//! Screenshots are taken only from this window's own rendering (not from the desktop).
 
 use slint::{
     ComponentHandle, LogicalPosition, LogicalSize, Model, SharedString,
@@ -38,7 +38,7 @@ enum Step {
     Quit,
 }
 
-/// Uygulama düzeyindeki komutlar (ör. `demo`) için kanca.
+/// Hook for app-level commands (e.g. `demo`).
 pub type AppCmd = Rc<dyn Fn(&AppWindow, &str) -> String>;
 
 pub fn start(ui: &AppWindow, dir: PathBuf, extra: Rc<dyn Fn() -> String>, app_cmd: AppCmd) -> slint::Timer {
@@ -224,7 +224,7 @@ fn call(ui: &AppWindow, name: &str, arg: &str) -> String {
         "change-client" => g.invoke_change_client_id(),
         "client-back" => g.invoke_client_back(),
         "dashboard" => g.invoke_open_dashboard(),
-        // Parça menüsü: "page 3" sayfadaki 4. parça, "search 0", "queue 1", "recent 0".
+        // Track menu: "page 3" is the 4th track on the page, "search 0", "queue 1", "recent 0".
         "track-menu" => {
             let (origin, idx) = arg.split_once(' ').unwrap_or((arg, "0"));
             let i: usize = idx.parse().unwrap_or(0);

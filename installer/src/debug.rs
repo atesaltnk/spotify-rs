@@ -1,7 +1,7 @@
-//! Test kancası (uygulamadakinin küçüğü). `SPOTIFY_RS_SETUP_DEBUG=<klasör>` ile açılırsa o
-//! klasördeki cmd.txt'deki komutları sırayla uygular, çıktıyı out.txt'ye yazar, bitince done.txt
-//! bırakır. Komutlar: `click x y`, `snap ad.png`, `wait ms`, `state`, `quit`.
-//! Ekran görüntüsü yalnız bu pencerenin kendi çiziminden alınır.
+//! Test hook (a smaller version of the app's). When started with `SPOTIFY_RS_SETUP_DEBUG=<folder>`,
+//! it runs the commands in that folder's cmd.txt in order, writes the output to out.txt and leaves
+//! done.txt when finished. Commands: `click x y`, `snap name.png`, `wait ms`, `state`, `quit`.
+//! Screenshots are taken only from this window's own rendering.
 
 use slint::{
     ComponentHandle, LogicalPosition,

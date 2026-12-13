@@ -16,11 +16,11 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-RED = (247, 0, 40, 255)  # #F70028, verilen simgedeki renk
+RED = (247, 0, 40, 255)  # #F70028, the colour of the given icon
 INK = (255, 255, 255, 255)
-SS = 8  # örnekleme katı
-UNIT = 32.0  # aşağıdaki noktalar 32'lik ızgarada (verilen simgenin boyutu)
-# Her yay: sol uç, tepe, sağ uç ve çizgi kalınlığı (32'lik ızgarada). Uçlar yuvarlak.
+SS = 8  # supersampling factor
+UNIT = 32.0  # the points below are on a 32-unit grid (the size of the given icon)
+# Each arc: left end, peak, right end and stroke width (on the 32-unit grid). Ends are round.
 ARCS = (
     ((4.6, 11.4), (12.5, 10.0), (26.3, 13.9), 2.5),
     ((7.7, 15.9), (13.5, 15.0), (23.0, 17.8), 2.25),
@@ -45,11 +45,11 @@ def arc_points(a, b, c, steps):
     t1 = math.atan2(b[1] - uy, b[0] - ux)
     t2 = math.atan2(c[1] - uy, c[0] - ux)
 
-    def norm(t):  # t0'dan başlayarak artan yönde açı farkı
+    def norm(t):  # angle difference in the increasing direction, starting from t0
         return (t - t0) % (2 * math.pi)
 
     span = norm(t2)
-    if norm(t1) > span:  # b, artan yönde değil: ters yönden git
+    if norm(t1) > span:  # b is not in the increasing direction: go the other way
         span -= 2 * math.pi
     return [(ux + r * math.cos(t0 + span * i / steps), uy + r * math.sin(t0 + span * i / steps)) for i in range(steps + 1)]
 
@@ -61,14 +61,14 @@ def draw(s: int) -> Image.Image:
     d = ImageDraw.Draw(big)
     d.ellipse((0, 0, n - 1, n - 1), fill=RED)
     for a, b, c, w in ARCS:
-        # Küçük boyutlarda çizgi bir pikselden incelmesin.
+        # At small sizes the stroke must not get thinner than one pixel.
         half = max(w * k, 1.25 * SS) / 2
         pts = arc_points(a, b, c, 160)
-        # Yay, uçları yuvarlak olsun diye sık dizilmiş disklerle çizilir.
+        # The arc is drawn as densely packed discs so its ends come out round.
         for x, y in pts:
             x, y = x * k, y * k
             d.ellipse((x - half, y - half, x + half, y + half), fill=INK)
-    # Pillow RGBA'yı önceden çarpılmış alfayla küçültür: kenar pikselleri kırmızı kalır.
+    # Pillow downscales RGBA with premultiplied alpha: edge pixels stay red.
     return big.resize((s, s), Image.Resampling.BOX)
 
 

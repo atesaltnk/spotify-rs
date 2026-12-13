@@ -1,4 +1,4 @@
-//! librespot ile ses: oturum, oynatıcı ve yazılım ses düzeyi.
+//! Audio through librespot: session, player and software volume.
 
 use anyhow::{Context, Result, anyhow};
 use librespot_core::{authentication::Credentials, cache::Cache, config::SessionConfig, session::Session};
@@ -12,7 +12,7 @@ use std::{path::PathBuf, sync::Arc};
 
 use crate::util::config_dir;
 
-/// librespot'un kendi istemcisi; çalma oturumu için yedek giriş bununla yapılır.
+/// librespot's own client; the fallback sign-in for the playback session uses it.
 pub const PLAYER_CLIENT_ID: &str = "65b708073fc0480ea92a077233ca87bd";
 pub const PLAYER_REDIRECT: &str = "http://127.0.0.1:8989/login";
 
@@ -33,8 +33,8 @@ pub fn cache() -> Result<Cache> {
     .context("librespot önbelleği açılamadı")
 }
 
-/// Kayıtlı çalma kimliğinin hangi istemciyle alındığı. Spotify'ın meta veri servisi (login5)
-/// kayıtlı kimliği yalnız onu üreten istemcinin kimliğiyle kabul eder.
+/// Which client the saved playback credential was obtained with. Spotify's metadata service (login5)
+/// accepts a saved credential only with the id of the client that created it.
 fn client_id_file() -> PathBuf {
     config_dir().join("librespot").join("client_id.txt")
 }
@@ -51,9 +51,9 @@ pub fn forget_credentials() {
     let _ = std::fs::remove_file(dir.join("client_id.txt"));
 }
 
-/// Çalma oturumunu açar. `client_id` verilmezse librespot'un kendi istemcisi kullanılır.
-/// Oturum, meta veri anahtarı alınabildiği doğrulanmadan hazır sayılmaz: o anahtar olmadan
-/// ne şarkı bilgisi ne de ses gelir, bağlantı yalnızca açık görünür.
+/// Opens the playback session. Without `client_id`, librespot's own client is used.
+/// The session isn't considered ready until it is confirmed that a metadata token can be obtained:
+/// without that token neither track info nor audio arrives, the connection only looks open.
 pub async fn connect(creds: Credentials, client_id: Option<&str>) -> Result<Session> {
     let mut config = SessionConfig::default();
     if let Some(id) = client_id {

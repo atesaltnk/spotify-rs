@@ -41,12 +41,12 @@ slint::include_modules!();
 
 const IMG_S: u32 = 64;
 const IMG_L: u32 = 300;
-/// Tarayıcı çalıcısına bir seferde gönderilen sıradaki parça sayısı. Spotify bunları kendisi
-/// arka arkaya çalar; liste sona yaklaşınca uygulama yenisini gönderir.
+/// How many upcoming tracks are sent to the browser player at once. Spotify plays them back to
+/// back on its own; when the list nears its end, the app sends a new one.
 const WEB_WINDOW: usize = 100;
 
-/// Tarayıcı çalıcısındaki çalmaya Spotify Web API'si üzerinden verilen komutlar. (SDK'nın kendi
-/// pause/seek yöntemleri burada işe yaramıyor: başarılı dönüyorlar ama Spotify çalmayı sürdürüyor.)
+/// Commands for playback in the browser player, sent through the Spotify Web API. (The SDK's own
+/// pause/seek methods don't work here: they return success but Spotify keeps playing.)
 #[derive(Clone, Copy, Debug)]
 enum WebCmd {
     Pause,
@@ -96,7 +96,7 @@ impl std::fmt::Display for Cancelled {
 
 impl std::error::Error for Cancelled {}
 
-// ---------------------------------------------------------------- veri
+// ---------------------------------------------------------------- data
 
 #[derive(Clone, Default)]
 struct PageData {
@@ -106,13 +106,13 @@ struct PageData {
     title: String,
     desc: String,
     owner: String,
-    /// Sahibin (liste) ya da sanatçının (albüm) küçük yuvarlak resmi.
+    /// Small round picture of the owner (playlist) or the artist (album).
     owner_img: String,
     year: String,
     cover: String,
     round: bool,
     liked: bool,
-    /// Albüm altı: çıkış tarihi ve telif satırları.
+    /// Below an album: release date and copyright lines.
     release: String,
     copy: String,
     tracks: Vec<Track>,
@@ -122,15 +122,15 @@ struct PageData {
     has_cover: bool,
     note: String,
     total: u32,
-    /// Başlık ve ilk parçalar geldi.
+    /// The header and the first tracks have arrived.
     ready: bool,
-    /// Parçalar gelmeye devam ediyor.
+    /// More tracks are still coming.
     busy: bool,
-    /// Listenin sahibi (kendi listesi mi diye).
+    /// The playlist's owner (to tell whether it is the user's own).
     owner_id: String,
-    /// Albüm / başkasının listesi / sanatçı kitaplıkta mı (bilinmiyorsa None).
+    /// Whether the album / someone else's playlist / the artist is in the library (None if unknown).
     saved: Option<bool>,
-    /// Sanatçı biyografisi.
+    /// Artist biography.
     bio: String,
 }
 
@@ -212,51 +212,51 @@ struct State {
     fails: u32,
     rng: util::Rng,
     pending_play: Option<bool>,
-    /// Açılışta son çalınan şarkı alt çubuğa duraklatılmış olarak kondu; ilk başlatmada
-    /// bağlamı (liste/albüm) yüklenip oradan devam edilir.
+    /// At startup the last played song was put in the bottom bar, paused; on the first play its
+    /// context (playlist/album) is loaded and playback continues from there.
     restored: bool,
     artist_info: HashMap<String, (String, String)>,
     toast_id: u64,
 
-    /// Tarayıcı çalıcısına en son gönderilen liste: `order` içindeki konumlar, çalma sırasıyla.
+    /// The list last sent to the browser player: positions in `order`, in playback order.
     web_window: Vec<usize>,
     web_gen: u64,
-    /// Çalma komutundan sonra beklenen parça; gelene kadar eski parçanın durumları yok sayılır.
+    /// The track expected after a play command; until it arrives, states of the old track are ignored.
     web_expect: Option<(String, Instant)>,
-    /// Sıranın son parçası bittiğinde: Spotify ardından kendiliğinden öneri çalarsa durdurulur.
+    /// When the last track of the queue ends: if Spotify then plays a recommendation on its own, it is stopped.
     web_ended_at: Option<Instant>,
-    /// Spotify'daki karıştırma/tekrar ayarı en son ne zaman düzeltildi.
+    /// When Spotify's shuffle/repeat setting was last corrected.
     web_fix_at: Option<Instant>,
-    /// Günlüğe yalnız değişiklik yazılsın diye son görülen (parça, duraklatıldı mı).
+    /// The last seen (track, paused), so that only changes are written to the log.
     web_seen: (String, bool),
 
-    /// `queue[..ctx_len]` bağlamın parçaları; sonrakiler sıraya eklenenler ve otomatik çalma.
+    /// `queue[..ctx_len]` are the context's tracks; the rest are queued tracks and autoplay.
     ctx_len: usize,
-    /// Bağlam her değiştiğinde artar (eski otomatik çalma yanıtları atılır).
+    /// Goes up every time the context changes (stale autoplay responses are dropped).
     ctx_gen: u64,
-    /// `order[qpos+1 ..= qpos+uq]`: kullanıcının "Sıraya ekle" ile eklediği parçalar.
+    /// `order[qpos+1 ..= qpos+uq]`: the tracks the user added with "Add to queue".
     uq: usize,
-    /// Otomatik çalma (ayar) ve `order` içinde otomatik çalma parçalarının başladığı yer.
+    /// Autoplay (setting) and where the autoplay tracks start in `order`.
     autoplay: bool,
     auto_from: Option<usize>,
     auto_busy: bool,
     auto_next: String,
-    /// Bağlam bitti, öneriler gelince çalmaya devam edilecek.
+    /// The context has ended; playback resumes when the recommendations arrive.
     auto_resume: bool,
     auto_fail_at: Option<Instant>,
-    /// Son çalınan parçalar (otomatik çalmaya tohum, yinelemeyi önler).
+    /// The latest played tracks (seeds for autoplay, prevent repeats).
     played: VecDeque<Track>,
-    /// Sıra panelinde gösterilen "Son çalınanlar" (oynatmak için).
+    /// "Recently played" shown in the queue panel (to play them again).
     recent_view: Vec<Track>,
-    /// Çalmaya başlayınca "Şu anda çalan" görünümü açılsın (ayar).
+    /// Open the "Now playing" view when playback starts (setting).
     np_on_play: bool,
-    /// Son yüklenen sözler: (parça, sözler; yoksa None) ve yüklenmekte olan parça.
+    /// The last loaded lyrics: (track, lyrics or None) and the track whose lyrics are loading.
     lyrics: Option<(String, Option<spot::Lyrics>)>,
     lyrics_busy: String,
-    /// Uyku zamanlayıcısı.
+    /// Sleep timer.
     sleep_at: Option<Instant>,
     sleep_eot: bool,
-    /// Başka bir Spotify Connect cihazında çalıyorsa o cihazın adı.
+    /// The name of the other Spotify Connect device, if playback is there.
     remote: String,
     remote_polling: bool,
 }
@@ -338,8 +338,8 @@ fn ctx_card_id(uri: &str) -> Option<String> {
     }
 }
 
-/// Spotify'ın çaldığı parça tarayıcı çalıcısına gönderilen listede nerede: (listedeki sıra,
-/// `order` içindeki konum). Aynı parça listede iki kez varsa şu ankinden sonraki tercih edilir.
+/// Where the track Spotify is playing sits in the list sent to the browser player: (index in the
+/// list, position in `order`). If the track is in the list twice, the one after the current one wins.
 fn web_window_hit(st: &State, s: &web::SdkState) -> Option<(usize, usize)> {
     let hit = |p: usize| st.order.get(p).and_then(|&i| st.queue.get(i)).is_some_and(|t| s.is(&t.uri));
     let from = st.web_window.iter().position(|&p| p == st.qpos).map(|k| k + 1).unwrap_or(0);
@@ -347,7 +347,7 @@ fn web_window_hit(st: &State, s: &web::SdkState) -> Option<(usize, usize)> {
     (from..w.len()).chain(0..from.min(w.len())).find(|&k| hit(w[k])).map(|k| (k, w[k]))
 }
 
-/// Spotify'ın bildirdiği parça bilgisinden (uygulamanın listelerinde olmayan) bir parça.
+/// A track built from the track info Spotify reports (one that isn't in the app's lists).
 fn web_track(s: &web::SdkState) -> Track {
     Track {
         uri: if s.linked.is_empty() { s.uri.clone() } else { s.linked.clone() },
@@ -403,7 +403,7 @@ fn pick_top(r: &api::SearchRes, q: &str) -> Option<(Card, &'static str)> {
     r.playlists.first().map(|p| (p.clone(), "Çalma listesi"))
 }
 
-// ---------------------------------------------------------------- arayüz iş parçacığındaki modeller
+// ---------------------------------------------------------------- models on the UI thread
 
 struct CardList {
     model: Rc<VecModel<CardItem>>,
@@ -645,7 +645,7 @@ fn set_sections(u: &mut UiState, which: Secs, secs: &[(String, Vec<Card>)]) {
     target.lists = lists;
 }
 
-/// İndirilen resim arayüz iş parçacığına gelince: önbelleğe koy, bu resmi bekleyen satırları güncelle.
+/// When a downloaded image reaches the UI thread: cache it and update the rows waiting for it.
 fn apply_image(key: String, url: String, size: u32, img: Option<api::Rgba>, color: Option<(u8, u8, u8)>) {
     let Some(rgba) = img else { return };
     let image = Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&rgba.data, rgba.w, rgba.h));
@@ -704,40 +704,40 @@ fn apply_image(key: String, url: String, size: u32, img: Option<api::Rgba>, colo
     });
 }
 
-// ---------------------------------------------------------------- uygulama
+// ---------------------------------------------------------------- app
 
 struct App {
     rt: tokio::runtime::Handle,
     ui: slint::Weak<AppWindow>,
     http: reqwest::Client,
-    /// Kullanıcının Spotify geliştirici uygulaması; ilk açılışta giriş ekranından girilir.
+    /// The user's Spotify developer app; entered on the sign-in screen on first launch.
     client_id: Mutex<Option<String>>,
     api: Mutex<Option<Arc<Api>>>,
-    /// librespot oturumu: şarkı bilgileri (sanatçının popüler şarkıları, başkalarının listeleri) için.
+    /// librespot session: for track info (an artist's popular songs, other people's playlists).
     session: Mutex<Option<Session>>,
-    /// librespot ile ses (yalnız tarayıcı çalıcısı kullanılmıyorsa).
+    /// Audio through librespot (only when the browser player isn't used).
     engine: Mutex<Option<Arc<player::Engine>>>,
-    /// Spotify'ın resmî tarayıcı çalıcısı (görünmez Edge penceresi).
+    /// Spotify's official browser player (a hidden Edge window).
     web: Mutex<Option<Arc<web::WebPlayer>>>,
-    /// Ses tarayıcı çalıcısından mı geliyor (yoksa librespot'tan).
+    /// Whether audio comes from the browser player (otherwise from librespot).
     use_web: AtomicBool,
-    /// Ayarlardaki çalma motoru tercihi ("web" ya da "librespot"); geri düşüş bunu değiştirmez.
+    /// The playback engine chosen in Settings ("web" or "librespot"); a fallback doesn't change it.
     engine_pref: Mutex<String>,
-    /// Tarayıcı çalıcısına giden çalma komutları sırayla gitsin.
+    /// Play commands to the browser player go one at a time.
     web_cmd: tokio::sync::Mutex<()>,
-    /// Spotify'a iletilmeyi bekleyen ve en son iletilen ses düzeyi (yüzde).
+    /// The volume waiting to be sent to Spotify and the last one sent (percent).
     vol_pending: Mutex<Option<u8>>,
     vol_sent: Mutex<Option<u8>>,
     vol_busy: AtomicBool,
     st: Mutex<State>,
     img_sem: Arc<Semaphore>,
     login_cancel: Notify,
-    /// Tarayıcıyla girişin sıra numarası; iptal ya da yeni giriş artırır (eski sonuç atılır).
+    /// Sequence number of the browser sign-in; cancelling or a new sign-in bumps it (stale results are dropped).
     login_gen: AtomicU64,
     auth_url: Mutex<String>,
     player_starting: AtomicBool,
     debug: Option<PathBuf>,
-    /// GitHub'da bulunan, bu sürümden yeni sürüm (update.rs).
+    /// A newer version than this one, found on GitHub (update.rs).
     update: Mutex<Option<update::Release>>,
 }
 
@@ -762,7 +762,7 @@ impl App {
         self.use_web.load(Ordering::Relaxed)
     }
 
-    /// Tarayıcı çalıcısı Spotify'a bağlıysa cihaz kimliği.
+    /// Device id of the browser player, once it is connected to Spotify.
     fn web_device(&self) -> Option<String> {
         self.web().and_then(|w| w.device())
     }
@@ -773,7 +773,7 @@ impl App {
         }
     }
 
-    /// Duraklat / sürdür / konuma git: Spotify Web API'siyle, sırayla.
+    /// Pause / resume / seek: through the Spotify Web API, one at a time.
     fn web_control(self: &Arc<Self>, cmd: WebCmd) {
         let (Some(api), Some(dev)) = (self.api(), self.web_device()) else { return };
         if let (WebCmd::Resume, Some(w)) = (cmd, self.web()) {
@@ -791,7 +791,7 @@ impl App {
             if let Err(e) = r {
                 log(format!("çalıcı komutu ({cmd:?}) Spotify'a iletilemedi: {e:#}"));
                 if matches!(cmd, WebCmd::Resume) && api::http_status(&e) == Some(404) {
-                    // Cihazda sürdürülecek çalma kalmamış: kalınan yerden yeniden gönderilir.
+                    // Nothing left to resume on the device: send it again from the current position.
                     let pos = {
                         let mut st = app.st();
                         st.player_loaded = false;
@@ -803,13 +803,13 @@ impl App {
         });
     }
 
-    /// Ses düzeyi: çalıcıda hemen, Spotify'a da (sürüklerken en çok saniyede dört kez) iletilir;
-    /// Spotify cihazın ses düzeyini kendi kaydına göre geri ayarlamasın.
+    /// Volume: applied in the player right away and sent to Spotify too (at most four times a second
+    /// while dragging), so Spotify doesn't set the device volume back from its own record.
     fn web_volume(self: &Arc<Self>, v: f32) {
         let v = v.clamp(0.0, 1.0);
         self.web_send(serde_json::json!({ "cmd": "volume", "v": v }));
         if !self.st().player_loaded {
-            return; // çalma başlayınca web_play gönderir
+            return; // sends web_play once playback starts
         }
         *lock(&self.vol_pending) = Some((v * 100.0).round() as u8);
         if self.vol_busy.swap(true, Ordering::SeqCst) {
@@ -836,7 +836,7 @@ impl App {
         });
     }
 
-    /// Kapanışı arayüz iş parçacığında çalıştırır (herhangi bir iş parçacığından çağrılabilir).
+    /// Runs the closure on the UI thread (can be called from any thread).
     fn ui_do(self: &Arc<Self>, f: impl FnOnce(&Arc<App>, &AppWindow) + Send + 'static) {
         let app = self.clone();
         let _ = self.ui.upgrade_in_event_loop(move |ui| f(&app, &ui));
@@ -883,7 +883,7 @@ impl App {
         open_in_browser(url);
     }
 
-    /// Giriş dışındaki bağlantılar (geliştirici paneli); test kipinde yalnız link.txt'ye yazılır.
+    /// Links other than sign-in (developer dashboard); in test mode they are only written to link.txt.
     fn open_link(&self, url: &str) {
         if let Some(d) = &self.debug {
             let _ = std::fs::write(d.join("link.txt"), url);
@@ -954,7 +954,7 @@ impl App {
         )
     }
 
-    // ------------------------------------------------------------ giriş
+    // ------------------------------------------------------------ sign-in
 
     fn client_id(&self) -> Option<String> {
         lock(&self.client_id).clone()
@@ -984,7 +984,7 @@ impl App {
 
     fn login_clicked(self: &Arc<Self>, ui: &AppWindow) {
         if ui.global::<AppState>().get_login_state() == "waiting" {
-            // Bir giriş zaten sürüyor: yalnız tarayıcı sayfası yeniden açılır, ikinci akış başlamaz.
+            // A sign-in is already running: only reopen the browser page, don't start a second flow.
             let url = lock(&self.auth_url).clone();
             if !url.is_empty() {
                 self.open_url(&url);
@@ -994,8 +994,9 @@ impl App {
         self.begin_login(ui);
     }
 
-    /// Tek bir giriş akışı başlatır. Durum hemen "waiting" olur (çift tıklama ikinci akış açmasın);
-    /// her akış bir sıra numarası alır, iptal ya da yeni akış eskisinin sonucunu geçersiz kılar.
+    /// Starts a single sign-in flow. The state becomes "waiting" right away (so a double click doesn't
+    /// open a second flow); each flow gets a sequence number, and cancelling or a new flow invalidates
+    /// the old one's result.
     fn begin_login(self: &Arc<Self>, ui: &AppWindow) {
         let g = ui.global::<AppState>();
         g.set_login_state("waiting".into());
@@ -1006,7 +1007,7 @@ impl App {
         self.rt.spawn(async move { app.start_login(seq).await });
     }
 
-    /// Süren girişi iptal eder: bekleyen akış durur, sonradan gelen sonucu yok sayılır.
+    /// Cancels the running sign-in: the waiting flow stops and any later result is ignored.
     fn cancel_login(&self) {
         self.login_gen.fetch_add(1, Ordering::SeqCst);
         self.login_cancel.notify_waiters();
@@ -1017,7 +1018,7 @@ impl App {
         self.login_gen.load(Ordering::SeqCst) == seq
     }
 
-    /// Giriş ekranındaki Client ID alanı: denetle, kaydet, girişi başlat.
+    /// The Client ID field on the sign-in screen: validate, save, start the sign-in.
     fn save_client_id(self: &Arc<Self>, ui: &AppWindow, text: &str) {
         let g = ui.global::<AppState>();
         if g.get_login_state() != "need-client" {
@@ -1054,14 +1055,15 @@ impl App {
 
     async fn start_login(self: Arc<Self>, seq: u64) {
         let Some(cid) = self.client_id() else { return };
-        // Önceki akış hâlâ tarayıcıyı bekliyorsa durur ve 8898 numaralı portu bırakır.
+        // If the previous flow is still waiting for the browser, it stops and frees port 8898.
         self.login_cancel.notify_waiters();
         tokio::time::sleep(Duration::from_millis(150)).await;
         if !self.login_current(seq) {
             return;
         }
         match self.oauth_flow(&cid, api::WEB_REDIRECT, api::SCOPES).await {
-            // Kod alınıp anahtar alınırken "Vazgeç" ya da Client ID değişikliği olduysa sonuç atılır.
+            // If "Cancel" was pressed or the Client ID changed while the code was being exchanged for a token,
+            // the result is dropped.
             Ok(_) if !self.login_current(seq) => log("giriş sonucu yok sayıldı (iptal edildi)"),
             Ok(tok) => {
                 let api = Api::new(cid, tok.clone(), self.http.clone());
@@ -1085,7 +1087,7 @@ impl App {
         let listener = oauth::listen(p.port).await?;
         *lock(&self.auth_url) = p.url.clone();
         self.open_url(&p.url);
-        // Süre sınırı yok: kullanıcı tarayıcıda istediği kadar bekleyebilir, "Vazgeç" ile iptal eder.
+        // No time limit: the user can take as long as they like in the browser and cancel with "Cancel".
         let code = tokio::select! {
             r = oauth::wait_code(&listener, &p) => r?,
             _ = &mut cancel => return Err(Cancelled.into()),
@@ -1099,8 +1101,8 @@ impl App {
         self.after_login_gen(api, None).await;
     }
 
-    /// `seq`: tarayıcıyla yapılan girişin sıra numarası; hesap bilgisi gelene dek iptal
-    /// edildiyse giriş tamamlanmaz.
+    /// `seq`: sequence number of the browser sign-in; if it was cancelled before the account info
+    /// arrived, the sign-in is not completed.
     async fn after_login_gen(self: Arc<Self>, api: Arc<Api>, seq: Option<u64>) {
         *lock(&self.api) = Some(api.clone());
         let me = api.me().await;
@@ -1221,7 +1223,7 @@ impl App {
         log("çıkış yapıldı");
     }
 
-    // ------------------------------------------------------------ çalma bağlantısı
+    // ------------------------------------------------------------ playback connection
 
     async fn start_player(self: Arc<Self>) {
         if self.player_starting.swap(true, Ordering::SeqCst) {
@@ -1247,7 +1249,7 @@ impl App {
         self.build_lib_engine(session);
     }
 
-    /// librespot ile sesi açar (tarayıcı çalıcısı kullanılmıyorsa ya da açılamadıysa).
+    /// Starts audio through librespot (when the browser player isn't used or couldn't start).
     fn build_lib_engine(self: &Arc<Self>, session: Session) {
         if self.engine().is_some() {
             return;
@@ -1279,8 +1281,8 @@ impl App {
         }
     }
 
-    /// Kayıtlı librespot kimliği giriş yapılan hesabın mı? (Spotify kullanıcı adı = Web API'deki
-    /// kullanıcı kimliği.) Bilinmiyorsa `None`.
+    /// Does the saved librespot credential belong to the signed-in account? (The Spotify username is
+    /// the user id in the Web API.) `None` if unknown.
     fn creds_owner(&self, c: &Credentials) -> Option<bool> {
         let me = self.st().user.id.clone();
         match c.username.as_deref() {
@@ -1294,13 +1296,13 @@ impl App {
         let own = self.client_id();
         let mut cached = cache.credentials();
         if cached.as_ref().is_some_and(|c| self.creds_owner(c) == Some(false)) {
-            // Ör. Client ID değişip başka bir hesapla girildiyse: eski hesabın kimliği kullanılmaz.
+            // E.g. the Client ID changed and a different account signed in: the old account's credential isn't used.
             log("kayıtlı çalma kimliği başka bir hesaba ait; siliniyor");
             player::forget_credentials();
             cached = None;
         }
         if let Some(creds) = cached {
-            // Kayıtlı kimlik, onu üreten istemcinin kimliğiyle denenir; bilinmiyorsa ikisi de.
+            // The saved credential is tried with the id of the client that created it; if unknown, with both.
             let saved = player::saved_client_id().filter(|c| c != player::PLAYER_CLIENT_ID);
             let order: Vec<Option<String>> = match (saved, own.clone()) {
                 (Some(s), _) => vec![Some(s), None],
@@ -1345,7 +1347,7 @@ impl App {
                 if !s.is_invalid() {
                     return Some(s);
                 }
-                // Oturum koptu: yeniden kurulsun (librespot sesi kullanılıyorsa olay döngüsü de yapar).
+                // The session dropped: set it up again (the event loop does this too when librespot audio is used).
                 log("librespot oturumu kopmuş, yeniden bağlanılıyor");
                 *lock(&self.session) = None;
                 if self.engine().is_none() {
@@ -1360,7 +1362,7 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------------ tarayıcı çalıcısı
+    // ------------------------------------------------------------ browser player
 
     async fn start_web(self: Arc<Self>) {
         let Some(api) = self.api() else { return };
@@ -1433,7 +1435,7 @@ impl App {
         log(format!("tarayıcı çalıcısı hatası ({kind}): {message}"));
         match kind {
             "playback_error" => {
-                // Çoğunlukla çalıcıda yüklü liste kalmamıştır: bir iki kez yeniden gönderilir.
+                // Usually the player has no loaded list left: it is sent again once or twice.
                 let retry = {
                     let mut st = self.st();
                     st.player_loaded = false;
@@ -1462,8 +1464,8 @@ impl App {
         }
     }
 
-    /// Spotify'ın bildirdiği duruma uyar: Spotify listede ilerledikçe sıradaki yer, konum ve
-    /// çalıyor/duraklatıldı bilgisi buradan güncellenir.
+    /// Follows the state Spotify reports: as Spotify moves through the list, the queue position, the
+    /// playback position and playing/paused are updated from here.
     fn on_web_state(self: &Arc<Self>, s: Option<web::SdkState>) {
         let Some(s) = s else {
             let changed = {
@@ -1500,7 +1502,7 @@ impl App {
                 let what = if s.paused { "duraklatıldı" } else { "çalıyor" };
                 log(format!("çalıcı: {what}: {} ({})", s.name, fmt_ms(s.position as u64)));
             }
-            // Çalma komutundan sonra, istenen parça gelene kadar eski parçanın durumları yok sayılır.
+            // After a play command, states of the old track are ignored until the requested track arrives.
             if let Some((exp, at)) = st.web_expect.clone() {
                 if s.is(&exp) {
                     st.web_expect = None;
@@ -1510,7 +1512,7 @@ impl App {
                     st.web_expect = None;
                 }
             }
-            // Sıra uygulamada tutulur: Spotify'da karıştırma kapalı, tekrar yalnız "tek şarkı" olmalı.
+            // The queue is kept in the app: in Spotify, shuffle must be off and repeat may only be "one song".
             let want = if st.repeat == 2 { 2 } else { 0 };
             if (s.shuffle || s.repeat != want) && st.web_fix_at.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
                 st.web_fix_at = Some(Instant::now());
@@ -1525,17 +1527,17 @@ impl App {
                 if ended {
                     Act::Ended
                 } else {
-                    // Duraklatılınca Spotify konumu ara sıra 0 bildiriyor: bilinen konum korunur.
+                    // While paused, Spotify sometimes reports position 0: the known position is kept.
                     let pos =
                         if s.paused && s.position == 0 && st.player_loaded && !s.loading { st.position() } else { s.position };
-                    // Duraklatılmış bir durum, uygulamanın bıraktığı listeyi yeniden "yüklü" saymaz
-                    // (ör. duraklatılmışken karıştırma değişti; çalınca yeni sırayla gönderilmeli).
+                    // A paused state doesn't count the list the app left behind as "loaded" again
+                    // (e.g. shuffle changed while paused; on play it must be sent in the new order).
                     if !s.paused {
                         st.player_loaded = true;
                     }
                     st.playing = !s.paused;
                     st.pos_ms = pos;
-                    // Parça yüklenirken konum ilerlemez.
+                    // The position doesn't advance while a track is loading.
                     st.pos_at = if st.playing && !s.loading { Some(Instant::now()) } else { None };
                     if st.playing {
                         st.fails = 0;
@@ -1543,7 +1545,7 @@ impl App {
                     Act::Render
                 }
             } else if let Some((k, p)) = web_window_hit(st, &s) {
-                // Spotify listede ilerledi (ya da telefondan ileri/geri alındı).
+                // Spotify moved on in the list (or skipped forward/back from a phone).
                 let kq = st.web_window.iter().position(|&x| x == st.qpos);
                 let wrapped = kq.is_some_and(|kq| k > kq) && p <= st.qpos;
                 match track_at(st, p) {
@@ -1562,23 +1564,23 @@ impl App {
                         let more = st.qpos + 1 < st.order.len() || st.repeat == 1;
                         Act::Advance(t, last && more)
                     }
-                    // Tekrar kapalıyken liste başa sardı: sıra bitti sayılır.
+                    // The list wrapped to the start with repeat off: the queue counts as finished.
                     _ => Act::Stop(true),
                 }
             } else {
                 let at_end = st.player_loaded && st.qpos + 1 >= st.order.len() && st.repeat == 0;
-                // Gönderilen listenin son parçası bitti, sırada (sonradan eklenen ya da otomatik
-                // çalma) parça var: Spotify'ın kendi önerisi yerine sıradaki çalınır.
+                // The last track of the sent list ended and the queue has more tracks (added later, or autoplay):
+                // play the next one instead of Spotify's own recommendation.
                 let window_end = st.player_loaded && st.web_window.last() == Some(&st.qpos) && st.qpos + 1 < st.order.len();
                 let just_ended = st.web_ended_at.is_some_and(|t| t.elapsed() < Duration::from_secs(20));
                 if at_end || window_end || (just_ended && !s.paused) {
-                    // Sıra bitince Spotify'ın kendiliğinden çaldığı öneri.
+                    // The recommendation Spotify plays on its own when the queue ends.
                     Act::Stop(at_end || window_end)
                 } else if s.uri.is_empty() || s.paused {
-                    // Duraklatılmış, sırada olmayan parça (ör. biten sıranın son parçası): yapılacak bir şey yok.
+                    // A paused track that isn't in the queue (e.g. the last track of a finished queue): nothing to do.
                     return;
                 } else {
-                    // Bu cihazda başka bir yerden (ör. telefondan) seçilen parça.
+                    // A track picked for this device from elsewhere (e.g. from a phone).
                     let t = web_track(&s);
                     st.queue = vec![t.clone()];
                     st.order = vec![0];
@@ -1650,7 +1652,7 @@ impl App {
         }
     }
 
-    /// Sıradaki parçaları (çalma sırasıyla) tarayıcı çalıcısına gönderir; ilki `pos`'tan başlar.
+    /// Sends the upcoming tracks (in playback order) to the browser player; the first starts at `pos`.
     fn web_play(self: &Arc<Self>, pos: u32) {
         let (Some(api), Some(dev)) = (self.api(), self.web_device()) else {
             let mut st = self.st();
@@ -1696,10 +1698,10 @@ impl App {
         self.rt.spawn(async move {
             let _turn = app.web_cmd.lock().await;
             if app.st().web_gen != seq {
-                return; // arkasından daha yeni bir komut geldi
+                return; // a newer command came in behind it
             }
             let mut res = api.play_on(&dev, &uris, pos).await;
-            // Çalıcı "hazır" dedikten hemen sonra Spotify cihazı bir iki saniye tanımayabilir.
+            // Right after the player says "ready", Spotify may not know the device for a second or two.
             for _ in 0..3 {
                 match &res {
                     Err(e) if api::http_status(e) == Some(404) => {
@@ -1713,7 +1715,7 @@ impl App {
                 }
             }
             if res.is_ok() {
-                // Spotify cihazın ses düzeyini kendi kaydından alır: uygulamadakiyle aynı olsun.
+                // Spotify takes the device volume from its own record: make it match the app's.
                 let want = {
                     let st = app.st();
                     ((if st.muted { 0.0 } else { st.volume }) * 100.0).round() as u8
@@ -1808,7 +1810,8 @@ impl App {
                 }
             }
             PlayerEvent::Unavailable { play_request_id, .. } => {
-                // Spotify şifre anahtarını vermediyse sorun parçada değil hesaptadır: atlamak boşuna.
+                // If Spotify didn't hand out the decryption key, the problem is the account, not the track:
+                // skipping is pointless.
                 let refused = util::KEY_REFUSALS.swap(0, Ordering::Relaxed) > 0;
                 let skip = {
                     let mut st = self.st();
@@ -1879,7 +1882,7 @@ impl App {
         self.ui_do(|app, ui| app.render_np(ui));
     }
 
-    // ------------------------------------------------------------ kitaplık ve ana sayfa
+    // ------------------------------------------------------------ library and home
 
     async fn load_library(self: &Arc<Self>) {
         let Some(api) = self.api() else { return };
@@ -1928,7 +1931,7 @@ impl App {
         self.restore_last();
     }
 
-    /// Spotify'daki gibi: açılışta son çalınan şarkı alt çubukta duraklatılmış bekler.
+    /// As on Spotify: at startup the last played song waits in the bottom bar, paused.
     fn restore_last(self: &Arc<Self>) {
         let track = {
             let mut guard = self.st();
@@ -1965,8 +1968,8 @@ impl App {
         self.track_extras(&track);
     }
 
-    /// Geri yüklenen şarkı ilk kez başlatılınca bağlamı yüklenir ve oradan çalınır
-    /// (`skip`: 0 bu şarkı, 1 sonraki, -1 önceki). Bağlam alınamazsa yalnız şarkı çalar.
+    /// When the restored song is started for the first time, its context is loaded and played from there
+    /// (`skip`: 0 this song, 1 the next, -1 the previous). If the context can't be fetched, only the song plays.
     fn resume_restored(self: &Arc<Self>, skip: i32) {
         let (ctx, name, t) = {
             let mut st = self.st();
@@ -2173,7 +2176,7 @@ impl App {
         });
     }
 
-    // ------------------------------------------------------------ gezinme
+    // ------------------------------------------------------------ navigation
 
     fn update_nav(&self, ui: &AppWindow) {
         let (b, f) = {
@@ -2207,7 +2210,7 @@ impl App {
 
     fn show_nav(self: &Arc<Self>, ui: &AppWindow, nav: Nav) {
         let g = ui.global::<AppState>();
-        // Spotify'daki gibi: aramadan çıkınca kutu boşalır, geri dönünce sorgu (ve sonuçlar) geri gelir.
+        // As on Spotify: leaving search clears the box, coming back restores the query (and the results).
         if !matches!(nav, Nav::Search(_)) && !g.get_search_text().is_empty() {
             g.set_search_text(SharedString::new());
         }
@@ -2280,7 +2283,7 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------------ arama
+    // ------------------------------------------------------------ search
 
     fn search_changed(self: &Arc<Self>, ui: &AppWindow, text: String) {
         let q = text.trim().to_string();
@@ -2328,7 +2331,7 @@ impl App {
             let r = match app.api() {
                 Some(api) => api.search(&q).await,
                 None => {
-                    // Yalnız test kancasının demo kipinde: ağ yerine uydurma kitaplıkta ara.
+                    // Only in the test hook's demo mode: search the made-up library instead of the network.
                     let st = app.st();
                     if app.debug.is_none() || st.user.id != "demo" {
                         return;
@@ -2400,7 +2403,7 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------------ sayfalar
+    // ------------------------------------------------------------ pages
 
     fn skeleton(st: &State, id: &str) -> PageData {
         let card = st.known.get(id).cloned().unwrap_or_default();
@@ -2529,7 +2532,7 @@ impl App {
         }
     }
 
-    /// Gösterilen sayfa bu sayfaysa başlık bilgilerini ve yeni gelen parçaları arayüze ekler.
+    /// If this page is the one shown, adds its header info and newly arrived tracks to the UI.
     fn sync_page(self: &Arc<Self>, ui: &AppWindow, id: &str) {
         let Some(have) = with_ui(|u| (u.page_id == id).then(|| u.page_tracks.tracks.len())).flatten() else { return };
         let (p, meta, new, flags) = {
@@ -2992,14 +2995,14 @@ impl App {
                 if !secs.is_empty() {
                     app.set_page_sections(&id, secs);
                 }
-                // Bölümlerden sonra: biyografi ve "Hayranların beğendikleri" (bölümlerin ardına).
+                // After the sections: the biography and "Fans also like" (after the sections).
                 app.spawn_artist_extras(&id, &arid);
             });
         }
         Ok(())
     }
 
-    // ------------------------------------------------------------ beğeniler
+    // ------------------------------------------------------------ likes
 
     fn spawn_check_liked(self: &Arc<Self>, id: &str) {
         if id == LIKED {
@@ -3138,7 +3141,7 @@ impl App {
         });
     }
 
-    // ------------------------------------------------------------ çalma
+    // ------------------------------------------------------------ playback
 
     fn play_context(self: &Arc<Self>, ctx_id: String, ctx_name: String, tracks: Vec<Track>, start: usize) {
         if tracks.is_empty() {
@@ -3147,7 +3150,7 @@ impl App {
         let np_on_play = {
             let mut guard = self.st();
             let st = &mut *guard;
-            // Spotify'daki gibi: "Sıraya ekle" ile eklenenler yeni bağlamda da şu anki parçadan sonra çalar.
+            // As on Spotify: tracks added with "Add to queue" also play after the current track in a new context.
             let queued: Vec<Track> =
                 st.order.iter().skip(st.qpos + 1).take(st.uq).filter_map(|&i| st.queue.get(i).cloned()).collect();
             let start = start.min(tracks.len() - 1);
@@ -3227,10 +3230,10 @@ impl App {
             st.pos_ms = 0;
             st.pos_at = None;
             st.playing = play;
-            // Duraklatılmış yüklemede çalıcıya bir şey gönderilmez; başlatılınca konumdan gönderilir.
+            // A paused load sends nothing to the player; on play it is sent from the position.
             st.player_loaded = false;
             if !play {
-                // Çalıcıdaki eski liste artık geçerli değil: ondan gelen durumlar sırayı geri almasın.
+                // The old list in the player is no longer valid: states coming from it must not roll the queue back.
                 st.web_window.clear();
             }
             if !ready {
@@ -3255,7 +3258,7 @@ impl App {
         self.after_track_change();
     }
 
-    /// Çalan parça değişince: otomatik çalma gerekiyor mu, sözler açıksa yenileri.
+    /// When the playing track changes: whether autoplay is needed, and new lyrics if they are open.
     fn after_track_change(self: &Arc<Self>) {
         self.check_autoplay();
         self.ui_do(|app, ui| {
@@ -3347,7 +3350,7 @@ impl App {
                 st.uq = 0;
                 Step::Load(true)
             } else if auto && st.autoplay && st.auto_fail_at.is_none_or(|t| t.elapsed() > Duration::from_secs(60)) {
-                // Bağlam bitti: benzer şarkılar gelince devam edilir (istek zaten yoldaysa onu bekler).
+                // The context has ended: continue when similar songs arrive (if a request is already on its way, wait for it).
                 st.auto_resume = true;
                 st.pos_ms = st.cur.as_ref().map(|t| t.duration_ms).unwrap_or(0);
                 st.playing = false;
@@ -3359,7 +3362,7 @@ impl App {
                 st.uq = 0;
                 Step::Load(false)
             };
-            // Uyku zamanlayıcısı "parçanın sonunda": sıradaki yüklenir ama çalmaz.
+            // Sleep timer "at the end of the track": the next track is loaded but doesn't play.
             if auto && st.sleep_eot {
                 st.sleep_eot = false;
                 match step {
@@ -3417,7 +3420,7 @@ impl App {
             if self.web_device().is_none() {
                 let mut st = self.st();
                 if st.cur.is_some() {
-                    // Hazır olunca başlasın.
+                    // Start once it is ready.
                     st.pending_play = Some(!st.playing);
                     drop(st);
                     self.toast_any("Spotify çalıcısı hazırlanıyor; hazır olunca başlayacak");
@@ -3551,7 +3554,7 @@ impl App {
             st.shuffle = !st.shuffle;
             let n = st.ctx_len.min(st.queue.len());
             let cur = st.order.get(st.qpos).copied().unwrap_or(0);
-            // Sıraya eklenen ya da otomatik çalma parçası çalıyorsa bağlam şimdilik karıştırılmaz.
+            // While a queued or autoplay track is playing, the context isn't shuffled for now.
             if n == 0 || cur >= n {
                 false
             } else {
@@ -3562,13 +3565,13 @@ impl App {
                 }
                 st.order = o;
                 st.qpos = q;
-                // Otomatik çalma parçaları yeni sıranın sonuna göre yeniden istenir.
+                // Autoplay tracks are requested again based on the end of the new queue.
                 st.auto_from = None;
                 st.auto_next.clear();
                 true
             }
         };
-        // Tarayıcı çalıcısındaki liste eski sıradadır: yeni sırayla, kalınan yerden yeniden gönderilir.
+        // The list in the browser player is in the old order: send it again in the new order, from the current position.
         if reordered {
             self.resend_if_loaded();
         }
@@ -3698,7 +3701,7 @@ impl App {
         });
     }
 
-    // ------------------------------------------------------------ "şu anda çalan" ve sıra
+    // ------------------------------------------------------------ "now playing" and the queue
 
     fn render_np(self: &Arc<Self>, ui: &AppWindow) {
         let g = ui.global::<AppState>();
@@ -3766,7 +3769,7 @@ impl App {
             let items = track_items(u, &tracks, &flags, true, 0..usize::MAX, 0);
             u.queue.model.set_vec(items);
             u.queue.tracks = tracks;
-            // Kapaklar yalnız sekme açıkken istenir; sekmeye geçince yeniden çizilir.
+            // Covers are requested only while the tab is open; switching to the tab redraws them.
             let ritems = track_items(u, &recent, &rflags, true, if want_recent { 0..usize::MAX } else { 0..0 }, 0);
             u.recent.model.set_vec(ritems);
             u.recent.tracks = recent;
@@ -3794,7 +3797,7 @@ impl App {
 }
 
 impl PageData {
-    /// Parçalar ve bölümler olmadan bir kopya (arayüze yalnız başlık bilgisi gerektiğinde).
+    /// A copy without tracks and sections (when the UI only needs the header info).
     fn clone_head(&self) -> PageData {
         PageData {
             id: self.id.clone(),
@@ -3825,7 +3828,7 @@ impl PageData {
     }
 }
 
-// ---------------------------------------------------------------- ayarlar
+// ---------------------------------------------------------------- settings
 
 fn settings_path() -> PathBuf {
     util::config_dir().join("settings.json")
@@ -3842,7 +3845,7 @@ fn apply_settings(app: &App, ui: &AppWindow) {
     let repeat = v["repeat"].as_i64().unwrap_or(0).clamp(0, 2) as i32;
     let autoplay = v["autoplay"].as_bool().unwrap_or(true);
     let np_on_play = v["np_on_play"].as_bool().unwrap_or(false);
-    // Çalma motoru: "web" (Spotify'ın resmî tarayıcı çalıcısı, Windows'ta varsayılan) ya da "librespot".
+    // Playback engine: "web" (Spotify's official browser player, the default on Windows) or "librespot".
     let pref = match v["engine"].as_str() {
         Some("librespot") => "librespot",
         _ => "web",
@@ -3898,7 +3901,7 @@ fn settings_json(app: &App, ui: &AppWindow) -> String {
     .to_string()
 }
 
-// ---------------------------------------------------------------- kurulum
+// ---------------------------------------------------------------- install
 
 fn init_ui(ui: &AppWindow, app: Arc<App>) {
     let u = UiState {
@@ -4081,7 +4084,7 @@ fn wire(ui: &AppWindow, app: &Arc<App>) {
 }
 
 fn main() -> Result<()> {
-    // Ayarlar > Uygulamalar > Kaldır (kaldırma kaydı bunu çağırır; setupkit.rs).
+    // Settings > Apps > Uninstall (the uninstall entry calls this; setupkit.rs).
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--uninstall") {
         uninstall::run(args.iter().any(|a| a == "--silent"));
@@ -4150,7 +4153,7 @@ fn main() -> Result<()> {
         let (a, b) = (app.clone(), app.clone());
         let cmd: debug::AppCmd = Rc::new(move |ui: &AppWindow, c: &str| match c {
             "demo" => b.demo(ui),
-            // Spotify'ın kendi kaydına göre ne çalıyor (sonuç günlüğe yazılır).
+            // What is playing according to Spotify's own record (the result is written to the log).
             "player" => match b.api() {
                 Some(api) => {
                     b.rt.spawn(async move {
@@ -4172,7 +4175,7 @@ fn main() -> Result<()> {
         rt.spawn(async move { a.boot().await });
     }
     rt.spawn(app.clone().update_loop());
-    // Pencere simgesi: pencere olay döngüsü başlayınca oluşur; bulunana kadar (en çok 5 sn) denenir.
+    // Window icon: the window exists once the window event loop starts; retried until found (at most 5 s).
     let icon_timer = Rc::new(slint::Timer::default());
     {
         let me = Rc::downgrade(&icon_timer);

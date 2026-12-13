@@ -1,15 +1,14 @@
-//! Spotify masaüstündeki ek bileşenlerin uygulama tarafı: sıra (kullanıcının eklediği
-//! parçalar), otomatik çalma (bağlam bitince benzer şarkılar), şarkı radyosu, sağ tık menüsü,
-//! zamanlı şarkı sözleri, uyku zamanlayıcısı, Spotify Connect cihazları, sanatçı ekleri,
-//! kaydet/takip et ve çalma listesi düzenleme.
+//! App side of the extra parts of the Spotify desktop app: the queue (tracks the user added),
+//! autoplay (similar songs when the context ends), song radio, the right-click menu, time-synced
+//! lyrics, the sleep timer, Spotify Connect devices, artist extras, save/follow and playlist editing.
 
 use super::*;
 
-/// Otomatik çalmaya tohum olarak verilen ve yinelenmesi önlenen son parçalar.
+/// The latest tracks given to autoplay as seeds, which it must not repeat.
 const PLAYED_MAX: usize = 50;
-/// Bir otomatik çalma isteğinden sıraya eklenen en fazla parça.
+/// The most tracks one autoplay request adds to the queue.
 const AUTO_BATCH: usize = 30;
-/// Başarısız otomatik çalma isteğinden sonra yeniden denemeden önce beklenen süre.
+/// How long to wait before retrying after a failed autoplay request.
 const AUTO_RETRY: Duration = Duration::from_secs(60);
 
 pub(crate) fn note_played(st: &mut State, t: &Track) {
@@ -22,7 +21,7 @@ pub(crate) fn note_played(st: &mut State, t: &Track) {
     }
 }
 
-/// Çalınan bağlamın Spotify adresi (otomatik çalma için); bilinmiyorsa şu anki parça.
+/// The Spotify address of the playing context (for autoplay); the current track if unknown.
 fn ctx_uri(st: &State) -> String {
     let cur = st.cur.as_ref().map(|t| t.uri.clone()).unwrap_or_default();
     if st.ctx_id == LIKED && !st.user.id.is_empty() {
@@ -36,7 +35,7 @@ fn ctx_uri(st: &State) -> String {
     cur
 }
 
-/// Windows panosuna metin yazar (test kipinde panoya dokunmaz, `clip.txt`'ye yazar).
+/// Writes text to the Windows clipboard (in test mode it leaves the clipboard alone and writes to `clip.txt`).
 pub(crate) fn copy_text(debug: Option<&Path>, text: &str) -> bool {
     if let Some(d) = debug {
         return std::fs::write(d.join("clip.txt"), text).is_ok();
@@ -64,8 +63,8 @@ fn clipboard_set(text: &str) -> bool {
         fn GlobalFree(mem: *mut c_void) -> *mut c_void;
     }
     let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
-    // SAFETY: Win32 pano çağrıları; bellek bloğu panoya verilince sahipliği sisteme geçer,
-    // verilemezse burada serbest bırakılır.
+    // SAFETY: Win32 clipboard calls; once the memory block is handed to the clipboard the system owns
+    // it, and if it can't be handed over it is freed here.
     unsafe {
         if OpenClipboard(std::ptr::null_mut()) == 0 {
             return false;
@@ -123,10 +122,10 @@ fn argb_color(v: u32) -> Color {
 }
 
 impl App {
-    // ------------------------------------------------------------ sıra
+    // ------------------------------------------------------------ queue
 
-    /// Tarayıcı çalıcısındaki liste sıradaki değişiklikten sonra geçersizse kalınan yerden
-    /// yeniden gönderilir (karıştırmadaki gibi); duraklatılmışsa çalınca gönderilir.
+    /// If the list in the browser player is no longer valid after a queue change, it is sent again
+    /// from the current position (as with shuffle); while paused, it is sent when playback starts.
     pub(crate) fn resend_if_loaded(self: &Arc<Self>) {
         if !self.web_mode() {
             return;
@@ -148,7 +147,7 @@ impl App {
         }
     }
 
-    /// Spotify'daki "Sıraya ekle": şu anki parçadan sonra, daha önce eklenenlerin ardına.
+    /// Spotify's "Add to queue": after the current track, behind the tracks added earlier.
     pub(crate) fn add_to_queue(self: &Arc<Self>, tracks: Vec<Track>) {
         if tracks.is_empty() {
             return;
@@ -156,7 +155,7 @@ impl App {
         let n = tracks.len();
         let empty = self.st().cur.is_none();
         if empty {
-            // Hiçbir şey yüklü değil: eklenenler sıranın kendisi olur (duraklatılmış).
+            // Nothing is loaded: the added tracks become the queue itself (paused).
             {
                 let mut st = self.st();
                 st.ctx_gen += 1;
@@ -198,7 +197,7 @@ impl App {
         });
     }
 
-    /// "Sıradaki" listesinin `i`. öğesi (kullanıcının eklediklerinden) sıradan çıkar.
+    /// Removes item `i` of the "Next in queue" list (the tracks the user added) from the queue.
     pub(crate) fn remove_queued(self: &Arc<Self>, i: usize) {
         {
             let mut guard = self.st();
@@ -244,7 +243,7 @@ impl App {
         self.ui_do(|app, ui| app.render_queue(ui));
     }
 
-    // ------------------------------------------------------------ otomatik çalma
+    // ------------------------------------------------------------ autoplay
 
     pub(crate) fn set_autoplay(self: &Arc<Self>, on: bool) {
         {
@@ -252,7 +251,7 @@ impl App {
             st.autoplay = on;
             st.auto_fail_at = None;
             if !on {
-                // Henüz çalınmamış otomatik çalma parçaları sıradan çıkar.
+                // Autoplay tracks that haven't played yet leave the queue.
                 if let Some(a) = st.auto_from.take() {
                     let keep = a.max(st.qpos + 1);
                     st.order.truncate(keep);
@@ -272,7 +271,7 @@ impl App {
         });
     }
 
-    /// Bağlamın sonuna gelindiyse (en fazla bir parça kaldıysa) benzer şarkılar istenir.
+    /// Once the end of the context is reached (at most one track left), similar songs are requested.
     pub(crate) fn check_autoplay(self: &Arc<Self>) {
         let go = {
             let mut st = self.st();
@@ -337,8 +336,8 @@ impl App {
             let st = &mut *guard;
             st.auto_busy = false;
             if st.ctx_gen != seq {
-                // Bu sırada başka bir şey çalınmaya başladı: yanıt eskidi. Yeni bağlam bu istek
-                // yüzünden beklemiş olabilir; ona göre yeniden bakılır.
+                // Something else started playing meanwhile: the response is stale. The new context may have
+                // waited because of this request, so it is checked again.
                 drop(guard);
                 self.check_autoplay();
                 return;
@@ -374,17 +373,17 @@ impl App {
         match after {
             After::Resume => self.next(true),
             After::GiveUp => {
-                // Öneri yok: Spotify'daki gibi bağlamın başına dönülür, duraklatılmış.
+                // No recommendations: go back to the start of the context, paused, as Spotify does.
                 self.st().qpos = 0;
                 self.load_current(false);
             }
             After::Nothing => {
-                // Sıra Spotify'a gönderilen listenin sonundaysa yeni parçalar bir sonraki geçişte gider.
+                // If the queue is at the end of the list sent to Spotify, the new tracks go with the next pass.
             }
         }
     }
 
-    // ------------------------------------------------------------ şarkı radyosu
+    // ------------------------------------------------------------ song radio
 
     pub(crate) fn start_radio(self: &Arc<Self>, t: Track) {
         let app = self.clone();
@@ -411,9 +410,9 @@ impl App {
         });
     }
 
-    // ------------------------------------------------------------ sağ tık menüsü
+    // ------------------------------------------------------------ right-click menu
 
-    /// Menünün açıldığı parça: arayüzdeki satırdan tam parça bilgisi bulunur.
+    /// The track the menu was opened on: the full track info is looked up from the row in the UI.
     fn menu_track(&self, uri: &str) -> Option<Track> {
         let st = self.st();
         st.find_track(uri)
@@ -466,7 +465,7 @@ impl App {
         }
         let item = g.get_menu_item();
         let uri = item.uri.to_string();
-        // Bilinen bir listede yoksa satırdaki bilgiden kurulur (kapak ve süre olmadan).
+        // If it isn't in a known list, it is built from the row's info (without cover and length).
         let t = self.menu_track(&uri).or_else(|| {
             (!uri.is_empty()).then(|| Track {
                 uri: uri.clone(),
@@ -527,7 +526,7 @@ impl App {
         }
     }
 
-    /// Liste düzenleme izinleri (sonradan eklendi) yoksa bir kez istenir.
+    /// Asks once for the playlist editing scopes (added later) if they are missing.
     async fn ensure_modify(self: &Arc<Self>) -> Option<Arc<Api>> {
         let api = self.api()?;
         if api.has_scopes(api::MODIFY_SCOPES).await {
@@ -557,7 +556,7 @@ impl App {
             match api.add_to_playlist(&pid, &uris).await {
                 Ok(()) => {
                     app.toast_any(if name.is_empty() { "Çalma listesine eklendi".to_string() } else { format!("{name} listesine eklendi") });
-                    // Açık sayfa bu listeyse yeniden yüklenir.
+                    // Reload the open page if it is this playlist.
                     let id = format!("playlist:{pid}");
                     {
                         let mut st = app.st();
@@ -592,7 +591,7 @@ impl App {
         });
     }
 
-    /// Yeni çalma listesi; `uris` verilirse içine eklenir, sonra liste açılır.
+    /// New playlist; if `uris` is given they are added to it, then the playlist is opened.
     pub(crate) fn create_playlist(self: &Arc<Self>, name: Option<String>, uris: Vec<String>) {
         let app = self.clone();
         self.rt.spawn(async move {
@@ -626,9 +625,9 @@ impl App {
         });
     }
 
-    // ------------------------------------------------------------ sayfa: kaydet, takip et, menü
+    // ------------------------------------------------------------ page: save, follow, menu
 
-    /// Albüm, başkasının listesi ya da sanatçı kitaplıkta mı (sayfa açılınca sorulur).
+    /// Whether the album, someone else's playlist or the artist is in the library (asked when the page opens).
     pub(crate) fn spawn_check_saved(self: &Arc<Self>, id: &str) {
         let Some(uri) = page_uri(id) else { return };
         let (app, id) = (self.clone(), id.to_string());
@@ -656,7 +655,7 @@ impl App {
         };
         let Some(uri) = page_uri(&id) else { return };
         let want = !saved;
-        // Hemen görünsün; Spotify reddederse geri alınır.
+        // Show it right away; undo it if Spotify refuses.
         self.page_update(&id, |p| p.saved = Some(want));
         ui.global::<AppState>().set_page_saved(want);
         let app = self.clone();
@@ -740,14 +739,14 @@ impl App {
         }
     }
 
-    /// Düzenle / sil penceresinde "Kaydet" ya da "Sil".
+    /// "Save" or "Delete" in the edit / delete dialog.
     pub(crate) fn dialog_ok(self: &Arc<Self>, ui: &AppWindow) {
         let g = ui.global::<AppState>();
         let kind = g.get_dialog().to_string();
         let name = g.get_dialog_name().trim().to_string();
         let desc = g.get_dialog_desc().trim().to_string();
         if kind == "edit" && name.is_empty() {
-            // Pencere açık kalır, Spotify'daki gibi.
+            // The dialog stays open, as on Spotify.
             self.toast(ui, "Liste adı boş olamaz");
             return;
         }
@@ -804,10 +803,10 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------------ son çalınanlar ve kısayollar
+    // ------------------------------------------------------------ recently played and shortcuts
 
-    /// Sıra panelindeki "Son çalınanlar": bu oturumda çalınanlar (en yenisi üstte), ardından
-    /// Spotify'ın kaydındakiler.
+    /// "Recently played" in the queue panel: tracks played in this session (newest on top), followed
+    /// by the ones in Spotify's history.
     pub(crate) fn recent_list(st: &State) -> Vec<Track> {
         let cur = st.cur.as_ref().map(|t| t.uri.as_str()).unwrap_or("");
         let mut seen = HashSet::new();
@@ -846,7 +845,7 @@ impl App {
         }
     }
 
-    /// Sayfa başlığındaki kaydet / takip et / "…" düğmelerinin durumu.
+    /// State of the save / follow / "…" buttons in the page header.
     pub(crate) fn page_flags(&self, ui: &AppWindow, p: &PageData) {
         let g = ui.global::<AppState>();
         let own = {
@@ -859,7 +858,7 @@ impl App {
         g.set_page_bio(p.bio.as_str().into());
     }
 
-    // ------------------------------------------------------------ şarkı sözleri
+    // ------------------------------------------------------------ lyrics
 
     pub(crate) fn toggle_lyrics(self: &Arc<Self>, ui: &AppWindow) {
         if ui.global::<AppState>().get_view().as_str() == "lyrics" {
@@ -881,13 +880,13 @@ impl App {
         }
     }
 
-    /// Sözler görünümü: açıkken şu anki parçanın sözleri yüklenir.
+    /// Lyrics view: while it is open, the current track's lyrics are loaded.
     pub(crate) fn show_lyrics(self: &Arc<Self>, ui: &AppWindow) {
         ui.global::<AppState>().set_view("lyrics".into());
         self.load_lyrics();
     }
 
-    /// Şu anki parçanın sözleri (önbellekte yoksa) istenir ve arayüze konur.
+    /// Requests the current track's lyrics (unless cached) and puts them in the UI.
     pub(crate) fn load_lyrics(self: &Arc<Self>) {
         let (uri, cached) = {
             let st = self.st();
@@ -958,7 +957,7 @@ impl App {
         self.lyrics_tick(ui);
     }
 
-    /// Çalan satır (zamanlı sözlerde): `tick`'ten çağrılır.
+    /// The line being sung (for time-synced lyrics): called from `tick`.
     pub(crate) fn lyrics_tick(&self, ui: &AppWindow) {
         let g = ui.global::<AppState>();
         if g.get_view().as_str() != "lyrics" || g.get_lyrics_state().as_str() != "ready" || !g.get_lyrics_synced() {
@@ -978,9 +977,9 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------------ uyku zamanlayıcısı
+    // ------------------------------------------------------------ sleep timer
 
-    /// Dakika; -1 parçanın sonunda, 0 kapalı.
+    /// Minutes; -1 means at the end of the track, 0 means off.
     pub(crate) fn set_sleep(self: &Arc<Self>, minutes: i32) {
         {
             let mut st = self.st();
@@ -997,7 +996,7 @@ impl App {
         self.ui_do(|app, ui| app.sleep_tick(ui));
     }
 
-    /// Zamanlayıcı dolduysa çalmayı duraklatır; arayüzdeki kalan süreyi günceller.
+    /// Pauses playback once the timer runs out; updates the remaining time in the UI.
     pub(crate) fn sleep_tick(self: &Arc<Self>, ui: &AppWindow) {
         let (label, fire) = {
             let mut st = self.st();
@@ -1026,7 +1025,7 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------------ Spotify Connect cihazları
+    // ------------------------------------------------------------ Spotify Connect devices
 
     pub(crate) fn open_devices(self: &Arc<Self>, ui: &AppWindow) {
         let g = ui.global::<AppState>();
@@ -1066,7 +1065,7 @@ impl App {
         });
     }
 
-    /// Çalmayı seçilen cihaza taşır; "" bu bilgisayar.
+    /// Moves playback to the chosen device; "" is this computer.
     pub(crate) fn pick_device(self: &Arc<Self>, ui: &AppWindow, id: &str, name: &str) {
         ui.global::<AppState>().set_devices_open(false);
         let own = self.web_device().unwrap_or_default();
@@ -1104,9 +1103,9 @@ impl App {
         });
     }
 
-    /// Başka cihazda çalarken çalanı (ve konumu) birkaç saniyede bir Spotify'dan okur.
+    /// While playing on another device, reads what's playing (and the position) from Spotify every few seconds.
     async fn remote_loop(self: Arc<Self>) {
-        // Cihaz art arda değiştirilirse tek döngü yeter.
+        // If the device is changed several times in a row, one loop is enough.
         {
             let mut st = self.st();
             if st.remote_polling {
@@ -1160,7 +1159,7 @@ impl App {
         !self.st().remote.is_empty()
     }
 
-    /// Başka cihazda çalarken kumanda: "pause", "play", "next", "previous".
+    /// Remote control while playing on another device: "pause", "play", "next", "previous".
     pub(crate) fn remote_cmd(self: &Arc<Self>, cmd: &'static str) {
         {
             let mut st = self.st();
@@ -1188,9 +1187,9 @@ impl App {
         });
     }
 
-    // ------------------------------------------------------------ sanatçı ekleri
+    // ------------------------------------------------------------ artist extras
 
-    /// Sanatçı sayfasına biyografi ve "Hayranların beğendikleri".
+    /// Biography and "Fans also like" for the artist page.
     pub(crate) fn spawn_artist_extras(self: &Arc<Self>, id: &str, arid: &str) {
         let (app, id, arid) = (self.clone(), id.to_string(), arid.to_string());
         self.rt.spawn(async move {
@@ -1245,8 +1244,8 @@ impl App {
     }
 }
 
-/// Sayfanın kaydedilebilen/takip edilebilen Spotify adresi (beğenilenler ve kendi listeleri hariç
-/// tutulmaz; kendi listesi için arayüz zaten düğmeyi göstermez).
+/// The Spotify address of the page that can be saved/followed (liked songs and one's own playlists
+/// are not filtered out; for one's own playlist the UI doesn't show the button anyway).
 pub(crate) fn page_uri(id: &str) -> Option<String> {
     for kind in ["album", "artist", "playlist"] {
         if let Some(x) = id.strip_prefix(&format!("{kind}:")) {

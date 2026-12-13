@@ -1,5 +1,5 @@
-// Spotify girişi: PKCE ile yetkilendirme kodu akışı. Tarayıcı 127.0.0.1'deki küçük
-// dinleyiciye geri döner; bekleme iptal edilebilir (librespot-oauth'unki edilemiyor).
+// Spotify sign-in: authorization code flow with PKCE. The browser returns to a small listener
+// on 127.0.0.1; the wait can be cancelled (librespot-oauth's can't).
 
 use anyhow::{Context, Result, bail};
 use base64::Engine;
@@ -104,7 +104,7 @@ fn query_param(query: &str, key: &str) -> Option<String> {
     })
 }
 
-/// Tarayıcının dönüşünü bekler ve yetkilendirme kodunu verir.
+/// Waits for the browser to come back and returns the authorization code.
 pub async fn wait_code(listener: &TcpListener, p: &Pending) -> Result<String> {
     loop {
         let (mut sock, _) = listener.accept().await?;
@@ -134,7 +134,7 @@ pub async fn wait_code(listener: &TcpListener, p: &Pending) -> Result<String> {
             respond(&mut sock, "404 Not Found", "").await;
             continue;
         }
-        // Önce state: eski bir sekmenin (ya da başka birinin) dönüşü bu denemeyi bozmasın.
+        // State first: a callback from an old tab (or from someone else) must not break this attempt.
         if query_param(query, "state").as_deref() != Some(p.state.as_str()) {
             respond(&mut sock, "400 Bad Request", &page("Geçersiz istek", "Bu bağlantı eski bir giriş denemesine ait.")).await;
             continue;

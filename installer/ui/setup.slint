@@ -1,5 +1,5 @@
-// spotify-rs kurulum sihirbazı. Uygulamanın görünüşüyle aynı: koyu zemin, Figtree, yeşil hap
-// düğmeler, yuvarlak köşeli saydam pencere. Sayfalar: welcome | progress | done | error.
+// spotify-rs setup wizard. Looks like the app: dark background, Figtree, green pill buttons,
+// a transparent window with rounded corners. Pages: welcome | progress | done | error.
 
 import "../../ui/fonts/Figtree-Regular.ttf";
 import "../../ui/fonts/Figtree-Bold.ttf";
@@ -92,7 +92,7 @@ export component SetupWindow inherits Window {
     default-font-size: 14px;
 
     in-out property <string> page: "welcome";
-    // install: ilk kurulum | reinstall: kurulu olanın üstüne | update: uygulamanın başlattığı güncelleme
+    // install: first install | reinstall: over an existing install | update: update started by the app
     in property <string> mode: "install";
     in property <string> version;
     in property <string> old-version;
@@ -140,7 +140,7 @@ export component SetupWindow inherits Window {
             }
         }
 
-        // ---- karşılama
+        // ---- welcome
         if root.page == "welcome": Rectangle {
             Image {
                 x: root.pad; y: 48px; width: 64px; height: 64px;
@@ -207,7 +207,7 @@ export component SetupWindow inherits Window {
             }
         }
 
-        // ---- kuruluyor
+        // ---- installing
         if root.page == "progress": Rectangle {
             Image {
                 x: root.pad; y: 48px; width: 64px; height: 64px;
@@ -233,7 +233,7 @@ export component SetupWindow inherits Window {
             }
         }
 
-        // ---- bitti
+        // ---- done
         if root.page == "done": Rectangle {
             IcCheckCircle {
                 x: root.pad; y: 48px; width: 64px; height: 64px;
@@ -263,7 +263,7 @@ export component SetupWindow inherits Window {
             }
         }
 
-        // ---- hata
+        // ---- error
         if root.page == "error": Rectangle {
             Image {
                 x: root.pad; y: 48px; width: 64px; height: 64px;
@@ -289,7 +289,7 @@ export component SetupWindow inherits Window {
         }
     }
 
-    // ince açık kenar çizgisi (uygulamadaki gibi)
+    // thin light border (as in the app)
     Rectangle {
         border-radius: 8px;
         border-width: 1px;

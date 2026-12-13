@@ -23,14 +23,14 @@ tokio = { version = "1.54.1", features = ["full"] }
 [build-dependencies]
 slint-build = "1.19.1"
 
-# Uygulama + kurulum sihirbazı (installer/). `cargo build --release` yalnız uygulamayı derler;
-# sihirbaz ardından `cargo build --release -p spotify-rs-setup` ile (uygulamayı içine gömer).
+# App + setup wizard (installer/). `cargo build --release` builds only the app;
+# then build the wizard with `cargo build --release -p spotify-rs-setup` (it embeds the app).
 [workspace]
 members = [".", "installer"]
 default-members = ["."]
 
-# Sihirbazın build.rs'i uygulamayı sıkıştırır; derleme betikleri iyileştirmesiz derlendiğinden
-# sıkıştırıcı ayrıca hızlandırılır (uygulamadaki kopyası zaten bu düzeyde).
+# The wizard's build.rs compresses the app; build scripts are compiled without optimizations,
+# so the compressor gets its own opt-level (the app's copy is already at this level).
 [profile.release.package.miniz_oxide]
 opt-level = 3
 

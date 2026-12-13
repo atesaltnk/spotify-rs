@@ -1,9 +1,9 @@
-//! Kurulum sihirbazının derlemesi: arayüz, içine gömülen uygulama (sıkıştırılmış) ve exe kaynakları.
+//! Build of the setup wizard: the UI, the embedded (compressed) app and the exe resources.
 //!
-//! Gömülecek uygulama `SPOTIFY_RS_PAYLOAD` ortam değişkeninden, yoksa
-//! `../target/release/spotify-rs.exe`'den okunur: önce `cargo build --release` ile uygulama,
-//! sonra `cargo build --release -p spotify-rs-setup` ile bu sihirbaz derlenir.
-//! Sürüm, uygulamanınkiyle aynı kuralla: `SPOTIFY_RS_BUILD` varsa `x.y.<build>`.
+//! The app to embed is read from the `SPOTIFY_RS_PAYLOAD` environment variable, otherwise from
+//! `../target/release/spotify-rs.exe`: first build the app with `cargo build --release`,
+//! then this wizard with `cargo build --release -p spotify-rs-setup`.
+//! The version follows the app's rule: `x.y.<build>` when `SPOTIFY_RS_BUILD` is set.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -29,7 +29,7 @@ fn main() {
             payload.display()
         )
     });
-    // zlib biçimi: açarken Adler-32 sağlaması da denetlenir.
+    // zlib format: the Adler-32 checksum is verified too when unpacking.
     let packed = miniz_oxide::deflate::compress_to_vec_zlib(&data, 9);
     std::fs::write(out.join("payload.bin"), &packed).expect("payload.bin yazılamadı");
     println!("cargo:rustc-env=SPOTIFY_RS_PAYLOAD_SIZE={}", data.len());
@@ -37,7 +37,7 @@ fn main() {
     windows_resources(&manifest, &out, &version);
 }
 
-/// Uygulamanın `Cargo.toml`'undaki sürümün ilk iki parçası + `SPOTIFY_RS_BUILD`.
+/// The first two parts of the version in the app's `Cargo.toml` + `SPOTIFY_RS_BUILD`.
 fn version(manifest: &Path) -> String {
     let app = manifest.join("..").join("Cargo.toml");
     println!("cargo:rerun-if-changed={}", app.display());
@@ -56,8 +56,8 @@ fn version(manifest: &Path) -> String {
     }
 }
 
-/// Windows bildirimi: yönetici izni istemez (adında "setup" geçse de), güncel Windows
-/// denetimleri, monitör başına DPI.
+/// Windows manifest: no administrator rights (even though the name contains "setup"), declares
+/// current Windows support, per-monitor DPI.
 const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
@@ -80,7 +80,7 @@ const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?
 </assembly>
 "#;
 
-/// Exe'ye simge, sürüm bilgisi ve bildirim (uygulamanın build.rs'iyle aynı yol: Windows SDK rc.exe).
+/// Icon, version info and manifest for the exe (same route as the app's build.rs: Windows SDK rc.exe).
 fn windows_resources(manifest: &Path, out: &Path, version: &str) {
     let ico = manifest.join("..").join("assets").join("icon.ico");
     println!("cargo:rerun-if-changed={}", ico.display());
@@ -94,7 +94,7 @@ fn windows_resources(manifest: &Path, out: &Path, version: &str) {
         println!("cargo:warning=rc.exe (Windows SDK) bulunamadı; kurulum simgesiz derlenecek");
         return;
     };
-    // rc.exe'ye yalnız ASCII göreli yollar verilir: proje yolunda Türkçe ve özel karakterler var.
+    // rc.exe only gets relative ASCII paths: the project path contains Turkish and special characters.
     std::fs::copy(&ico, out.join("icon.ico")).expect("assets/icon.ico kopyalanamadı");
     std::fs::write(out.join("setup.manifest"), MANIFEST).expect("setup.manifest yazılamadı");
     let n: Vec<u16> = version.split('.').map(|p| p.parse().unwrap_or(0)).chain(std::iter::repeat(0)).take(4).collect();
@@ -142,7 +142,7 @@ END
     }
 }
 
-/// `RC` ortam değişkeni ya da Windows SDK'nın en yeni sürümündeki x64 rc.exe.
+/// The `RC` environment variable, or the x64 rc.exe from the newest Windows SDK version.
 fn find_rc() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("RC").map(PathBuf::from).filter(|p| p.is_file()) {
         return Some(p);

@@ -1,7 +1,7 @@
-//! Kurulum, güncelleme ve kaldırma için ortak Windows parçaları: kurulum klasörü, Başlat menüsü
-//! ve masaüstü kısayol yolları, Ayarlar > Uygulamalar'daki kaldırma kaydı, çalışan kopyaları
-//! bulup kapatma. Hem uygulama (`src/main.rs`) hem kurulum sihirbazı (`installer/`) bu dosyayı
-//! kullanır; ek bağımlılık yok, yalnız birkaç Win32 işlevi.
+//! Shared Windows parts for install, update and uninstall: the install folder, the Start menu
+//! and desktop shortcut paths, the uninstall entry in Settings > Apps, finding and closing running
+//! copies. Both the app (`src/main.rs`) and the setup wizard (`installer/`) use this file; no extra
+//! dependencies, just a few Win32 functions.
 #![allow(dead_code)]
 
 use std::{
@@ -11,13 +11,13 @@ use std::{
 
 pub const APP: &str = "spotify-rs";
 pub const EXE: &str = "spotify-rs.exe";
-/// Çalışan exe silinemez ama yeniden adlandırılabilir: yenisi yazılırken eskisi bu ada taşınır,
-/// uygulama bir sonraki açılışta onu siler.
+/// A running exe can't be deleted but can be renamed: while the new one is written, the old one
+/// is moved to this name and the app deletes it on the next launch.
 pub const OLD_EXE: &str = "spotify-rs.old.exe";
 pub const REPO: &str = "atesaltnk/spotify-rs";
 const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\spotify-rs";
 
-/// Yönetici izni gerektirmeyen, kullanıcıya ait kurulum yeri: `%LOCALAPPDATA%\Programs\spotify-rs`.
+/// Per-user install location that needs no administrator rights: `%LOCALAPPDATA%\Programs\spotify-rs`.
 pub fn default_install_dir() -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
     base.join("Programs").join(APP)
@@ -31,20 +31,20 @@ pub fn desktop_link() -> Option<PathBuf> {
     known_folder(&FOLDERID_DESKTOP).map(|p| p.join("spotify-rs.lnk"))
 }
 
-/// Kaldırma kaydına yazılanlar.
+/// What goes into the uninstall entry.
 pub struct Registration<'a> {
     pub dir: &'a Path,
     pub version: &'a str,
     pub size_kb: u32,
 }
 
-/// Bu uygulamanın kayıtlı kurulumu: klasör ve sürüm.
+/// This app's registered install: folder and version.
 pub struct Installed {
     pub dir: PathBuf,
     pub version: String,
 }
 
-/// Bu süreç dışındaki çalışan `spotify-rs.exe`'ler; `inside` verilirse yalnız o klasördekiler.
+/// Running `spotify-rs.exe` processes other than this one; with `inside`, only those in that folder.
 pub fn running(inside: Option<&Path>) -> Vec<u32> {
     let me = std::process::id();
     sys::processes()
@@ -64,8 +64,8 @@ fn same_dir(a: Option<&Path>, b: &Path) -> bool {
     a.is_some_and(|a| norm(a) == norm(b))
 }
 
-/// Pencerelerine "kapan" iletisi gönderir (uygulama ayarlarını yazıp düzgün kapanır), `timeout`
-/// içinde kapanmayanları sonlandırır. Hepsi kapandıysa `true`.
+/// Sends a "close" message to their windows (the app writes its settings and exits cleanly) and
+/// terminates the ones that haven't closed within `timeout`. `true` if they all closed.
 pub fn close_and_wait(pids: &[u32], timeout: Duration) -> bool {
     for &pid in pids {
         sys::post_close(pid);
@@ -123,7 +123,7 @@ pub enum Val {
 /// {B4BFCC3A-DB2C-424C-B029-7FE99A87C641}
 const FOLDERID_DESKTOP: sys::Guid =
     sys::Guid { a: 0xB4BF_CC3A, b: 0xDB2C, c: 0x424C, d: [0xB0, 0x29, 0x7F, 0xE9, 0x9A, 0x87, 0xC6, 0x41] };
-/// {A77F5D77-2E2B-44C3-A6A2-ABA601054A51}: Başlat menüsü > Programlar.
+/// {A77F5D77-2E2B-44C3-A6A2-ABA601054A51}: Start menu > Programs.
 const FOLDERID_PROGRAMS: sys::Guid =
     sys::Guid { a: 0xA77F_5D77, b: 0x2E2B, c: 0x44C3, d: [0xA6, 0xA2, 0xAB, 0xA6, 0x01, 0x05, 0x4A, 0x51] };
 
@@ -180,7 +180,7 @@ mod sys {
     const RRF_RT_REG_SZ: u32 = 0x2;
 
     fn hkcu() -> Hkey {
-        // HKEY_CURRENT_USER: (HKEY)(ULONG_PTR)(LONG)0x80000001, 64 bitte işaretle genişletilir.
+        // HKEY_CURRENT_USER: (HKEY)(ULONG_PTR)(LONG)0x80000001, sign-extended on 64-bit.
         (0x8000_0001u32 as i32) as isize as Hkey
     }
 
@@ -242,11 +242,11 @@ mod sys {
         fn CoTaskMemFree(p: *mut c_void);
     }
 
-    /// (pid, exe adı, tam yol) — yol, erişilebilen süreçlerde.
+    /// (pid, exe name, full path) — the path for processes that can be opened.
     pub fn processes() -> Vec<(u32, String, Option<PathBuf>)> {
         let mut out = Vec::new();
-        // SAFETY: anlık görüntü tutamacı yalnız burada kullanılıp kapatılır; yapı boyutu
-        // Win32'nin PROCESSENTRY32W düzeniyle aynı.
+        // SAFETY: the snapshot handle is used only here and then closed; the struct size matches
+        // the Win32 PROCESSENTRY32W layout.
         unsafe {
             let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
             if snap.is_null() || snap as isize == -1 {
@@ -267,7 +267,7 @@ mod sys {
     }
 
     fn image_path(pid: u32) -> Option<PathBuf> {
-        // SAFETY: tutamaç yalnız sorgu için açılıp kapatılır; arabellek uzunluğu doğru verilir.
+        // SAFETY: the handle is opened only for the query and then closed; the buffer length is passed correctly.
         unsafe {
             let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
             if h.is_null() {
@@ -283,16 +283,16 @@ mod sys {
 
     pub fn post_close(pid: u32) {
         unsafe extern "system" fn collect(h: Hwnd, lp: isize) -> i32 {
-            // SAFETY: `lp`, aşağıdaki yerel Vec'in adresi; EnumWindows boyunca yaşıyor.
+            // SAFETY: `lp` is the address of the local Vec below; it lives for the whole EnumWindows call.
             unsafe { (*(lp as *mut Vec<Hwnd>)).push(h) };
             1
         }
-        // SAFETY: pencere tutamaçları yalnız Win32'ye geri verilir.
+        // SAFETY: window handles are only passed back to Win32.
         unsafe {
             let mut all: Vec<Hwnd> = Vec::new();
             EnumWindows(collect, &mut all as *mut Vec<Hwnd> as isize);
-            // Yalnız görünen ana pencere: winit'in gizli yardımcı penceresi WM_CLOSE alırsa yok
-            // olur ve olay döngüsü kapanamaz (uygulama ancak zorla sonlandırılır).
+            // Only the visible main window: if winit's hidden helper window gets WM_CLOSE it is destroyed
+            // and the event loop can't exit (the app can then only be killed).
             for h in all {
                 let mut owner = 0u32;
                 GetWindowThreadProcessId(h, &mut owner);
@@ -304,11 +304,11 @@ mod sys {
     }
 
     pub fn wait_exit(pid: u32, timeout: Duration) -> bool {
-        // SAFETY: tutamaç yalnız beklemek için açılıp kapatılır.
+        // SAFETY: the handle is opened only to wait on and then closed.
         unsafe {
             let h = OpenProcess(SYNCHRONIZE, 0, pid);
             if h.is_null() {
-                return true; // süreç yok (ya da çoktan kapandı)
+                return true; // no such process (or it already exited)
             }
             let r = WaitForSingleObject(h, timeout.as_millis().min(u32::MAX as u128) as u32);
             CloseHandle(h);
@@ -317,7 +317,7 @@ mod sys {
     }
 
     pub fn terminate(pid: u32) {
-        // SAFETY: tutamaç yalnız sonlandırmak için açılıp kapatılır.
+        // SAFETY: the handle is opened only to terminate the process and then closed.
         unsafe {
             let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
             if !h.is_null() {
@@ -329,8 +329,8 @@ mod sys {
 
     pub fn write_key(sub: &str, values: &[(&str, Val)]) -> Result<(), String> {
         let sub_w = wide(sub);
-        // SAFETY: anahtar tutamacı yalnız burada kullanılıp kapatılır; veri arabellekleri
-        // çağrı boyunca yaşıyor ve uzunlukları bayt olarak doğru veriliyor.
+        // SAFETY: the key handle is used only here and then closed; the data buffers live for the
+        // whole call and their lengths are passed correctly in bytes.
         unsafe {
             let mut key: Hkey = std::ptr::null_mut();
             let r = RegCreateKeyExW(
@@ -370,7 +370,7 @@ mod sys {
         let (sub_w, val_w) = (wide(sub), wide(value));
         let mut buf = vec![0u16; 2048];
         let mut len = (buf.len() * 2) as u32;
-        // SAFETY: arabellek uzunluğu bayt olarak veriliyor; RegGetValueW dizeyi sıfırla bitirir.
+        // SAFETY: the buffer length is passed in bytes; RegGetValueW null-terminates the string.
         let r = unsafe {
             RegGetValueW(
                 hkcu(),
@@ -391,14 +391,14 @@ mod sys {
 
     pub fn delete_key(sub: &str) {
         let sub_w = wide(sub);
-        // SAFETY: sabit bir alt anahtar adı; yoksa işlev yalnız hata döndürür.
+        // SAFETY: a constant subkey name; if it doesn't exist the function just returns an error.
         unsafe {
             RegDeleteTreeW(hkcu(), sub_w.as_ptr());
         }
     }
 
     pub fn known_folder(id: &Guid) -> Option<PathBuf> {
-        // SAFETY: dönen dize CoTaskMemFree ile bırakılır; başarısızlıkta da bırakılması gerekir.
+        // SAFETY: the returned string is freed with CoTaskMemFree; it must be freed on failure too.
         unsafe {
             let mut p: *mut u16 = std::ptr::null_mut();
             let r = SHGetKnownFolderPath(id, 0, std::ptr::null_mut(), &mut p);

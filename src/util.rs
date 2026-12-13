@@ -1,4 +1,4 @@
-// Küçük yardımcılar: yapılandırma klasörü, günlük, URL kodlama, Türkçe tarih/süre biçimleri, renk.
+// Small helpers: config folder, log, URL encoding, Turkish date/duration formats, colour.
 
 use std::{
     fs::File,
@@ -24,7 +24,7 @@ pub fn load_client_id() -> Option<String> {
     v.get("client_id")?.as_str().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
-/// Kullanıcının yapıştırdığı Client ID'yi denetler: Spotify'ınkiler 32 onaltılık karakter.
+/// Validates the Client ID the user pasted: Spotify's are 32 hex characters.
 pub fn parse_client_id(s: &str) -> Result<String, &'static str> {
     let id: String = s.chars().filter(|c| !c.is_whitespace()).collect();
     if id.is_empty() {
@@ -38,7 +38,7 @@ pub fn parse_client_id(s: &str) -> Result<String, &'static str> {
     Ok(id.to_ascii_lowercase())
 }
 
-/// Client ID'yi config.json'a yazar; dosyadaki başka ayarlar korunur.
+/// Writes the Client ID to config.json; other settings in the file are kept.
 pub fn save_client_id(id: &str) -> std::io::Result<()> {
     let dir = config_dir();
     std::fs::create_dir_all(&dir)?;
@@ -63,7 +63,7 @@ pub fn log_init() {
     }
 }
 
-/// Günlüğe yazar. Erişim anahtarları buraya asla yazılmaz.
+/// Writes to the log. Access tokens are never written here.
 pub fn log(msg: impl AsRef<str>) {
     let s = now_secs();
     let line = format!("[{:02}:{:02}:{:02}] {}\n", (s / 3600) % 24, (s / 60) % 60, s % 60, msg.as_ref());
@@ -77,12 +77,12 @@ pub fn log(msg: impl AsRef<str>) {
     }
 }
 
-/// Spotify'ın şarkı şifre anahtarı isteğini reddettiği ya da yanıtsız bıraktığı durumların
-/// sayısı (librespot "audio key" hatası). Oynatıcı bunu görünce şarkı atlamayı bırakır.
+/// How many times Spotify refused or didn't answer a request for a track's decryption key
+/// (librespot "audio key" error). When the player sees this, it stops skipping tracks.
 pub static KEY_REFUSALS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-/// librespot'un kendi uyarı ve hatalarını günlüğe aktarır. Ayrıntılı iz kayıtları (anahtar
-/// içerebilirler) alınmaz: yalnız uyarı ve üstü, oynatıcı için bilgi düzeyi de.
+/// Forwards librespot's own warnings and errors to the log. Detailed trace records (they can
+/// contain keys) are not taken: only warnings and above, plus the info level for the player.
 struct LibLog;
 
 impl ::log::Log for LibLog {
@@ -116,7 +116,7 @@ pub fn now_secs() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
-/// RFC 3986 yüzde kodlaması (yalnız ayrılmamış karakterler açık kalır).
+/// RFC 3986 percent-encoding (only unreserved characters stay as they are).
 pub fn enc(s: &str) -> String {
     let mut out = String::with_capacity(s.len() * 3);
     for b in s.bytes() {
@@ -161,7 +161,7 @@ pub fn fmt_ms(ms: u64) -> String {
     }
 }
 
-/// Liste toplam süresi: "yaklaşık 3 sa. 15 dk." ya da "45 dk. 3 sn."
+/// Total length of a playlist, in Turkish: "yaklaşık 3 sa. 15 dk." (about 3 hr 15 min) or "45 dk. 3 sn."
 pub fn fmt_total(ms: u64) -> String {
     let s = ms / 1000;
     if s >= 3600 {
@@ -208,7 +208,7 @@ fn civil_from_days(z: i64) -> (i64, i64, i64) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
-/// "2024-03-05T12:34:56Z" ya da "2024-03-05" -> unix saniyesi
+/// "2024-03-05T12:34:56Z" or "2024-03-05" -> unix seconds
 pub fn parse_iso(s: &str) -> Option<i64> {
     let y: i64 = s.get(0..4)?.parse().ok()?;
     let m: i64 = s.get(5..7).and_then(|v| v.parse().ok()).unwrap_or(1);
@@ -228,7 +228,7 @@ pub fn date_str(ts: i64) -> String {
     format!("{d} {} {y}", MONTHS[((m - 1).clamp(0, 11)) as usize])
 }
 
-/// Eklenme tarihi: yakın zaman için "3 gün önce", eskiler için "5 Kas 2025".
+/// Date added, in Turkish: "3 gün önce" (3 days ago) for recent ones, "5 Kas 2025" for older ones.
 pub fn fmt_added(ts: i64, now: i64) -> String {
     if ts <= 0 {
         return String::new();
@@ -259,7 +259,7 @@ pub fn year_of(release_date: &str) -> String {
 const MONTHS_LONG: [&str; 12] =
     ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
 
-/// Albüm sayfasının altındaki çıkış tarihi: "6 Ağustos 2021", "Ağustos 2021" ya da "2021".
+/// Release date at the bottom of an album page, in Turkish: "6 Ağustos 2021", "Ağustos 2021" or "2021".
 pub fn fmt_release(date: &str, precision: &str) -> String {
     let y = date.get(0..4).unwrap_or("");
     let m: usize = date.get(5..7).and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -272,7 +272,7 @@ pub fn fmt_release(date: &str, precision: &str) -> String {
     }
 }
 
-/// Türkçe kurallarına yakın küçük harf (aramada eşleştirme için).
+/// Lowercase close to Turkish rules (for matching in search).
 pub fn tr_lower(s: &str) -> String {
     s.chars()
         .map(|c| match c {
@@ -283,7 +283,7 @@ pub fn tr_lower(s: &str) -> String {
         .collect()
 }
 
-/// Spotify açıklamalarındaki HTML etiketlerini ve varlıklarını temizler.
+/// Strips HTML tags and entities from Spotify descriptions.
 pub fn clean_desc(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut in_tag = false;
@@ -352,8 +352,8 @@ fn hsl_to_rgb(h: f64, s: f64, l: f64) -> (f64, f64, f64) {
     (f(h + 1.0 / 3.0), f(h), f(h - 1.0 / 3.0))
 }
 
-/// Kapak resminden başlık zemini için baskın renk: doygun ve orta parlaklıktaki
-/// pikseller ağırlıklı; sonuç beyaz yazının okunacağı koyulukta tutulur.
+/// Dominant colour of the cover for the header background: saturated, mid-brightness pixels
+/// weigh more; the result is kept dark enough for white text to stay readable.
 pub fn dominant(rgba: &[u8]) -> (u8, u8, u8) {
     let (mut r, mut g, mut b, mut wsum) = (0f64, 0f64, 0f64, 0f64);
     for px in rgba.chunks_exact(4).step_by(3) {
@@ -373,7 +373,7 @@ pub fn dominant(rgba: &[u8]) -> (u8, u8, u8) {
     ((r * 255.0).round() as u8, (g * 255.0).round() as u8, (b * 255.0).round() as u8)
 }
 
-/// Basit karıştırıcı (xorshift); karıştırma sırası için yeterli.
+/// Simple random generator (xorshift); good enough for shuffle order.
 pub struct Rng(u64);
 
 impl Default for Rng {

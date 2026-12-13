@@ -1,7 +1,7 @@
-//! Görünüm denemesi için uydurma veri. Yalnızca test kancasıyla (SPOTIFY_RS_DEBUG) açılır:
-//! `demo` komutu arayüzü giriş yapmadan, ağ kullanmadan örnek kitaplık, sayfalar ve
-//! "şu anda çalan" ile doldurur. Kapaklar "demo:" adresinden kodla üretilir.
-//! Tüm adlar uydurmadır.
+//! Made-up data for checking the look. Only enabled through the test hook (SPOTIFY_RS_DEBUG):
+//! the `demo` command fills the UI with a sample library, pages and "now playing" without
+//! signing in or using the network. Covers are generated in code from "demo:" addresses.
+//! All names are made up.
 
 use crate::{
     AppState, AppWindow, IMG_S, LIKED, Nav, PageData,
@@ -14,7 +14,7 @@ use std::{collections::HashMap, sync::Arc, time::Instant};
 const ARTISTS: [&str; 8] =
     ["Deniz Aksu", "Mavi Kuşlar", "Ekin Yıldız", "Kuzey Işıkları", "Lale Orkestrası", "Arda Sel", "Gece Treni", "Nehir Kara"];
 
-/// (ad, sanatçı sırası, yıl, tür)
+/// (name, artist index, year, type)
 const ALBUMS: [(&str, usize, &str, &str); 10] = [
     ("Kıyı Şeridi", 0, "2024", "Albüm"),
     ("Yankılar", 1, "2023", "Albüm"),
@@ -28,7 +28,7 @@ const ALBUMS: [(&str, usize, &str, &str); 10] = [
     ("Rüzgâr Gülü", 1, "2025", "Single"),
 ];
 
-/// (ad, sahibi, açıklama)
+/// (name, owner, description)
 const PLAYLISTS: [(&str, &str, &str); 12] = [
     ("Gece Sürüşü", "Demo Kullanıcı", "Şehir ışıkları altında uzun yollar için."),
     ("Sabah Kahvesi", "Demo Kullanıcı", ""),
@@ -96,8 +96,8 @@ fn hash(s: &str) -> u64 {
     h
 }
 
-/// "demo:<anahtar>" adresi için kapak üretir: iki renkli çapraz geçiş, yumuşak bir daire
-/// ve anahtara göre değişen çizgiler.
+/// Generates the cover for a "demo:<key>" address: a two-colour diagonal gradient, a soft circle
+/// and lines that vary with the key.
 pub fn image(url: &str, size: u32) -> Option<Rgba> {
     let key = url.strip_prefix("demo:")?;
     const PAL: [(u8, u8, u8); 12] = [
@@ -182,7 +182,7 @@ fn playlist_card(i: usize) -> Card {
         subtitle: format!("Çalma listesi • {owner}"),
         img_s: s,
         img_l: l,
-        // Demo kullanıcısının kendi listeleri (düzenle / sil / parçayı kaldır menüleri için).
+        // The demo user's own playlists (for the edit / delete / remove track menus).
         owner_id: if owner == "Demo Kullanıcı" { "demo".into() } else { owner.into() },
         owner_name: owner.into(),
         desc: desc.into(),
@@ -191,7 +191,7 @@ fn playlist_card(i: usize) -> Card {
     }
 }
 
-/// n'inci uydurma parça: adı, albümü ve süresi n'den türetilir.
+/// The n-th made-up track: its name, album and length are derived from n.
 fn track(n: usize, now: i64) -> Track {
     let al = n % ALBUMS.len();
     let ar = ALBUMS[al].1;
@@ -218,7 +218,7 @@ fn track(n: usize, now: i64) -> Track {
     }
 }
 
-/// Demo kitaplığında arar (Web API'nin tür başına 10 sonuç sınırıyla).
+/// Searches the demo library (with the Web API's limit of 10 results per type).
 pub fn search(st: &crate::State, q: &str) -> api::SearchRes {
     let ql = util::tr_lower(q.trim());
     let hit = |s: &str| util::tr_lower(s).contains(&ql);
@@ -403,8 +403,8 @@ impl crate::App {
             }
             st.home = home;
             st.shortcuts = shortcuts;
-            // Sayfa önbelleği 30 sayfa tutar; en önemlileri (beğenilenler, ilk listeler) en son
-            // eklenir ki taşma olursa önce sanatçı sayfaları düşsün.
+            // The page cache holds 30 pages; the most important ones (liked songs, the first playlists) are
+            // added last, so if it overflows the artist pages drop out first.
             pages.reverse();
             for p in pages {
                 st.put_page(p);

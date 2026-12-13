@@ -1,4 +1,4 @@
-//! Kabuk işleri (COM): kısayol (.lnk) oluşturma ve klasör seçme penceresi.
+//! Shell tasks (COM): creating shortcuts (.lnk) and the folder picker.
 
 use std::{
     os::windows::ffi::OsStrExt,
@@ -21,17 +21,17 @@ use windows::{
     core::{HSTRING, Interface},
 };
 
-/// Bu iş parçacığında COM'u (tek iş parçacıklı daire) başlatır; zaten başlatılmışsa bir şey yapmaz.
+/// Initializes COM (single-threaded apartment) on this thread; does nothing if it is already initialized.
 pub fn init() {
-    // SAFETY: yalnız COM'u başlatır; dönen kod (zaten başlatılmış vb.) önemsiz.
+    // SAFETY: only initializes COM; the return code (already initialized etc.) doesn't matter.
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
 }
 
-/// `link` yoluna `target`'ı açan bir kısayol yazar (simgesi exe'nin kendi simgesi).
+/// Writes a shortcut at `link` that opens `target` (its icon is the exe's own icon).
 pub fn create_link(link: &Path, target: &Path, workdir: &Path, desc: &str) -> windows::core::Result<()> {
-    // SAFETY: COM nesneleri yalnız bu işlev içinde, başlatılmış bir dairede kullanılır.
+    // SAFETY: the COM objects are used only inside this function, in an initialized apartment.
     unsafe {
         let sl: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         sl.SetPath(&HSTRING::from(target.as_os_str()))?;
@@ -44,11 +44,11 @@ pub fn create_link(link: &Path, target: &Path, workdir: &Path, desc: &str) -> wi
     Ok(())
 }
 
-/// Kabuğa dosyaların değiştiğini bildirir: Windows simge önbelleğini yeniler. Yoksa görev çubuğuna
-/// sabitlenmiş kısayol, aynı yoldaki exe'nin simgesi değişse de eski simgeyi göstermeye devam eder.
+/// Tells the shell the files changed, which refreshes the Windows icon cache. Otherwise a shortcut
+/// pinned to the taskbar keeps showing the old icon even after the exe at the same path got a new one.
 pub fn refresh_icons(paths: &[&Path]) {
-    // SAFETY: yollar işlev boyunca yaşayan, sıfırla biten UTF-16 dizileridir; SHCNF_FLUSH ile
-    // bildirim işlenmeden dönülmez.
+    // SAFETY: the paths are null-terminated UTF-16 buffers that live for the whole function; with
+    // SHCNF_FLUSH the call doesn't return before the notification is processed.
     unsafe {
         for p in paths {
             let w: Vec<u16> = p.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
@@ -58,10 +58,10 @@ pub fn refresh_icons(paths: &[&Path]) {
     }
 }
 
-/// Windows'un klasör seçme penceresi; `start` (ya da var olan ilk üst klasörü) açık gelir.
+/// The Windows folder picker; opens at `start` (or its first existing parent folder).
 pub fn pick_folder(start: &Path) -> Option<PathBuf> {
-    // SAFETY: COM nesneleri yalnız bu işlev içinde, arayüz iş parçacığında kullanılır; dönen
-    // dize CoTaskMemFree ile bırakılır.
+    // SAFETY: the COM objects are used only inside this function, on the UI thread; the returned
+    // string is freed with CoTaskMemFree.
     unsafe {
         let dlg: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
         let opts = dlg.GetOptions().ok()?;

@@ -1,6 +1,6 @@
-//! Web API'nin yeni uygulamalara vermediği şeyler için Spotify'ın kendi istemci uçları
-//! (librespot oturumu üzerinden): otomatik çalma (benzer şarkılar), şarkı radyosu,
-//! zamanlı şarkı sözleri, sanatçı biyografisi ve benzer sanatçılar.
+//! Spotify's own client endpoints (through the librespot session) for things the Web API doesn't
+//! give new apps: autoplay (similar songs), song radio, time-synced lyrics, artist biography and
+//! similar artists.
 
 use anyhow::{Result, anyhow};
 use librespot_core::{session::Session, spotify_uri::SpotifyUri};
@@ -8,9 +8,9 @@ use librespot_metadata::{Artist, Metadata};
 use librespot_protocol::autoplay_context_request::AutoplayContextRequest;
 use serde_json::Value;
 
-/// Bir bağlam (liste, albüm, sanatçı ya da tek şarkı) bitince çalınacak benzer şarkılar.
-/// `recent`: en son çalınan parçalar (yeniden önerilmesinler diye). Dönen ikinci değer
-/// sonraki sayfanın adresi (boşsa yok).
+/// Similar songs to play when a context (playlist, album, artist or a single song) ends.
+/// `recent`: the latest played tracks (so they aren't recommended again). The second value
+/// returned is the address of the next page (empty if there is none).
 pub async fn autoplay(session: &Session, context_uri: &str, recent: &[String]) -> Result<(Vec<String>, String)> {
     let mut req = AutoplayContextRequest::new();
     req.set_context_uri(context_uri.to_string());
@@ -27,7 +27,7 @@ pub async fn autoplay(session: &Session, context_uri: &str, recent: &[String]) -
     Ok((uris, next))
 }
 
-/// Otomatik çalmanın sonraki sayfası (`hm://radio-apollo/...`).
+/// The next page of autoplay (`hm://radio-apollo/...`).
 pub async fn autoplay_more(session: &Session, next_url: &str) -> Result<(Vec<String>, String)> {
     let b = session.spclient().get_next_page(next_url).await.map_err(|e| anyhow!("{e}"))?;
     let v: Value = serde_json::from_slice(&b)?;
@@ -44,7 +44,7 @@ pub async fn autoplay_more(session: &Session, next_url: &str) -> Result<(Vec<Str
     Ok((uris, v["next_page_url"].as_str().unwrap_or("").to_string()))
 }
 
-/// Şarkı radyosu: Spotify bunu bir çalma listesi olarak verir; listenin kimliği döner.
+/// Song radio: Spotify gives it as a playlist; returns the playlist id.
 pub async fn radio_playlist(session: &Session, track_uri: &str) -> Result<String> {
     let uri = SpotifyUri::from_uri(track_uri)?;
     let b = session.spclient().get_radio_for_track(&uri).await.map_err(|e| anyhow!("{e}"))?;
@@ -65,10 +65,10 @@ pub struct LyricLine {
 
 #[derive(Clone, Debug, Default)]
 pub struct Lyrics {
-    /// Satırlar zamanlı mı (LINE_SYNCED); değilse yalnız metin gösterilir.
+    /// Whether the lines are time-synced (LINE_SYNCED); if not, only the text is shown.
     pub synced: bool,
     pub lines: Vec<LyricLine>,
-    /// ARGB; Spotify kapak renginden seçer.
+    /// ARGB; Spotify picks it from the cover colour.
     pub bg: u32,
     pub text: u32,
     pub highlight: u32,
@@ -79,12 +79,12 @@ fn argb(v: &Value, fallback: u32) -> u32 {
     v.as_i64().map(|x| x as u32).unwrap_or(fallback)
 }
 
-/// Zamanlı şarkı sözleri. Söz yoksa `Ok(None)`.
+/// Time-synced lyrics. `Ok(None)` if there are no lyrics.
 pub async fn lyrics(session: &Session, track_uri: &str) -> Result<Option<Lyrics>> {
     let SpotifyUri::Track { id } = SpotifyUri::from_uri(track_uri)? else { return Ok(None) };
     let b = match session.spclient().get_lyrics(&id).await {
         Ok(b) => b,
-        // Sözü olmayan parçada Spotify 404 verir.
+        // Spotify returns 404 for a track without lyrics.
         Err(e) if e.to_string().contains("404") || e.to_string().to_lowercase().contains("not found") => return Ok(None),
         Err(e) => return Err(anyhow!("{e}")),
     };
@@ -114,7 +114,7 @@ pub async fn lyrics(session: &Session, track_uri: &str) -> Result<Option<Lyrics>
     }))
 }
 
-/// Biyografi metnindeki bağlantı etiketlerini ve HTML karakter kodlarını temizler.
+/// Strips link tags and HTML character references from the biography text.
 pub fn strip_html(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut in_tag = false;
@@ -140,11 +140,11 @@ pub fn strip_html(s: &str) -> String {
 #[derive(Clone, Debug, Default)]
 pub struct ArtistExtras {
     pub bio: String,
-    /// (kimlik, ad)
+    /// (id, name)
     pub related: Vec<(String, String)>,
 }
 
-/// Sanatçının biyografisi ve "Hayranların beğendikleri" (Spotify'ın sanatçı istasyonundan).
+/// The artist's biography and "Fans also like" (from Spotify's artist station).
 pub async fn artist_extras(session: &Session, artist_id: &str) -> Result<ArtistExtras> {
     let uri_s = format!("spotify:artist:{artist_id}");
     let uri = SpotifyUri::from_uri(&uri_s)?;

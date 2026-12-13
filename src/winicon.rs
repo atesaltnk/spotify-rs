@@ -1,9 +1,9 @@
-//! Pencere simgesi (Windows). Exe'ye gömülü çok boyutlu simgeden (build.rs, `assets/icon.ico`)
-//! küçük ve büyük boyut, pencerenin DPI'ına göre ayrı ayrı yüklenip pencereye verilir. Slint'in
-//! `icon` özelliği tek bir resmi ölçekler; böylesi görev çubuğunda ve Alt+Tab'da keskin görünür.
-//! Slint, `icon` boş kaldıkça pencere simgesine dokunmaz.
+//! Window icon (Windows). The small and large sizes are loaded separately, for the window's DPI,
+//! from the multi-size icon embedded in the exe (build.rs, `assets/icon.ico`) and given to the window.
+//! Slint's `icon` property scales a single image; this way it looks sharp in the taskbar and Alt+Tab.
+//! Slint leaves the window icon alone as long as `icon` is empty.
 
-/// Bu sürecin görünür üst düzey pencerelerine simgeyi verir; en az birine verebildiyse `true`.
+/// Gives the icon to this process's visible top-level windows; `true` if it could set at least one.
 #[cfg(windows)]
 pub fn apply() -> bool {
     use std::ffi::c_void;
@@ -35,13 +35,13 @@ pub fn apply() -> bool {
     }
 
     unsafe extern "system" fn collect(h: Hwnd, lp: isize) -> i32 {
-        // SAFETY: `lp`, aşağıdaki yerel Vec'in adresi; EnumWindows boyunca yaşıyor.
+        // SAFETY: `lp` is the address of the local Vec below; it lives for the whole EnumWindows call.
         unsafe { (*(lp as *mut Vec<Hwnd>)).push(h) };
         1
     }
 
-    // SAFETY: tutamaçlar yalnız okunur ya da Win32'ye geri verilir; geçersiz bir tutamaçta bu
-    // işlevler yalnız hata döndürür. Kaynak adı MAKEINTRESOURCE(1) (exe'deki ilk simge grubu).
+    // SAFETY: the handles are only read or passed back to Win32; on an invalid handle these functions
+    // just return an error. The resource name is MAKEINTRESOURCE(1) (the first icon group in the exe).
     unsafe {
         let me = GetCurrentProcessId();
         let module = GetModuleHandleW(std::ptr::null());

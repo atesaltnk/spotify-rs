@@ -1,7 +1,7 @@
-//! `spotify-rs.exe --uninstall [--silent]`: Ayarlar > Uygulamalar'daki "Kaldır" bunu çalıştırır.
-//! Kısayolları ve kaldırma kaydını siler, açık kopyaları kapatır; kurulum klasöründen yalnız
-//! kendi dosyalarımızı siler (klasör boş kalırsa onu da). Giriş bilgileri ve ayarlar yalnız
-//! kullanıcı isterse silinir; `--silent` hiç sormaz ve onlara dokunmaz.
+//! `spotify-rs.exe --uninstall [--silent]`: "Uninstall" in Settings > Apps runs this.
+//! Deletes the shortcuts and the uninstall entry and closes open copies; from the install folder it
+//! deletes only our own files (and the folder if it ends up empty). Sign-in data and settings are
+//! deleted only if the user wants; `--silent` never asks and leaves them alone.
 
 use crate::setupkit;
 use std::{path::Path, time::Duration};
@@ -33,12 +33,12 @@ pub fn run(silent: bool) {
             }
         }
     }
-    // Bilgi kutusu silme komutundan önce: kutu açıkken bu exe çalışıyor ve silinemez, komut ise
-    // yalnız ~2 sn bekliyor. Kutu kapanınca süreç hemen biter.
+    // The message box comes before the delete command: while the box is open this exe is running and
+    // can't be deleted, and the command waits only ~2 s. Once the box closes, the process ends right away.
     if !silent {
         info("spotify-rs kaldırıldı.");
     }
-    // Dosyalar yalnız kayıtlı kurulum klasöründen çalışılıyorsa silinir (ör. geliştirme derlemesi değil).
+    // Files are deleted only when running from the registered install folder (e.g. not a development build).
     let exe = std::env::current_exe().ok();
     if let (Some(dir), Some(reg)) = (exe.as_deref().and_then(Path::parent), registered.as_deref()) {
         if same_dir(dir, reg) {
@@ -52,8 +52,8 @@ fn same_dir(a: &Path, b: &Path) -> bool {
     n(a) == n(b)
 }
 
-/// Bu süreç kapandıktan sonra (çalışan exe silinemez) kendi dosyalarımızı ve boş kalan
-/// klasörleri siler. `rmdir` /s olmadan çalışır: başka dosya varsa klasöre dokunmaz.
+/// Once this process has exited (a running exe can't be deleted), deletes our own files and the
+/// folders left empty. Runs `rmdir` without /s: if other files are there, the folder is left alone.
 fn delete_after_exit(dir: &Path) {
     let d = dir.display().to_string();
     let line = format!(
@@ -90,7 +90,7 @@ mod win {
 
 fn dpi_aware() {
     #[cfg(windows)]
-    // SAFETY: yalnız sürecin DPI kipini ayarlar (-4: monitör başına v2); başarısızlık önemsiz.
+    // SAFETY: only sets the process DPI mode (-4: per-monitor v2); failure doesn't matter.
     unsafe {
         win::SetProcessDpiAwarenessContext(-4);
     }
@@ -100,7 +100,7 @@ fn message(text: &str, flags: u32) -> i32 {
     #[cfg(windows)]
     {
         let (t, c) = (setupkit::wide(text), setupkit::wide("spotify-rs"));
-        // SAFETY: dizeler çağrı boyunca yaşıyor ve sıfırla bitiyor.
+        // SAFETY: the strings live for the whole call and are null-terminated.
         unsafe { win::MessageBoxW(std::ptr::null_mut(), t.as_ptr(), c.as_ptr(), flags) }
     }
     #[cfg(not(windows))]
@@ -110,7 +110,7 @@ fn message(text: &str, flags: u32) -> i32 {
     }
 }
 
-/// Evet/Hayır sorusu; `no_default` ise Hayır seçili gelir.
+/// Yes/No question; with `no_default`, No is selected.
 fn ask(text: &str, no_default: bool) -> bool {
     const MB_YESNO: u32 = 0x4;
     const MB_ICONQUESTION: u32 = 0x20;

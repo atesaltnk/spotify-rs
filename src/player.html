@@ -7,13 +7,13 @@
 </head>
 <body style="background:#000">
 <script>
-// spotify-rs'in görünmez çalıcı sayfası. Spotify'ın resmî Web Playback SDK'sı burada çalışır;
-// komutlar uygulamadan olay akışıyla (/events) gelir, çalıcının durumu /event ile geri gider.
+// spotify-rs's hidden player page. Spotify's official Web Playback SDK runs here; commands come
+// from the app over an event stream (/events), and the player state goes back via /event.
 (() => {
   const P = new URLSearchParams(location.search);
   const K = P.get('k') || '';
   const V = Math.min(1, Math.max(0, parseFloat(P.get('v') || '0.6') || 0));
-  const D = P.get('d') === '1'; // test kipi: komutlar günlüğe yazılır
+  const D = P.get('d') === '1'; // test mode: commands are written to the log
   document.title = 'spotify-rs ' + (P.get('t') || '');
   const u = p => p + (p.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(K);
   const post = o => fetch(u('/event'), {
@@ -23,7 +23,7 @@
   addEventListener('error', e => log('hata: ' + e.message));
   addEventListener('unhandledrejection', e => log('söz reddedildi: ' + ((e.reason && e.reason.message) || e.reason)));
 
-  // Sayfa yenilense de deneme sayısı unutulmasın.
+  // Keep the retry count even if the page reloads.
   const tries = () => +(sessionStorage.getItem('tries') || 0);
   const retry = why => {
     const n = tries();
@@ -34,7 +34,7 @@
   };
 
   let player = null, playing = false;
-  // Test kipinde durumların kısa özeti günlüğe yazılır.
+  // In test mode a short summary of the states is written to the log.
   const brief = s => !s ? 'yok' :
     (s.paused ? 'dur' : 'çal') + ' konum=' + Math.round(s.position) + ' yük=' + !!s.loading +
     ' süre=' + Math.round(s.duration) + (s.timestamp ? ' yaş=' + (Date.now() - s.timestamp) : '') + ' ' +
@@ -72,7 +72,7 @@
 
   setTimeout(() => { if (!window.Spotify) retry('SDK betiği yüklenmedi'); }, 20000);
 
-  // Uygulamadan gelen komutlar.
+  // Commands from the app.
   const run = c => {
     if (!player) { log('çalıcı hazır değilken komut: ' + c.cmd); return; }
     if (D) log('komut: ' + JSON.stringify(c));
@@ -92,8 +92,8 @@
     );
   };
 
-  // Komutlar uzun yoklamayla alınır: istek, komut gelene (en çok 20 sn) kadar açık kalır.
-  // Uygulama kapanırsa (art arda bağlanılamazsa) sayfa çalıcıyı bırakıp kendini kapatır.
+  // Commands are fetched by long polling: the request stays open until a command arrives (at most 20 s).
+  // If the app goes away (repeated connection failures), the page drops the player and closes itself.
   (async () => {
     let lost = 0, first = true;
     for (;;) {
@@ -115,7 +115,7 @@
     }
   })();
 
-  // Çalarken konumu ara ara bildir; uygulama aradaki süreyi kendisi sayar.
+  // While playing, report the position now and then; the app counts the time in between itself.
   setInterval(() => {
     if (player && playing) player.getCurrentState().then(s => {
       if (D) log('tik: ' + brief(s));

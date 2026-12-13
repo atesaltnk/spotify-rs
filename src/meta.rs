@@ -1,5 +1,5 @@
-//! Web API'nin geliştirici modunda vermediği veriler için librespot metadata yedekleri:
-//! sahibi olunmayan listelerin içeriği ve sanatçının popüler şarkıları.
+//! librespot metadata fallbacks for data the Web API doesn't give in developer mode:
+//! the contents of playlists the user doesn't own, and an artist's popular songs.
 
 use anyhow::Result;
 use librespot_core::{session::Session, spotify_uri::SpotifyUri};
@@ -37,7 +37,7 @@ pub fn convert(t: &MTrack) -> Track {
     }
 }
 
-/// Parça bilgilerini sırayı koruyarak, aynı anda en fazla 12 istekle getirir.
+/// Fetches track info in order, with at most 12 requests at a time.
 pub async fn tracks(session: &Session, uris: Vec<(SpotifyUri, i64)>) -> Vec<Track> {
     let sem = Arc::new(Semaphore::new(12));
     let mut set = JoinSet::new();

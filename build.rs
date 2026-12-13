@@ -3,8 +3,8 @@ use std::process::Command;
 
 fn main() {
     slint_build::compile("ui/app.slint").expect("Slint arayüzü derlenemedi");
-    // Sürüm: GitHub Actions derleme numarasını `SPOTIFY_RS_BUILD` ile verir → `0.1.<n>`;
-    // yerel derlemede Cargo.toml'daki sürüm (güncelleme denetimi de kapalı, update.rs).
+    // Version: GitHub Actions passes the build number in `SPOTIFY_RS_BUILD` → `0.1.<n>`;
+    // local builds use the version in Cargo.toml (and the update check is off, see update.rs).
     println!("cargo:rerun-if-env-changed=SPOTIFY_RS_BUILD");
     let base = std::env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.0.0".into());
     let build = std::env::var("SPOTIFY_RS_BUILD").ok().and_then(|b| b.trim().parse::<u32>().ok());
@@ -22,8 +22,8 @@ fn main() {
     windows_resources(&version);
 }
 
-/// Windows bildirimi: yönetici izni istemez, güncel Windows denetimleri (kaldırma soruları),
-/// monitör başına DPI.
+/// Windows manifest: no administrator rights, declares current Windows support (no
+/// compatibility-assistant prompts), per-monitor DPI.
 const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
@@ -46,9 +46,9 @@ const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?
 </assembly>
 "#;
 
-/// Windows'ta exe'ye simgeyi (`assets/icon.ico`, çok boyutlu), sürüm bilgisini ve bildirimi gömer.
-/// Windows SDK'daki rc.exe ile .res üretilir, bağlayıcıya doğrudan verilir (ek bağımlılık yok).
-/// rc.exe bulunamazsa exe simgesiz derlenir, derleme durmaz.
+/// On Windows, embeds the icon (`assets/icon.ico`, multi-size), version info and the manifest in the exe.
+/// The .res is produced with rc.exe from the Windows SDK and passed straight to the linker (no extra
+/// dependency). If rc.exe is not found, the exe is built without an icon; the build does not stop.
 fn windows_resources(v: &str) {
     println!("cargo:rerun-if-changed=assets/icon.ico");
     println!("cargo:rerun-if-env-changed=RC");
@@ -62,7 +62,7 @@ fn windows_resources(v: &str) {
         return;
     };
     let out = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR yok"));
-    // rc.exe'ye yalnız ASCII göreli yollar verilir: proje yolunda Türkçe ve özel karakterler var.
+    // rc.exe only gets relative ASCII paths: the project path contains Turkish and special characters.
     std::fs::copy("assets/icon.ico", out.join("icon.ico")).expect("assets/icon.ico kopyalanamadı");
     std::fs::write(out.join("app.manifest"), MANIFEST).expect("app.manifest yazılamadı");
     let n: Vec<u16> = v.split('.').map(|p| p.parse().unwrap_or(0)).chain(std::iter::repeat(0)).take(4).collect();
@@ -110,7 +110,7 @@ END
     }
 }
 
-/// `RC` ortam değişkeni ya da Windows SDK'nın en yeni sürümündeki x64 rc.exe.
+/// The `RC` environment variable, or the x64 rc.exe from the newest Windows SDK version.
 fn find_rc() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("RC").map(PathBuf::from).filter(|p| p.is_file()) {
         return Some(p);

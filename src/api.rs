@@ -1,6 +1,6 @@
-//! Spotify Web API istemcisi (kullanıcının kendi Client ID'siyle) ve veri dönüşümleri.
-//! 2026 geliştirici modu kuralları: toplu uç noktalar yok, arama en fazla 10 sonuç,
-//! kitaplık /me/library ile, liste içeriği yalnız sahibi olunan listeler için.
+//! Spotify Web API client (with the user's own Client ID) and data conversions.
+//! 2026 developer mode rules: no batch endpoints, search returns at most 10 results,
+//! the library goes through /me/library, playlist items only for playlists the user owns.
 
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
@@ -30,8 +30,9 @@ pub const SCOPES: &[&str] = &[
     "user-follow-modify",
 ];
 
-/// Kayıtlı oturumun geçerli sayılması için şart olan izinler. Liste düzenleme ve takip izinleri
-/// sonradan eklendi: onlar eksikse oturum kapanmaz, ilk kullanımda bir kez izin istenir.
+/// Scopes a saved session must have to count as valid. The playlist editing and follow scopes
+/// were added later: if those are missing the session stays signed in, and they are requested
+/// once on first use.
 pub const BASE_SCOPES: &[&str] = &[
     "streaming",
     "user-read-private",
@@ -47,7 +48,7 @@ pub const BASE_SCOPES: &[&str] = &[
     "user-follow-read",
 ];
 
-/// Liste oluşturma/düzenleme ve sanatçı takibi için gereken izinler.
+/// Scopes needed to create/edit playlists and to follow artists.
 pub const MODIFY_SCOPES: &[&str] = &["playlist-modify-public", "playlist-modify-private", "user-follow-modify"];
 
 #[derive(Clone, Debug, Default)]
@@ -136,7 +137,7 @@ pub struct AlbumInfo {
     pub year: String,
     pub kind: String,
     pub tracks: Vec<Track>,
-    /// "6 Ağustos 2021"
+    /// e.g. "6 Ağustos 2021" (Turkish month names, like the rest of the UI)
     pub release: String,
     /// "© 2021 …", "℗ 2021 …"
     pub copyrights: Vec<String>,
@@ -167,8 +168,7 @@ fn s(v: &Value, k: &str) -> String {
     v[k].as_str().unwrap_or("").to_string()
 }
 
-/// Hedef boyuttan büyük en küçük resmi seçer; yoksa en büyüğünü.
-/// Albüm telif satırı Spotify'daki gibi "©" (C) ya da "℗" (P) ile başlar.
+/// The album copyright line starts with "©" (C) or "℗" (P), as on Spotify.
 fn copyright_line(c: &Value) -> Option<String> {
     let text = c["text"].as_str()?.trim();
     if text.is_empty() {
@@ -327,7 +327,7 @@ pub fn http_client() -> reqwest::Client {
         .unwrap_or_default()
 }
 
-/// Resmi indirip istenen boyuta küçültür (yalnız gerekiyorsa).
+/// Downloads the image and scales it down to the requested size (only if needed).
 pub async fn fetch_image(http: &reqwest::Client, url: &str, size: u32) -> Option<Rgba> {
     if url.is_empty() {
         return None;
@@ -354,7 +354,7 @@ impl Api {
         Arc::new(Api { http, client_id, token: tokio::sync::Mutex::new(token) })
     }
 
-    /// Kayıtlı yenileme anahtarıyla oturumu açar. Kayıt yoksa ya da izinler eksikse None.
+    /// Opens the session with the saved refresh token. None if nothing is saved or scopes are missing.
     pub async fn from_saved(client_id: &str, http: reqwest::Client) -> Result<Option<Arc<Self>>> {
         let Ok(txt) = std::fs::read_to_string(auth_path()) else { return Ok(None) };
         let v: Value = serde_json::from_str(&txt).unwrap_or(Value::Null);
@@ -406,7 +406,7 @@ impl Api {
         need.iter().all(|n| t.scopes.iter().any(|s| s == n))
     }
 
-    /// Ek izinlerle alınan yeni anahtara geçer (oturum kapanmadan).
+    /// Switches to the new token obtained with extra scopes (without signing out).
     pub async fn set_token(&self, t: Token) {
         let mut cur = self.token.lock().await;
         *cur = t;
@@ -481,8 +481,8 @@ impl Api {
             if text.trim().is_empty() {
                 return Ok(Value::Null);
             }
-            // Çalıcı komutları (duraklat, sürdür, konuma git) başarıda JSON olmayan bir gövde
-            // döndürebiliyor; komutlarda gövde kullanılmaz, başarı durum kodundan anlaşılır.
+            // Player commands (pause, resume, seek) can return a non-JSON body on success; commands don't
+            // use the body, success is judged by the status code.
             if method != reqwest::Method::GET {
                 return Ok(serde_json::from_str(&text).unwrap_or(Value::Null));
             }
@@ -497,10 +497,10 @@ impl Api {
 
     // ------------------------------------------------------------ Spotify Connect
 
-    /// Parça listesini verilen cihazda baştan, ilk parçanın `position_ms` konumundan çalar.
-    /// Spotify'ın oynatıcı servisi ara sıra 502/503 verir; bir kez yeniden denenir.
+    /// Plays the track list on the given device from the start, at `position_ms` in the first track.
+    /// Spotify's player service occasionally returns 502/503; it is retried once.
     pub async fn play_on(&self, device: &str, uris: &[String], position_ms: u32) -> Result<()> {
-        // Açık başlangıç noktası: hesapta karıştırma açık kalmışsa bile ilk parça bu olur.
+        // Explicit starting point: the first track is this one even if shuffle was left on in the account.
         let body = serde_json::json!({ "uris": uris, "offset": { "position": 0 }, "position_ms": position_ms });
         let path = format!("/me/player/play?device_id={}", enc(device));
         match self.request_with(reqwest::Method::PUT, &path, Some(&body)).await {
@@ -516,7 +516,7 @@ impl Api {
         self.request(reqwest::Method::PUT, &format!("/me/player/pause?device_id={}", enc(device))).await.map(|_| ())
     }
 
-    /// Gövdesiz "play": cihazdaki duraklatılmış çalmayı sürdürür.
+    /// "play" without a body: resumes the paused playback on the device.
     pub async fn resume_on(&self, device: &str) -> Result<()> {
         self.request(reqwest::Method::PUT, &format!("/me/player/play?device_id={}", enc(device))).await.map(|_| ())
     }
@@ -530,7 +530,7 @@ impl Api {
         self.request(reqwest::Method::PUT, &path).await.map(|_| ())
     }
 
-    /// Spotify'a göre şu anki çalma durumu (test için özet).
+    /// The current playback state according to Spotify (a summary for tests).
     pub async fn player_summary(&self) -> Result<String> {
         let v = self.get("/me/player").await?;
         if v.is_null() {
@@ -549,7 +549,7 @@ impl Api {
         ))
     }
 
-    /// "track" (tek şarkıyı tekrarla), "context" ya da "off".
+    /// "track" (repeat one song), "context" or "off".
     pub async fn set_repeat(&self, device: &str, state: &str) -> Result<()> {
         self.request(reqwest::Method::PUT, &format!("/me/player/repeat?state={state}&device_id={}", enc(device))).await.map(|_| ())
     }
@@ -568,7 +568,7 @@ impl Api {
         })
     }
 
-    /// Başka bir kullanıcının profil resmi (liste sahibinin yanında gösterilir).
+    /// Another user's profile picture (shown next to the playlist owner).
     pub async fn user_image(&self, id: &str) -> Result<String> {
         let v = self.get(&format!("/users/{}", enc(id))).await?;
         Ok(pick_img(&v["images"], 64))
@@ -640,7 +640,7 @@ impl Api {
         Ok((parse_entries(&v), v["total"].as_u64().unwrap_or(0) as u32))
     }
 
-    /// (parça, bağlam URI'si, çalınma zamanı)
+    /// (track, context URI, played at)
     pub async fn recently_played(&self) -> Result<Vec<(Track, String, i64)>> {
         let v = self.get("/me/player/recently-played?limit=50").await?;
         Ok(arr(&v["items"])
@@ -664,8 +664,8 @@ impl Api {
         Ok(arr(&v["items"]).iter().filter_map(parse_track).collect())
     }
 
-    /// Liste bilgisi, (erişilebiliyorsa) ilk sayfa parçaları, toplam parça sayısı ve ilk
-    /// sayfadaki ham öğe sayısı (sonraki sayfanın başlangıcı; 0 ise içerik verilmemiştir).
+    /// Playlist info, the first page of tracks (if accessible), the total track count and the raw
+    /// item count of the first page (where the next page starts; 0 means no content was given).
     pub async fn playlist(&self, id: &str) -> Result<(Card, Vec<Track>, u32, u32)> {
         let v = self.get(&format!("/playlists/{id}")).await?;
         let card = playlist_card(&v).context("liste bilgisi okunamadı")?;
@@ -691,7 +691,7 @@ impl Api {
         let mut offset = 0u32;
         loop {
             for t in arr(&page["items"]) {
-                // Albüm içindeki parçalarda albüm bilgisi yok; albümden doldur.
+                // Tracks inside an album carry no album info; fill it in from the album.
                 let mut tv = t.clone();
                 tv["album"] = serde_json::json!({ "id": id, "name": v["name"], "images": v["images"] });
                 if let Some(tr) = parse_track(&tv) {
@@ -723,7 +723,7 @@ impl Api {
     }
 
     pub async fn artist_albums(&self, id: &str, group: &str) -> Result<Vec<Card>> {
-        // 2026 geliştirici modunda bu uç en çok 10 sonuç veriyor; daha büyük limit 400 döner.
+        // In 2026 developer mode this endpoint returns at most 10 results; a larger limit returns 400.
         let v = self.get(&format!("/artists/{id}/albums?include_groups={group}&limit=10")).await?;
         Ok(arr(&v["items"])
             .iter()
@@ -757,7 +757,7 @@ impl Api {
         })
     }
 
-    /// Parçaların "Beğenilen Şarkılar"da olup olmadığı (40'arlı gruplar hâlinde).
+    /// Whether the tracks are in "Liked Songs" (in groups of 40).
     pub async fn contains(&self, uris: &[String]) -> Result<Vec<bool>> {
         let mut out = Vec::with_capacity(uris.len());
         for chunk in uris.chunks(40) {
@@ -797,9 +797,9 @@ impl Api {
         }
     }
 
-    // ------------------------------------------------------------ çalma listesi düzenleme
+    // ------------------------------------------------------------ playlist editing
 
-    /// Yeni (gizli) çalma listesi; kartı döner.
+    /// New (private) playlist; returns its card.
     pub async fn create_playlist(&self, name: &str) -> Result<Card> {
         let body = serde_json::json!({ "name": name, "public": false, "description": "" });
         let v = self.request_with(reqwest::Method::POST, "/me/playlists", Some(&body)).await?;
@@ -841,7 +841,7 @@ impl Api {
         self.request_with(reqwest::Method::PUT, &format!("/playlists/{pid}"), Some(&body)).await.map(|_| ())
     }
 
-    // ------------------------------------------------------------ cihazlar
+    // ------------------------------------------------------------ devices
 
     pub async fn devices(&self) -> Result<Vec<Device>> {
         let v = self.get("/me/player/devices").await?;
@@ -859,18 +859,19 @@ impl Api {
             .collect())
     }
 
-    /// Çalmayı verilen cihaza taşır.
+    /// Moves playback to the given device.
     pub async fn transfer(&self, device: &str, play: bool) -> Result<()> {
         let body = serde_json::json!({ "device_ids": [device], "play": play });
         self.request_with(reqwest::Method::PUT, "/me/player", Some(&body)).await.map(|_| ())
     }
 
-    /// Etkin cihazdaki çalma (başka bir cihazda çalarken uzaktan kumanda için). Etkin çalma yoksa Null.
+    /// Playback on the active device (for remote control while playing on another device). Null if
+    /// nothing is playing.
     pub async fn playback(&self) -> Result<Value> {
         self.get("/me/player").await
     }
 
-    /// Etkin cihaza komut: "pause", "play", "next", "previous".
+    /// Command to the active device: "pause", "play", "next", "previous".
     pub async fn remote(&self, cmd: &str) -> Result<()> {
         let method = if cmd == "next" || cmd == "previous" { reqwest::Method::POST } else { reqwest::Method::PUT };
         self.request(method, &format!("/me/player/{cmd}")).await.map(|_| ())

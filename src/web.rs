@@ -1,13 +1,13 @@
-//! Spotify'ın resmî tarayıcı çalıcısı (Web Playback SDK), görünmez bir Microsoft Edge
-//! penceresinde. librespot'a şarkı anahtarı verilmeyen hesaplarda ses buradan gelir.
+//! Spotify's official browser player (Web Playback SDK), in a hidden Microsoft Edge window.
+//! Audio comes from here for accounts where librespot isn't given track keys.
 //!
-//! Sayfa uygulamanın 127.0.0.1'deki küçük sunucusundan açılır. Komutlar sayfaya olay akışıyla
-//! (SSE, /events) gider; çalıcının durumu sayfadan /event'e POST edilir; SDK erişim anahtarını
-//! /token'dan alır. Her istek adresteki rastgele gizli değeri ve doğru Host başlığını taşımak
-//! zorundadır: başka sayfalar ve programlar anahtara ulaşamaz.
+//! The page is served by the app's small server on 127.0.0.1. Commands go to the page over an event
+//! stream (SSE, /events); the player state is POSTed from the page to /event; the SDK gets its access
+//! token from /token. Every request must carry the random secret in the address and the right Host
+//! header: other pages and programs can't reach the token.
 //!
-//! Edge ayrı bir profille açılır (kullanıcının kendi Edge'ine dokunulmaz) ve bir Windows iş
-//! nesnesine bağlanır: uygulama nasıl kapanırsa kapansın Edge de onunla kapanır.
+//! Edge runs with a separate profile (the user's own Edge is left alone) and is tied to a Windows job
+//! object: however the app exits, Edge exits with it.
 
 use anyhow::{Context, Result};
 use serde_json::Value;
@@ -39,10 +39,10 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 pub enum WebEvent {
-    /// Çalıcı Spotify'a bağlandı; cihaz kimliği `WebPlayer::device`'ta.
+    /// The player connected to Spotify; the device id is in `WebPlayer::device`.
     Ready,
     NotReady,
-    /// `None`: bu cihazda çalma yok (başka cihaza aktarıldı ya da durdu).
+    /// `None`: nothing is playing on this device (moved to another device, or stopped).
     State(Option<SdkState>),
     Error {
         kind: String,
@@ -56,10 +56,10 @@ pub struct SdkState {
     pub position: u32,
     pub duration: u32,
     pub shuffle: bool,
-    /// 0 kapalı, 1 liste, 2 tek şarkı.
+    /// 0 off, 1 playlist, 2 one song.
     pub repeat: i64,
     pub uri: String,
-    /// Spotify parçayı başka bir sürümüyle çaldıysa istenen asıl adres.
+    /// The originally requested address, if Spotify played a different version of the track.
     pub linked: String,
     pub id: String,
     pub name: String,
@@ -68,14 +68,14 @@ pub struct SdkState {
     pub album_id: String,
     pub img_s: String,
     pub img_l: String,
-    /// Parça henüz yükleniyor: "çalıyor" görünse de konum ilerlemez.
+    /// The track is still loading: even if it shows "playing", the position doesn't advance.
     pub loading: bool,
-    /// Sayfanın düzenli konum bildirimi (asıl bir değişiklik değil).
+    /// The page's regular position report (not a real change).
     pub tick: bool,
 }
 
 impl SdkState {
-    /// Çalınan parça bu adres mi (yeniden bağlanmış sürümü de sayılır).
+    /// Whether the playing track is this address (a relinked version counts too).
     pub fn is(&self, uri: &str) -> bool {
         !uri.is_empty() && (uri == self.uri || uri == self.linked)
     }
@@ -142,19 +142,19 @@ pub struct WebPlayer {
     device: Mutex<Option<String>>,
     stop: Arc<AtomicBool>,
     windows: Arc<Mutex<Vec<isize>>>,
-    /// Pencere gizli mi (gösterilmiş hâli de görünmezdir: saydam ve ekran dışında).
+    /// Whether the window is hidden (its shown state is invisible too: transparent and off-screen).
     hidden: Arc<AtomicBool>,
-    /// Sayfa gerçekten ses çaldı mı (sonrasında gizliyken de parça yükleyebilir).
+    /// Whether the page has actually played audio (after that it can load tracks while hidden).
     played: AtomicBool,
-    /// "Çalıyor" görünüp parçanın yüklenmeye başladığı an (takılmayı anlamak için).
+    /// When it started showing "playing" with the track loading (to detect a stall).
     loading_since: Mutex<Option<Instant>>,
     edge: Mutex<Option<Edge>>,
     server: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
 impl WebPlayer {
-    /// Sunucuyu açar ve Edge'i başlatır. Çalıcı hazır olunca kanaldan `Ready` gelir.
-    /// `debug`: sayfa aldığı komutları günlüğe yazar (test kancası açıkken).
+    /// Starts the server and launches Edge. `Ready` comes through the channel once the player is ready.
+    /// `debug`: the page writes the commands it gets to the log (while the test hook is on).
     pub async fn start(
         api: Arc<Api>,
         volume: f32,
@@ -209,17 +209,17 @@ impl WebPlayer {
         lock(&self.device).clone()
     }
 
-    /// Çalma komutundan önce: sayfa henüz hiç ses çalmadıysa pencere (görünmez biçimde)
-    /// gösterilir. Chromium, gizli ve daha önce ses çalmamış bir sayfada ses yüklemeyi erteler.
+    /// Before a play command: if the page has never played audio, the window is shown (invisibly).
+    /// Chromium defers loading audio in a hidden page that hasn't played audio before.
     pub fn before_play(&self) {
         if !self.played.load(Ordering::SeqCst) {
             self.set_hidden(false);
         }
     }
 
-    /// Spotify'ın bildirdiği her durumda çağrılır. Ses gerçekten ilerliyorsa pencere gizlenir
-    /// (Edge çizim yapmayı bırakır; işlemci yükü yarıya iner). "Çalıyor" görünüp parça 3 sn'den
-    /// uzun yüklenemiyorsa pencere yeniden gösterilir (ertelenen yükleme böylece sürer).
+    /// Called on every state Spotify reports. If the audio is really progressing, the window is hidden
+    /// (Edge stops rendering; CPU load halves). If it shows "playing" but the track hasn't loaded for more
+    /// than 3 s, the window is shown again (so the deferred load goes on).
     pub fn on_state(&self, playing: bool, loading: bool, position: u32) {
         let mut since = lock(&self.loading_since);
         if playing && loading {
@@ -249,7 +249,7 @@ impl WebPlayer {
         log(if on { "Edge penceresi gizlendi (ses çalıyor)" } else { "Edge penceresi görünmez biçimde gösterildi (parça yüklensin diye)" });
     }
 
-    /// Sayfaya komut gönderir (`{"cmd": "pause"}` gibi). Bağlantı yoksa kuyrukta bekler.
+    /// Sends a command to the page (like `{"cmd": "pause"}`). Waits in the queue if there is no connection.
     pub fn send(&self, cmd: Value) {
         {
             let mut q = lock(&self.cmds);
@@ -261,8 +261,8 @@ impl WebPlayer {
         self.wake.notify_waiters();
     }
 
-    /// Edge'i kapatır: önce penceresini kapatmasını ister, olmazsa süreci sonlandırır.
-    /// Çağıranı en çok ~1,5 sn bekletir.
+    /// Closes Edge: first asks it to close its window, otherwise terminates the process.
+    /// Keeps the caller waiting at most ~1.5 s.
     pub fn shutdown(&self) {
         self.stop.store(true, Ordering::SeqCst);
         *lock(&self.device) = None;
@@ -284,7 +284,7 @@ impl WebPlayer {
         }
         let _ = edge.child.kill();
         let _ = edge.child.wait();
-        // `edge` düşerken iş nesnesi kapanır; geride kalan Edge süreçleri de sonlanır.
+        // When `edge` is dropped the job object closes; any Edge processes left behind end too.
     }
 
     async fn serve(self: Arc<Self>, listener: TcpListener, api: Arc<Api>, tx: mpsc::UnboundedSender<WebEvent>) {
@@ -333,9 +333,9 @@ impl WebPlayer {
         }
     }
 
-    /// Komut bekleme (uzun yoklama): kuyrukta komut varsa hemen, yoksa biri gelene kadar (en çok
-    /// 20 sn) bekler ve hepsini JSON dizisi olarak verir. Aynı anda tek bekleyen geçerlidir:
-    /// yenisi gelince eskisi boş döner.
+    /// Waiting for commands (long polling): returns right away if commands are queued, otherwise waits
+    /// until one arrives (at most 20 s) and returns them all as a JSON array. Only one waiter counts
+    /// at a time: when a new one arrives, the old one returns empty.
     async fn poll(&self, mut sock: TcpStream) {
         let me = self.poll_gen.fetch_add(1, Ordering::SeqCst) + 1;
         self.wake.notify_waiters();
@@ -349,7 +349,7 @@ impl WebPlayer {
             if !batch.is_empty() {
                 let body = format!("[{}]", batch.join(","));
                 if !respond(&mut sock, "200 OK", "application/json", body.as_bytes()).await {
-                    // Sayfa bu arada gitmiş: komutlar bir sonraki yoklamaya kalsın.
+                    // The page went away meanwhile: the commands wait for the next poll.
                     let mut q = lock(&self.cmds);
                     for c in batch.into_iter().rev() {
                         q.push_front(c);
@@ -385,7 +385,7 @@ impl WebPlayer {
                     return;
                 }
                 *lock(&self.device) = Some(id);
-                // Sayfa yeniden yüklenmiş olabilir: ilk çalmada pencere yine gösterilsin.
+                // The page may have reloaded: show the window again on the first play.
                 self.played.store(false, Ordering::SeqCst);
                 WebEvent::Ready
             }
@@ -405,7 +405,7 @@ impl WebPlayer {
     }
 }
 
-// ---------------------------------------------------------------- küçük HTTP sunucusu
+// ---------------------------------------------------------------- small HTTP server
 
 struct Request {
     method: String,
@@ -465,7 +465,7 @@ async fn read_request(sock: &mut TcpStream) -> Option<Request> {
     Some(Request { method, path, query, host, body })
 }
 
-/// Yanıtı yazar ve bağlantıyı kapatır; yazılabildiyse `true`.
+/// Writes the response and closes the connection; `true` if it could be written.
 async fn respond(sock: &mut TcpStream, status: &str, ctype: &str, body: &[u8]) -> bool {
     let head = format!(
         "HTTP/1.1 {status}\r\ncontent-type: {ctype}\r\ncontent-length: {}\r\ncache-control: no-store\r\n\
@@ -484,7 +484,7 @@ fn query_param(query: &str, key: &str) -> Option<String> {
     })
 }
 
-/// Sabit sürede karşılaştırma (gizli değer zamanlamadan tahmin edilemesin).
+/// Constant-time comparison (so the secret can't be guessed from timing).
 fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
@@ -499,7 +499,7 @@ fn find_edge() -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// Edge'in bu uygulamaya ayrılmış profili (kullanıcının kendi Edge profili değil).
+/// Edge's profile set aside for this app (not the user's own Edge profile).
 fn profile_dir() -> PathBuf {
     std::env::var_os("LOCALAPPDATA")
         .map(|p| PathBuf::from(p).join("spotify-rs").join("edge"))
@@ -509,9 +509,9 @@ fn profile_dir() -> PathBuf {
 fn launch_edge(exe: &Path, url: &str) -> Result<Edge> {
     let profile = profile_dir();
     std::fs::create_dir_all(&profile).context("Edge profil klasörü açılamadı")?;
-    // Kapatılan özellikler: pencere örtülü sayılmasın; Spotify çerçevesi ayrı süreçte açılmasın
-    // ve yedek sayfa süreci tutulmasın (bellek); ses hizmeti ana süreçte çalışsın; gereksiz
-    // arka plan hizmetleri. Bileşen güncellemesi açık kalmalı: Widevine onunla gelir.
+    // Disabled features: don't treat the window as occluded; don't open the Spotify frame in a separate
+    // process or keep a spare renderer process (memory); run the audio service in the main process;
+    // unneeded background services. Component updates must stay on: Widevine comes through them.
     let disable = [
         "CalculateNativeWinOcclusion",
         "IsolateOrigins",
@@ -533,7 +533,7 @@ fn launch_edge(exe: &Path, url: &str) -> Result<Edge> {
         "--disable-extensions",
         "--disable-sync",
         "--disable-breakpad",
-        // Pencere görünmez: GPU sürücüsünün ~80 MB'lık belleğine gerek yok (ses için GPU kullanılmaz).
+        // The window is invisible: no need for the GPU driver's ~80 MB of memory (audio doesn't use the GPU).
         "--disable-gpu",
         "--hide-crash-restore-bubble",
         "--autoplay-policy=no-user-gesture-required",
@@ -548,7 +548,7 @@ fn launch_edge(exe: &Path, url: &str) -> Result<Edge> {
         "--enable-features=NetworkServiceInProcess,NetworkServiceInProcess2",
     ]);
     cmd.arg(format!("--disable-features={}", disable.join(",")));
-    // Deneme kancası: ek Edge bayrakları (ör. ölçüm için). Aynı bayrak yeniden verilirse sonuncusu geçer.
+    // Test hook: extra Edge flags (e.g. for measurements). If a flag is given again, the last one wins.
     if let Some(extra) = std::env::var_os("SPOTIFY_RS_EDGE_FLAGS") {
         cmd.args(extra.to_string_lossy().split_whitespace());
     }
@@ -566,11 +566,11 @@ fn launch_edge(exe: &Path, url: &str) -> Result<Edge> {
     })
 }
 
-/// Edge'in pencerelerini görünmez yapar: ekran dışına alınır, tamamen saydam ve tıklanamaz
-/// yapılır, görev çubuğundan ve Alt+Tab'dan çıkarılır; `hidden` açıksa ayrıca gizlenir.
-/// (Chromium, gizli ve hiç ses çalmamış bir sayfada ses yüklemeyi erteler; bu yüzden ilk
-/// çalmaya kadar pencere görünmez biçimde gösterilmiş kalır, bkz. `WebPlayer::before_play`.)
-/// İlk saniyelerde sık, sonra seyrek bakar (Edge pencereyi geri getirirse diye).
+/// Makes Edge's windows invisible: moved off-screen, made fully transparent and click-through,
+/// removed from the taskbar and Alt+Tab; also hidden when `hidden` is set.
+/// (Chromium defers loading audio in a hidden page that has never played audio, so until the first
+/// play the window stays shown, invisibly; see `WebPlayer::before_play`.)
+/// Checks often in the first seconds, then rarely (in case Edge brings the window back).
 #[cfg(windows)]
 fn hide_loop(pid: u32, title: String, stop: Arc<AtomicBool>, seen: Arc<Mutex<Vec<isize>>>, hidden: Arc<AtomicBool>) {
     let start = Instant::now();
@@ -596,7 +596,7 @@ fn hide_loop(pid: u32, title: String, stop: Arc<AtomicBool>, seen: Arc<Mutex<Vec
 #[cfg(not(windows))]
 fn hide_loop(_pid: u32, _title: String, _stop: Arc<AtomicBool>, _seen: Arc<Mutex<Vec<isize>>>, _hidden: Arc<AtomicBool>) {}
 
-/// Gereken birkaç Win32 işlevi (ek bağımlılık olmadan).
+/// The few Win32 functions needed (without extra dependencies).
 #[cfg(windows)]
 mod win {
     use std::ffi::c_void;
@@ -616,7 +616,7 @@ mod win {
     const SWP_NOSIZE: u32 = 0x0001;
     const SWP_NOZORDER: u32 = 0x0004;
     const SWP_NOACTIVATE: u32 = 0x0010;
-    /// Ekran dışı konum (Windows'un küçültülmüş pencereler için kullandığı köşe).
+    /// Off-screen position (the corner Windows uses for minimized windows).
     const AWAY: i32 = -32000;
     const WM_CLOSE: u32 = 0x0010;
     const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;
@@ -680,16 +680,16 @@ mod win {
         bottom: i32,
     }
 
-    /// Kapanınca içindeki bütün süreçleri sonlandıran iş nesnesi.
+    /// A job object that terminates every process in it when closed.
     pub struct Job(Handle);
 
-    // Tutamaç yalnız kapatılırken kullanılır.
+    // The handle is only used when closing.
     unsafe impl Send for Job {}
 
     impl Job {
         pub fn kill_on_close(child: &std::process::Child) -> Option<Job> {
             use std::os::windows::io::AsRawHandle;
-            // SAFETY: tutamaçlar geçerli; bilgi yapısı Win32 düzeniyle aynı (repr(C)).
+            // SAFETY: the handles are valid; the info struct matches the Win32 layout (repr(C)).
             unsafe {
                 let h = CreateJobObjectW(std::ptr::null(), std::ptr::null());
                 if h.is_null() {
@@ -711,7 +711,7 @@ mod win {
 
     impl Drop for Job {
         fn drop(&mut self) {
-            // SAFETY: tutamaç bu yapıya ait ve yalnız burada kapatılıyor.
+            // SAFETY: the handle belongs to this struct and is closed only here.
             unsafe {
                 CloseHandle(self.0);
             }
@@ -719,16 +719,16 @@ mod win {
     }
 
     unsafe extern "system" fn collect(h: Hwnd, lp: isize) -> i32 {
-        // SAFETY: `lp`, `visible_windows`'taki yerel Vec'in adresi; EnumWindows boyunca yaşıyor.
+        // SAFETY: `lp` is the address of the local Vec in `visible_windows`; it lives for the whole EnumWindows call.
         unsafe { (*(lp as *mut Vec<Hwnd>)).push(h) };
         1
     }
 
-    /// Görünür üst düzey pencereler: (tutamaç, süreç kimliği, başlık).
+    /// Visible top-level windows: (handle, process id, title).
     pub fn visible_windows() -> Vec<(isize, u32, String)> {
         let mut all: Vec<Hwnd> = Vec::new();
         let mut out = Vec::new();
-        // SAFETY: geri çağırma yalnız `all`'a ekler; tutamaçlar yalnız okunur.
+        // SAFETY: the callback only pushes to `all`; the handles are only read.
         unsafe {
             EnumWindows(collect, &mut all as *mut Vec<Hwnd> as isize);
             for h in all {
@@ -745,19 +745,19 @@ mod win {
         out
     }
 
-    /// Pencereyi gösterilmiş bırakıp görünmez yapar: görev çubuğu ve Alt+Tab dışı (araç
-    /// penceresi), etkinleşmez, tamamen saydam, tıklamalar içinden geçer, ekranın dışında.
-    /// Her şey yerindeyse bir şey yapmaz.
+    /// Makes the window invisible while leaving it shown: out of the taskbar and Alt+Tab (tool window),
+    /// never activated, fully transparent, click-through, off-screen. Does nothing if all of that is
+    /// already in place.
     pub fn conceal(h: isize) {
         let h = h as Hwnd;
-        // SAFETY: geçersiz bir tutamaçta bu işlevler yalnız hata döndürür; Rect, Win32 RECT düzeninde.
+        // SAFETY: on an invalid handle these functions just return an error; Rect has the Win32 RECT layout.
         unsafe {
             let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
             let want = (ex | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT) & !WS_EX_APPWINDOW;
             if ex != want {
                 let taskbar = ex & WS_EX_TOOLWINDOW == 0 || ex & WS_EX_APPWINDOW != 0;
                 if taskbar {
-                    // Görev çubuğu düğmesi ancak pencere yeniden gösterilince kalkar.
+                    // The taskbar button only goes away once the window is shown again.
                     ShowWindow(h, SW_HIDE);
                 }
                 SetWindowLongPtrW(h, GWL_EXSTYLE, want);
@@ -773,16 +773,16 @@ mod win {
         }
     }
 
-    /// Pencereyi gizler ya da etkinleştirmeden gösterir; Edge'in yanıt vermesini beklemez.
+    /// Hides the window or shows it without activating it; doesn't wait for Edge to respond.
     pub fn set_shown(h: isize, shown: bool) {
-        // SAFETY: geçersiz bir tutamaçta ShowWindowAsync yalnız hata döndürür.
+        // SAFETY: on an invalid handle ShowWindowAsync just returns an error.
         unsafe {
             ShowWindowAsync(h as Hwnd, if shown { SW_SHOWNOACTIVATE } else { SW_HIDE });
         }
     }
 
     pub fn close(h: isize) {
-        // SAFETY: geçersiz bir tutamaçta PostMessageW yalnız hata döndürür.
+        // SAFETY: on an invalid handle PostMessageW just returns an error.
         unsafe {
             PostMessageW(h as Hwnd, WM_CLOSE, 0, 0);
         }

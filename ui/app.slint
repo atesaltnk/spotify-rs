@@ -1,9 +1,9 @@
-// Spotify masaüstü düzeni: üst çubuk, solda kitaplık, ortada içerik, sağda "şu anda çalan",
-// altta oynatıcı. Durum ve olaylar AppState globalinde; Rust tarafı onu doldurur.
+// Spotify desktop layout: top bar, library on the left, content in the middle, "now playing" on the
+// right, player at the bottom. State and events live in the AppState global; the Rust side fills it.
 
-// Yazı tipi: Figtree (SIL OFL, fonts/OFL.txt). Spotify'ın kendi yazısı (Spotify Mix) yalnız
-// Spotify'ın uygulamalarına lisanslı; Figtree harf biçimleri, büyük harf ve x yüksekliğiyle ona
-// en yakın açık yazı tipi. Spotify yalnız 400, 700 ve (sayfa başlığında) 800 kalınlığını kullanır.
+// Font: Figtree (SIL OFL, fonts/OFL.txt). Spotify's own typeface (Spotify Mix) is licensed only for
+// Spotify's apps; with its letterforms, cap height and x-height, Figtree is the closest open font.
+// Spotify only uses weights 400, 700 and (in the page title) 800.
 import "fonts/Figtree-Regular.ttf";
 import "fonts/Figtree-Bold.ttf";
 import "fonts/Figtree-ExtraBold.ttf";
@@ -58,13 +58,13 @@ export struct DeviceItem {
 }
 
 export global AppState {
-    // giriş
+    // sign-in
     in-out property <string> login-state: "boot"; // boot | need-client | login | waiting | ready
     in-out property <string> login-msg;
-    // İlk açılış: kullanıcının Spotify geliştirici uygulamasının Client ID'si.
+    // First launch: the Client ID of the user's Spotify developer app.
     in-out property <string> client-id-input;
     in-out property <string> client-error;
-    in-out property <bool> has-client; // değiştirirken "Vazgeç" görünsün
+    in-out property <bool> has-client; // show "Cancel" while changing it
     out property <string> redirect-uri: "http://127.0.0.1:8898/login";
     callback save-client-id(string);
     callback change-client-id();
@@ -75,13 +75,13 @@ export global AppState {
     in-out property <string> user-initial;
     in-out property <image> user-avatar;
 
-    // gezinme
+    // navigation
     in-out property <string> view: "home"; // home | page | search | grid | lyrics | settings
     in-out property <bool> can-back;
     in-out property <bool> can-forward;
     in-out property <int> focus-tick;
 
-    // kitaplık
+    // library
     in-out property <[CardItem]> library;
     in-out property <string> lib-filter;
     in-out property <bool> lib-alpha;
@@ -91,19 +91,19 @@ export global AppState {
     in-out property <bool> has-albums;
     in-out property <bool> has-artists;
 
-    // ana sayfa
+    // home
     in-out property <[CardItem]> shortcuts;
     in-out property <[Section]> sections;
 
-    // liste / albüm / sanatçı sayfası
+    // playlist / album / artist page
     in-out property <string> page-id;
     in-out property <string> page-label;
     in-out property <string> page-title;
     in-out property <string> page-desc;
     in-out property <string> page-owner;
-    in-out property <image> page-owner-img; // sahibin / sanatçının küçük yuvarlak resmi
-    in-out property <string> page-release; // albüm altı: "6 Ağustos 2021"
-    in-out property <string> page-copy;    // albüm altı: telif satırları
+    in-out property <image> page-owner-img; // small round picture of the owner / artist
+    in-out property <string> page-release; // below an album: "6 Ağustos 2021"
+    in-out property <string> page-copy;    // below an album: copyright lines
     in-out property <string> page-meta;
     in-out property <image> page-cover;
     in-out property <bool> page-round;
@@ -119,9 +119,9 @@ export global AppState {
     in-out property <bool> page-has-album: true;
     in-out property <bool> page-has-cover: true;
     in-out property <int> page-selected: -1;
-    in-out property <int> page-key; // değişince sayfa başa kayar
+    in-out property <int> page-key; // the page scrolls to the top when this changes
 
-    // arama
+    // search
     in-out property <string> search-text;
     in-out property <bool> search-loading;
     in-out property <string> search-filter: "all";
@@ -131,11 +131,11 @@ export global AppState {
     in-out property <[TrackItem]> search-tracks;
     in-out property <[Section]> search-sections;
 
-    // tümünü göster
+    // show all
     in-out property <string> grid-title;
     in-out property <[CardItem]> grid-items;
 
-    // çalan parça
+    // playing track
     in-out property <bool> np-has;
     in-out property <string> np-uri;
     in-out property <string> np-title;
@@ -153,25 +153,25 @@ export global AppState {
     in-out property <string> pos-text: "-:--";
     in-out property <string> dur-text: "-:--";
     in-out property <bool> shuffle;
-    in-out property <int> repeat-mode; // 0 kapalı, 1 liste, 2 parça
+    in-out property <int> repeat-mode; // 0 off, 1 playlist, 2 track
     in-out property <float> volume: 0.6;
     in-out property <bool> muted;
     in-out property <int> eq;
     in-out property <[TrackItem]> queue-next;
     in-out property <string> right-mode: "np"; // "" | np | queue
 
-    // sürüm ve güncelleme
+    // version and update
     in-out property <string> app-version;
     in-out property <string> update-state; // "" | available | downloading | installing | error
     in-out property <string> update-version;
     in-out property <float> update-progress;
     callback update-clicked();
 
-    // sıra bölümleri, otomatik çalma, son çalınanlar
+    // queue sections, autoplay, recently played
     in-out property <bool> autoplay: true;
     in-out property <bool> np-on-play;
-    in-out property <int> queue-uq;       // queue-next'in ilk kaç öğesini kullanıcı ekledi
-    in-out property <int> queue-auto: -1; // otomatik çalma öğelerinin başladığı yer (-1: yok)
+    in-out property <int> queue-uq;       // how many of the first queue-next items the user added
+    in-out property <int> queue-auto: -1; // where the autoplay items start (-1: none)
     in-out property <bool> auto-loading;
     in-out property <string> queue-tab: "queue"; // queue | recent
     in-out property <[TrackItem]> recent-tracks;
@@ -181,7 +181,7 @@ export global AppState {
     callback queue-tab-changed();
     callback play-recent(int);
 
-    // sağ tık / "…" menüsü
+    // right-click / "…" menu
     in-out property <bool> menu-open;
     in-out property <string> menu-kind; // track | page | sleep
     in-out property <TrackItem> menu-item;
@@ -197,7 +197,7 @@ export global AppState {
     callback page-menu();
     callback menu-action(string);
 
-    // sayfa: kitaplığa ekle / takip et, sanatçı biyografisi
+    // page: add to library / follow, artist biography
     in-out property <bool> page-can-save;
     in-out property <bool> page-saved;
     in-out property <bool> page-own;
@@ -205,13 +205,13 @@ export global AppState {
     callback page-save();
     callback new-playlist();
 
-    // pencereler: "" | edit | delete | keys
+    // dialogs: "" | edit | delete | keys
     in-out property <string> dialog;
     in-out property <string> dialog-name;
     in-out property <string> dialog-desc;
     callback dialog-ok();
 
-    // şarkı sözleri
+    // lyrics
     in-out property <string> lyrics-state; // "" | loading | ready | none | error
     in-out property <[LyricItem]> lyrics-lines;
     in-out property <bool> lyrics-synced;
@@ -223,7 +223,7 @@ export global AppState {
     callback toggle-lyrics();
     callback lyrics-seek(int);
 
-    // uyku zamanlayıcısı ("" kapalı)
+    // sleep timer ("" off)
     in-out property <string> sleep-label;
 
     // Spotify Connect
@@ -234,7 +234,7 @@ export global AppState {
     callback open-devices();
     callback pick-device(string, string);
 
-    // ayarlar ve kısayollar
+    // settings and shortcuts
     callback open-settings();
     callback key-action(string);
 
@@ -263,14 +263,14 @@ export global AppState {
     callback toggle-shuffle();
     callback cycle-repeat();
     callback like(string, bool);
-    // Görünen satır aralığı değişince (resimler yalnız görünen satırlar için indirilir).
+    // When the visible row range changes (images are downloaded only for visible rows).
     callback rows-visible(string, int, int);
 }
 
-// ---------------------------------------------------------------- yapı taşları
+// ---------------------------------------------------------------- building blocks
 
-// Spotify'ın başlık kesimi (SpotifyMixUITitle: 24 ve 32 px 700, sayfa başlığı 800) Figtree'den
-// dar çizilir: aynı genişlik için harf aralığı daraltılır (oranlar Spotify'da ölçülen genişliklerden).
+// Spotify's title cut (SpotifyMixUITitle: 24 and 32 px at 700, page title 800) is narrower than
+// Figtree: letter spacing is tightened to match the width (ratios from widths measured in Spotify).
 component Title inherits Text {
     font-weight: 700;
     color: Theme.text;
@@ -281,7 +281,7 @@ component Link {
     in property <string> text;
     in property <length> font-size: 14px;
     in property <int> font-weight: 400;
-    // Başlık kesimindeki bağlantılar (bölüm başlığı, şu anda çalan) için: Title'daki oran × boyut.
+    // For links in the title cut (section header, now playing): the ratio in Title × size.
     in property <length> letter-spacing: 0px;
     in property <brush> color: Theme.sub;
     in property <brush> hover-color: Theme.text;
@@ -387,7 +387,7 @@ component GreenPlay inherits Rectangle {
     }
 }
 
-// ---------------------------------------------------------------- düğmeler
+// ---------------------------------------------------------------- buttons
 
 component PillButton inherits Rectangle {
     in property <string> text;
@@ -423,7 +423,7 @@ component Toggle inherits Rectangle {
     tga := TouchArea { clicked => { root.toggled(!root.checked); } }
 }
 
-// İlerleme ve ses çubuğu: üzerine gelince yeşillenir, tutamaç çıkar.
+// Progress and volume bar: turns green on hover and shows a handle.
 component Bar inherits Rectangle {
     in property <float> value;
     in property <bool> live;
@@ -466,7 +466,7 @@ component Bar inherits Rectangle {
     }
 }
 
-// İnce, kendiliğinden kaybolan kaydırma çubuğu.
+// Thin scrollbar that fades out on its own.
 component VScroll inherits Rectangle {
     in property <length> content-y;
     in property <length> content-h;
@@ -505,15 +505,15 @@ component ScrollFrame inherits Rectangle {
     out property <length> scroll-y: -flick.content-y;
     out property <length> view-height: flick.height;
     property <bool> recent;
-    // Yumuşak tekerlek kaydırması: her tık yalnız hedefi kaydırır, içerik her karede hedefe
-    // üstel bir yavaşlamayla yaklaşır (yarı ömür 45 ms; ~0,2 sn'de oturur). Slint'in kendi yumuşak
-    // tekerleği ve `animate` Windows'ta "animasyonları göster" kapalıyken devre dışı kaldığından
-    // (bu bilgisayarda öyle) kareler animation-tick() ile sürülür; öbür animasyonlar etkilenmez.
+    // Smooth wheel scrolling: each notch only moves the target, and every frame the content approaches
+    // the target with exponential easing (half-life 45 ms; settles in ~0.2 s). Slint's own smooth wheel
+    // and `animate` are disabled on Windows when "Show animations" is off (as on this computer), so the
+    // frames are driven by animation-tick(); other animations are not affected.
     property <length> max-scroll: max(0px, flick.content-height - flick.height);
     property <bool> wheel-on;
     property <length> wheel-target;
-    // Son yazdığımız konum: başka biri (sayfa değişimi, kaydırma çubuğu, sözlerin kendini
-    // izlemesi) content-y'yi değiştirdiyse yumuşatma o anda bırakılır.
+    // The position we last wrote: if something else (a page change, the scrollbar, the lyrics following
+    // themselves) changed content-y, smoothing stops right there.
     property <length> wheel-set;
     property <duration> wheel-last;
     property <duration> wheel-tick: root.wheel-on ? animation-tick() : 0ms;
@@ -542,11 +542,11 @@ component ScrollFrame inherits Rectangle {
         mouse-drag-pan-enabled: false;
         content-width: self.width;
         content-height: max(self.height, root.content-height);
-        // İçeriğin altında: üstteki öğeler tekerleği istemezse buraya düşer.
+        // Below the content: wheel events land here when the items on top don't want them.
         TouchArea {
             x: 0px; y: 0px; width: flick.content-width; height: flick.content-height;
-            // Boş yere tıklama eskiden en dıştaki FocusScope'a düşüp odağı ona alıyordu (arama
-            // kutusundan çıkıp Boşluk ile çal/duraklat); bu alan tıklamayı tuttuğundan aynısı burada.
+            // A click on empty space used to fall through to the outermost FocusScope and give it focus
+            // (leaving the search box so Space plays/pauses); this area catches the click, so it does the same here.
             pointer-event(e) => {
                 if e.kind == PointerEventKind.down {
                     AppState.focus-tick += 1;
@@ -590,13 +590,13 @@ component ScrollFrame inherits Rectangle {
     }
 }
 
-// Ana sayfa / arama / diskografi kartı.
+// Home / search / discography card.
 component Card inherits Rectangle {
     in property <CardItem> item;
     in property <bool> playing;
     callback open();
     callback play();
-    // Spotify'da düğme yalnız bağlam gerçekten çalarken sürekli görünür; duraklatılmışken üzerine gelince.
+    // On Spotify the button stays visible only while the context is actually playing; when paused, on hover.
     property <bool> show-play: ta.has-hover || (root.playing && AppState.playing);
     border-radius: 6px;
     background: ta.has-hover ? #ffffff14 : #ffffff00;
@@ -635,7 +635,7 @@ component Card inherits Rectangle {
 
 component CardGrid inherits Rectangle {
     in property <[CardItem]> items;
-    // Spotify'daki gibi: kart en az ~176 px, sığdığı kadar sütun.
+    // As on Spotify: cards are at least ~176 px wide, with as many columns as fit.
     property <int> cols: max(2, floor((root.width + 24px) / 176px));
     property <length> cw: (root.width + 24px) / root.cols;
     property <length> ch: root.cw + 72px;
@@ -870,7 +870,7 @@ component TrackRow inherits Rectangle {
         }
         Text {
             x: root.tx; width: max(0px, root.title-end - root.tx);
-            // Sanatçı satırı yoksa (sanatçı sayfası) başlık dikeyde ortalanır.
+            // Without an artist row (artist page) the title is centred vertically.
             y: root.show-artist || root.item.explicit ? 8px : (root.height - self.preferred-height) / 2;
             text: root.item.title; font-size: 16px;
             color: root.current ? Theme.green : Theme.text;
@@ -925,7 +925,7 @@ component TrackRow inherits Rectangle {
     }
 }
 
-// ---------------------------------------------------------------- kitaplık
+// ---------------------------------------------------------------- library
 
 component LibraryPanel inherits Rectangle {
     background: Theme.panel;
@@ -1011,7 +1011,7 @@ component LibraryPanel inherits Rectangle {
             }
         }
         }
-        // Sığmayan çipler Spotify'daki gibi sağ kenarda solarak kaybolur.
+        // Chips that don't fit fade out at the right edge, as on Spotify.
         if chips.preferred-width > chiprow.width - 16px: Rectangle {
             x: chiprow.width - 56px; y: 0px; width: 56px; height: 32px;
             background: @linear-gradient(90deg, #12121200 0%, #121212 75%);
@@ -1076,7 +1076,7 @@ component LibraryPanel inherits Rectangle {
     }
 }
 
-// ---------------------------------------------------------------- ana sayfa
+// ---------------------------------------------------------------- home
 
 component HomeView inherits Rectangle {
     property <length> pad: 24px;
@@ -1131,7 +1131,7 @@ component HomeView inherits Rectangle {
     }
 }
 
-// ---------------------------------------------------------------- liste / albüm / sanatçı
+// ---------------------------------------------------------------- playlist / album / artist
 
 component PageView inherits Rectangle {
     property <length> pad: 24px;
@@ -1148,19 +1148,19 @@ component PageView inherits Rectangle {
     property <length> cover-size: root.width < 760px ? 192px : 232px;
     property <length> text-x: root.pad + root.cover-size + 24px;
     property <length> text-w: max(100px, root.width - root.text-x - root.pad);
-    // Başlık Spotify'daki gibi sığdığı en büyük basamakta (96/72/48/32 px) yazılır: genişlik
-    // 100 px'lik görünmez bir ölçüm metninden oranlanır.
+    // As on Spotify, the title is drawn at the largest step that fits (96/72/48/32 px): the width is
+    // scaled from an invisible 100 px measuring text.
     probe := Title { text: AppState.page-title; font-size: 100px; font-weight: 800; visible: false; }
     property <float> per-px: probe.preferred-width / 100px;
     property <length> title-size: root.text-w >= root.per-px * 96px ? 96px
         : root.text-w >= root.per-px * 72px ? 72px
         : root.text-w >= root.per-px * 48px ? 48px : 32px;
-    // Sanatçı sayfası: "Popüler" başlığı, önce 5 şarkı, "Daha fazla göster" ile 10.
+    // Artist page: a "Popular" header, 5 songs first, 10 after "Show more".
     property <bool> is-artist: AppState.page-kind == "artist";
     in-out property <bool> artist-more: false;
     property <int> shown: root.is-artist && !root.artist-more ? min(5, root.n) : root.n;
     property <length> more-h: root.is-artist && root.n > 5 ? 48px : 0px;
-    // Albüm altı (çıkış tarihi + telif), Spotify'daki gibi listenin hemen altında.
+    // Below an album (release date + copyright), right under the list as on Spotify.
     property <bool> has-foot: root.n > 0 && (AppState.page-release != "" || AppState.page-copy != "");
     property <length> foot-y: root.rows-top + root.shown * root.row-h + root.more-h + 16px;
     property <length> foot-h: root.has-foot ? foot.preferred-height + 16px : 0px;
@@ -1369,7 +1369,7 @@ component PageView inherits Rectangle {
         }
     }
 
-    // Aşağı kayınca üstte beliren başlık şeridi.
+    // Header strip that appears at the top when scrolled down.
     Rectangle {
         x: 0px; y: 0px; width: root.width; height: 64px;
         opacity: clamp((root.sy - root.header-h + 72px) / 48px, 0, 1);
@@ -1397,7 +1397,7 @@ component PageView inherits Rectangle {
     }
 }
 
-// ---------------------------------------------------------------- arama
+// ---------------------------------------------------------------- search
 
 component TopResult inherits Rectangle {
     in property <CardItem> item;
@@ -1546,9 +1546,9 @@ component GridView inherits Rectangle {
     }
 }
 
-// ---------------------------------------------------------------- giriş
+// ---------------------------------------------------------------- sign-in
 
-// İlk açılışta Client ID kurulumundaki numaralı adım.
+// A numbered step in the first-launch Client ID setup.
 component SetupStep inherits HorizontalLayout {
     in property <string> num;
     in property <string> text;
@@ -1584,8 +1584,8 @@ component SmallPill inherits Rectangle {
     spa := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
-// Client ID yoksa (ya da değiştirilirken) giriş ekranında gösterilen kurulum: kullanıcı
-// yapılandırma dosyasıyla uğraşmadan kendi Spotify geliştirici uygulamasını bağlar.
+// Setup shown on the sign-in screen when there is no Client ID (or while it is being changed): the
+// user connects their own Spotify developer app without dealing with the config file.
 component ClientSetup inherits ScrollFrame {
     property <bool> copied;
     content-height: col.preferred-height;
@@ -1754,7 +1754,7 @@ component LoginView inherits Rectangle {
     }
 }
 
-// ---------------------------------------------------------------- sağ panel
+// ---------------------------------------------------------------- right panel
 
 component NowPlayingPanel inherits Rectangle {
     background: Theme.panel;
@@ -1934,7 +1934,7 @@ component QueuePanel inherits Rectangle {
     property <bool> recent: AppState.queue-tab == "recent";
     property <int> n: AppState.queue-next.length;
     property <int> uq: min(AppState.queue-uq, root.n);
-    // bağlamın son öğesinden sonrası otomatik çalma
+    // after the context's last item comes autoplay
     property <int> ae: AppState.queue-auto >= 0 ? max(root.uq, min(AppState.queue-auto, root.n)) : root.n;
     property <length> y0: 184px;
     property <length> y1: root.uq > 0 ? root.y0 + 40px + root.uq * 64px + 16px : root.y0;
@@ -2032,7 +2032,7 @@ component QueuePanel inherits Rectangle {
     }
 }
 
-// ---------------------------------------------------------------- oynatıcı çubuğu
+// ---------------------------------------------------------------- player bar
 
 component PlayerBar inherits Rectangle {
     background: #000000;
@@ -2124,7 +2124,7 @@ component PlayerBar inherits Rectangle {
     HorizontalLayout {
         x: root.width - self.width - 16px; y: 20px; height: 32px; width: root.nbtn * 32px + root.vol-w + 4px;
         spacing: 0px;
-        // Spotify'daki gibi: hiçbir şey yüklü değilken "Şu anda çalan" görünümü kapalı ve düğmesi pasif.
+        // As on Spotify: while nothing is loaded, the "Now playing" view is closed and its button is disabled.
         IconBtn {
             enabled: AppState.np-has;
             active: AppState.np-has && AppState.right-mode == "np"; dot: AppState.np-has && AppState.right-mode == "np";
@@ -2219,7 +2219,7 @@ component MenuBox inherits Rectangle {
     }
 }
 
-// ---------------------------------------------------------------- menüler
+// ---------------------------------------------------------------- menus
 
 component MenuPanel inherits Rectangle {
     background: #282828;
@@ -2260,7 +2260,7 @@ component MenuSep inherits Rectangle {
     Rectangle { x: 4px; y: 4px; width: root.width - 8px; height: 1px; background: #ffffff1a; }
 }
 
-// Parça, sayfa ve uyku zamanlayıcısı menüsü (Spotify'daki sağ tık menüsü).
+// Track, page and sleep timer menu (Spotify's right-click menu).
 component ContextMenu inherits MenuPanel {
     in property <length> room-right: 1000px;
     property <bool> sub;
@@ -2273,7 +2273,7 @@ component ContextMenu inherits MenuPanel {
     TouchArea { }
     cl := VerticalLayout {
         padding: 4px;
-        // parça
+        // track
         if root.track: MenuItem {
             text: "Çalma listesine ekle"; arrow: true;
             clicked => { root.sub = !root.sub; }
@@ -2322,7 +2322,7 @@ component ContextMenu inherits MenuPanel {
             clicked => { AppState.menu-action("copy"); }
         }
 
-        // sayfa
+        // page
         if root.page && root.has-tracks: MenuItem {
             text: "Sıraya ekle";
             clicked => { AppState.menu-action("queue"); }
@@ -2353,7 +2353,7 @@ component ContextMenu inherits MenuPanel {
             clicked => { AppState.menu-action("copy"); }
         }
 
-        // uyku zamanlayıcısı
+        // sleep timer
         if root.sleep: Rectangle {
             height: 36px;
             Text {
@@ -2375,7 +2375,7 @@ component ContextMenu inherits MenuPanel {
             clicked => { AppState.menu-action("0"); }
         }
     }
-    // "Çalma listesine ekle" alt menüsü: yer varsa sağa, yoksa sola açılır.
+    // "Add to playlist" submenu: opens to the right if there is room, otherwise to the left.
     if root.sub && root.track: MenuPanel {
         x: root.room-right >= root.width + 254px ? root.width - 4px : -self.width + 4px;
         y: 0px;
@@ -2399,7 +2399,7 @@ component ContextMenu inherits MenuPanel {
     }
 }
 
-// ---------------------------------------------------------------- şarkı sözleri
+// ---------------------------------------------------------------- lyrics
 
 component LyricsView inherits Rectangle {
     property <bool> ready: AppState.lyrics-state == "ready";
@@ -2460,7 +2460,7 @@ component LyricsView inherits Rectangle {
     }
 }
 
-// ---------------------------------------------------------------- ayarlar
+// ---------------------------------------------------------------- settings
 
 component SettingsRow inherits Rectangle {
     in property <string> text;
@@ -2587,7 +2587,7 @@ component DevicesPanel inherits MenuPanel {
     }
 }
 
-// ---------------------------------------------------------------- pencereler
+// ---------------------------------------------------------------- dialogs
 
 component Field inherits Rectangle {
     in property <string> label;
@@ -2732,7 +2732,7 @@ component DialogLayer inherits Rectangle {
     }
 }
 
-// ---------------------------------------------------------------- pencere
+// ---------------------------------------------------------------- window
 
 export component AppWindow inherits Window {
     title: AppState.np-has ? AppState.np-title + " • " + AppState.np-artist : "spotify-rs";
@@ -2740,7 +2740,7 @@ export component AppWindow inherits Window {
     preferred-height: 800px;
     min-width: 860px;
     min-height: 600px;
-    // Saydam pencere: köşeler yuvarlak çerçevenin dışında masaüstünü gösterir (aşağıda `frame`).
+    // Transparent window: outside the rounded frame the corners show the desktop (`frame` below).
     background: transparent;
     no-frame: true;
     resize-border-width: 6px;
@@ -2748,7 +2748,7 @@ export component AppWindow inherits Window {
     default-font-size: 14px;
     forward-focus: fs;
 
-    // Windows 11 ile aynı köşe yarıçapı; büyütülmüş pencerede köşe yok.
+    // Same corner radius as Windows 11; no corners when maximized.
     property <length> corner: root.maximized ? 0px : 8px;
 
     in-out property <length> lib-width: 300px;
@@ -2757,17 +2757,17 @@ export component AppWindow inherits Window {
         && root.width >= 1000px && AppState.login-state == "ready";
     property <length> search-w: min(474px, max(220px, root.width - 640px));
     property <length> center-x: (root.width - 48px - 8px - root.search-w) / 2;
-    // Başka cihazda çalarken en altta yeşil "… cihazında çalıyor" şeridi.
+    // While playing on another device, a green "Playing on …" strip at the very bottom.
     property <length> strip-h: AppState.remote-name != "" && AppState.login-state == "ready" ? 24px : 0px;
     property <length> mid-h: root.height - 64px - 72px - root.strip-h;
-    // güncelleme düğmesinin sağ kenarı ve arama kutusuyla arasındaki boşluk
+    // the gap between the right edge of the update button and the search box
     property <length> upd-right: AppState.login-state == "ready" ? root.width - 3 * 46px - 8px - 48px - 8px : root.width - 3 * 46px - 8px;
     property <length> upd-room: root.upd-right - (root.center-x + 56px + root.search-w) - 16px;
     property <int> ft: AppState.focus-tick;
     changed ft => { fs.focus(); }
 
-    // Friday'deki gibi: içerik kenarları yumuşatılmış, yuvarlak köşeli bir çerçevede; çerçeve
-    // içindekileri de köşeden taşırmaz (kapat düğmesinin kırmızısı, oynatıcı çubuğu).
+    // The content sits in a rounded frame with anti-aliased edges; the frame also keeps its children
+    // from spilling past the corners (the red of the close button, the player bar).
     frame := Rectangle {
         background: Theme.bg;
         border-radius: root.corner;
@@ -2819,7 +2819,7 @@ export component AppWindow inherits Window {
                 return reject;
             }
 
-            // ---- üst çubuk
+            // ---- top bar
             WindowMoveArea {
                 x: 0px; y: 0px; width: root.width; height: 64px;
                 TouchArea { double-clicked => { root.maximized = !root.maximized; } }
@@ -2886,8 +2886,8 @@ export component AppWindow inherits Window {
                     }
                 }
             }
-            // "Güncelleme var": profil resminin solunda, Spotify'ın beyaz hap düğmesi gibi.
-            // Arama kutusuyla arada yer kalmazsa yalnız simge.
+            // "Update available": left of the profile picture, like Spotify's white pill button.
+            // Only the icon if there is no room left next to the search box.
             if AppState.update-state != "": Rectangle {
                 property <bool> busy: AppState.update-state == "downloading" || AppState.update-state == "installing";
                 property <bool> compact: root.upd-room < ul.preferred-width;
@@ -2957,7 +2957,7 @@ export component AppWindow inherits Window {
                 }
             }
 
-            // ---- orta bölüm
+            // ---- middle section
             HorizontalLayout {
                 x: 0px; y: 64px; width: root.width; height: root.mid-h;
                 padding-left: 8px;
@@ -2980,7 +2980,7 @@ export component AppWindow inherits Window {
                 if root.right-open && AppState.right-mode == "np": NowPlayingPanel { width: 340px; }
                 if root.right-open && AppState.right-mode == "queue": QueuePanel { width: 340px; }
             }
-            // kitaplık genişliğini sürükleyerek değiştirme
+            // resizing the library by dragging
             TouchArea {
                 x: 8px + root.lib-w; y: 64px; width: 8px; height: root.mid-h;
                 mouse-cursor: col-resize;
@@ -2996,7 +2996,7 @@ export component AppWindow inherits Window {
                 }
             }
 
-            // ---- oynatıcı
+            // ---- player
             PlayerBar { x: 0px; y: root.height - 72px - root.strip-h; width: root.width; height: 72px; }
             if root.strip-h > 0: Rectangle {
                 x: 0px; y: root.height - root.strip-h; width: root.width; height: root.strip-h;
@@ -3013,7 +3013,7 @@ export component AppWindow inherits Window {
                 }
             }
 
-            // Menü ya da cihaz listesi açıkken dışarı tıklamak onu kapatır.
+            // Clicking outside an open menu or device list closes it.
             if AppState.menu-open || AppState.devices-open: TouchArea {
                 x: 0px; y: 0px; width: root.width; height: root.height;
                 clicked => {
@@ -3061,7 +3061,7 @@ export component AppWindow inherits Window {
         }
     }
 
-    // Koyu masaüstünde pencerenin kenarı belli olsun: ince, açık bir çizgi (Friday ile aynı).
+    // So the window edge shows on a dark desktop: a thin, light line.
     if root.corner > 0px: Rectangle {
         border-radius: root.corner;
         border-width: 1px;
