@@ -505,11 +505,67 @@ component ScrollFrame inherits Rectangle {
     out property <length> scroll-y: -flick.content-y;
     out property <length> view-height: flick.height;
     property <bool> recent;
+    // Yumuşak tekerlek kaydırması: her tık yalnız hedefi kaydırır, içerik her karede hedefe
+    // üstel bir yavaşlamayla yaklaşır (yarı ömür 45 ms; ~0,2 sn'de oturur). Slint'in kendi yumuşak
+    // tekerleği ve `animate` Windows'ta "animasyonları göster" kapalıyken devre dışı kaldığından
+    // (bu bilgisayarda öyle) kareler animation-tick() ile sürülür; öbür animasyonlar etkilenmez.
+    property <length> max-scroll: max(0px, flick.content-height - flick.height);
+    property <bool> wheel-on;
+    property <length> wheel-target;
+    // Son yazdığımız konum: başka biri (sayfa değişimi, kaydırma çubuğu, sözlerin kendini
+    // izlemesi) content-y'yi değiştirdiyse yumuşatma o anda bırakılır.
+    property <length> wheel-set;
+    property <duration> wheel-last;
+    property <duration> wheel-tick: root.wheel-on ? animation-tick() : 0ms;
+    changed wheel-tick => {
+        if !root.wheel-on {
+            return;
+        }
+        if abs(flick.content-y - root.wheel-set) > 0.01px {
+            root.wheel-on = false;
+            return;
+        }
+        let dt = clamp(root.wheel-tick - root.wheel-last, 0ms, 100ms);
+        root.wheel-last = root.wheel-tick;
+        let to = clamp(root.wheel-target, -root.max-scroll, 0px);
+        let d = to - flick.content-y;
+        if abs(d) < 0.5px {
+            flick.content-y = to;
+            root.wheel-on = false;
+        } else {
+            flick.content-y += d * (1 - pow(0.5, dt / 45ms));
+        }
+        root.wheel-set = flick.content-y;
+    }
     flick := Flickable {
         x: 0px; y: 0px; width: 100%; height: 100%;
         mouse-drag-pan-enabled: false;
         content-width: self.width;
         content-height: max(self.height, root.content-height);
+        // İçeriğin altında: üstteki öğeler tekerleği istemezse buraya düşer.
+        TouchArea {
+            x: 0px; y: 0px; width: flick.content-width; height: flick.content-height;
+            // Boş yere tıklama eskiden en dıştaki FocusScope'a düşüp odağı ona alıyordu (arama
+            // kutusundan çıkıp Boşluk ile çal/duraklat); bu alan tıklamayı tuttuğundan aynısı burada.
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down {
+                    AppState.focus-tick += 1;
+                }
+            }
+            scroll-event(e) => {
+                if root.max-scroll <= 0px || e.delta-y == 0px {
+                    return reject;
+                }
+                let from = root.wheel-on ? root.wheel-target : flick.content-y;
+                root.wheel-target = clamp(from + e.delta-y, -root.max-scroll, 0px);
+                if !root.wheel-on {
+                    root.wheel-last = animation-tick();
+                    root.wheel-set = flick.content-y;
+                    root.wheel-on = true;
+                }
+                accept
+            }
+        }
         @children
     }
     changed scroll-y => {
