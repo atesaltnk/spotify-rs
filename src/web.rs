@@ -246,7 +246,7 @@ impl WebPlayer {
         for &h in lock(&self.windows).iter() {
             win::set_shown(h, !on);
         }
-        log(if on { "Edge penceresi gizlendi (ses çalıyor)" } else { "Edge penceresi görünmez biçimde gösterildi (parça yüklensin diye)" });
+        log(if on { "Edge window hidden (audio playing)" } else { "Edge window shown invisibly (so the track loads)" });
     }
 
     /// Sends a command to the page (like `{"cmd": "pause"}`). Waits in the queue if there is no connection.
@@ -316,7 +316,7 @@ impl WebPlayer {
                     respond(&mut sock, "200 OK", "application/json", body.as_bytes()).await;
                 }
                 Err(e) => {
-                    log(format!("çalıcıya erişim anahtarı verilemedi: {e:#}"));
+                    log(format!("could not give the player an access token: {e:#}"));
                     respond(&mut sock, "503 Service Unavailable", "text/plain", b"").await;
                 }
             },
@@ -396,7 +396,7 @@ impl WebPlayer {
             "state" => WebEvent::State(parse_state(&v["state"], v["tick"].as_bool().unwrap_or(false))),
             "error" => WebEvent::Error { kind: s(&v["kind"]), message: s(&v["message"]) },
             "log" => {
-                log(format!("çalıcı sayfası: {}", s(&v["msg"])));
+                log(format!("player page: {}", s(&v["msg"])));
                 return;
             }
             _ => return,
@@ -557,7 +557,7 @@ fn launch_edge(exe: &Path, url: &str) -> Result<Edge> {
     let job = win::Job::kill_on_close(&child);
     #[cfg(windows)]
     if job.is_none() {
-        log("Edge iş nesnesine bağlanamadı; uygulama çökerse Edge açık kalabilir");
+        log("could not attach Edge to the job object; Edge may stay open if the app crashes");
     }
     Ok(Edge {
         child,
@@ -584,7 +584,7 @@ fn hide_loop(pid: u32, title: String, stop: Arc<AtomicBool>, seen: Arc<Mutex<Vec
                 let mut s = lock(&seen);
                 if !s.contains(&h) {
                     s.push(h);
-                    log("Edge penceresi görünmez yapıldı");
+                    log("Edge window made invisible");
                 }
             }
         }

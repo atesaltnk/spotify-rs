@@ -90,7 +90,7 @@ fn main() {
         .clone()
         .or_else(|| installed.as_ref().map(|i| i.dir.clone()))
         .unwrap_or_else(setupkit::default_install_dir);
-    log(&format!("başladı: güncelleme={} sessiz={} klasör={}", a.update, a.silent, dir.display()));
+    log(&format!("started: update={} silent={} folder={}", a.update, a.silent, dir.display()));
 
     if a.silent {
         let first = installed.is_none();
@@ -103,8 +103,8 @@ fn main() {
         };
         let r = install(&plan, &|_, s| log(s));
         match &r {
-            Ok(()) => log("kurulum bitti"),
-            Err(e) => log(&format!("HATA: {e}")),
+            Ok(()) => log("install finished"),
+            Err(e) => log(&format!("ERROR: {e}")),
         }
         if r.is_ok() && a.update && !a.no_launch {
             launch(&plan.dir);
@@ -113,7 +113,7 @@ fn main() {
     }
 
     if let Err(e) = run_ui(a, installed, dir) {
-        log(&format!("pencere açılamadı: {e}"));
+        log(&format!("could not open the window: {e}"));
     }
 }
 
@@ -166,7 +166,7 @@ fn run_ui(a: Args, installed: Option<setupkit::Installed>, dir: PathBuf) -> Resu
                 };
                 let r = install(&plan, &report);
                 if let Err(e) = &r {
-                    log(&format!("HATA: {e}"));
+                    log(&format!("ERROR: {e}"));
                 }
                 let _ = w.upgrade_in_event_loop(move |ui| match r {
                     Ok(()) if update => {
@@ -355,7 +355,7 @@ fn launch(dir: &Path) {
     // If the wizard runs in a job object, the app must not close with it (opens normally if that isn't allowed).
     const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
     match spawn(CREATE_BREAKAWAY_FROM_JOB).or_else(|_| spawn(0)) {
-        Ok(_) => log("uygulama açıldı"),
-        Err(e) => log(&format!("uygulama açılamadı: {e}")),
+        Ok(_) => log("app launched"),
+        Err(e) => log(&format!("could not launch the app: {e}")),
     }
 }

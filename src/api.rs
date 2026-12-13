@@ -364,7 +364,7 @@ impl Api {
         }
         let saved: Vec<&str> = v["scopes"].as_str().unwrap_or("").split_whitespace().collect();
         if !BASE_SCOPES.iter().all(|s| saved.contains(s)) {
-            log("kayıtlı oturumda gereken izinlerin bazıları yok, yeniden giriş gerekiyor");
+            log("the saved session lacks some required scopes; signing in again is needed");
             return Ok(None);
         }
         let mut tok = match oauth::refresh(&http, client_id, rt).await {
@@ -372,7 +372,7 @@ impl Api {
             Err(e) => {
                 if let Some(te) = e.downcast_ref::<oauth::TokenError>() {
                     if te.status == 400 || te.status == 401 {
-                        log(format!("kayıtlı oturum geçersiz: {te}"));
+                        log(format!("saved session is invalid: {te}"));
                         return Ok(None);
                     }
                 }
@@ -460,7 +460,7 @@ impl Api {
                 .and_then(|s| s.parse::<u64>().ok());
             if status == 429 && attempt < 3 {
                 let wait = retry_after.unwrap_or(2).clamp(1, 15);
-                log(format!("429 (çok istek), {wait} sn bekleniyor: {path}"));
+                log(format!("429 (too many requests), waiting {wait} s: {path}"));
                 tokio::time::sleep(Duration::from_secs(wait)).await;
                 continue;
             }

@@ -132,12 +132,12 @@ fn press_key(ui: &AppWindow, spec: &str) -> String {
             "ctrl" | "control" => Key::Control.into(),
             "alt" => Key::Alt.into(),
             "shift" => Key::Shift.into(),
-            other => return format!("bilinmeyen değiştirici: {other}"),
+            other => return format!("unknown modifier: {other}"),
         };
         ui.window().dispatch_event(WindowEvent::KeyPressed { text: k.clone() });
         held.push(k);
     }
-    let Some(t) = key_text(key[0]) else { return format!("bilinmeyen tuş: {}", key[0]) };
+    let Some(t) = key_text(key[0]) else { return format!("unknown key: {}", key[0]) };
     ui.window().dispatch_event(WindowEvent::KeyPressed { text: t.clone() });
     ui.window().dispatch_event(WindowEvent::KeyReleased { text: t });
     for k in held.into_iter().rev() {
@@ -158,9 +158,9 @@ fn snap(ui: &AppWindow, dir: &Path, name: &str) -> String {
     match ui.window().take_snapshot() {
         Ok(buf) => match image::save_buffer(&path, buf.as_bytes(), buf.width(), buf.height(), image::ColorType::Rgba8) {
             Ok(()) => format!("{} ({}x{})", path.display(), buf.width(), buf.height()),
-            Err(e) => format!("kaydedilemedi: {e}"),
+            Err(e) => format!("could not save: {e}"),
         },
-        Err(e) => format!("görüntü alınamadı: {e}"),
+        Err(e) => format!("could not capture the image: {e}"),
     }
 }
 
@@ -234,7 +234,7 @@ fn call(ui: &AppWindow, name: &str, arg: &str) -> String {
                 "recent" => g.get_recent_tracks(),
                 _ => g.get_page_tracks(),
             };
-            let Some(item) = model.row_data(i) else { return format!("{origin} listesinde {i}. öğe yok") };
+            let Some(item) = model.row_data(i) else { return format!("no item {i} in the {origin} list") };
             g.set_menu_x(200.0);
             g.set_menu_y(200.0);
             g.invoke_track_menu(item, origin.into(), i as i32);
@@ -274,7 +274,7 @@ fn call(ui: &AppWindow, name: &str, arg: &str) -> String {
             g.invoke_pick_device(id.into(), name.into());
         }
         "key-action" => g.invoke_key_action(arg.into()),
-        _ => return format!("bilinmeyen çağrı: {name}"),
+        _ => return format!("unknown call: {name}"),
     }
     "ok".into()
 }
@@ -307,7 +307,7 @@ fn tracks_of(m: &slint::ModelRc<crate::TrackItem>, limit: usize) -> String {
         }
     }
     if m.row_count() > limit {
-        let _ = writeln!(s, "  … toplam {}", m.row_count());
+        let _ = writeln!(s, "  … {} in total", m.row_count());
     }
     s
 }
@@ -336,7 +336,7 @@ fn rows(ui: &AppWindow, which: &str) -> String {
             }
             s
         }
-        _ => format!("bilinmeyen liste: {which}"),
+        _ => format!("unknown list: {which}"),
     }
 }
 
@@ -442,7 +442,7 @@ fn run(ui: &AppWindow, dir: &Path, line: &str, extra: &dyn Fn() -> String, app_c
                 click(ui, p);
                 "ok".into()
             }
-            None => "kullanım: click x y".into(),
+            None => "usage: click x y".into(),
         },
         "dbl" => match pos(&args) {
             Some(p) => {
@@ -450,14 +450,14 @@ fn run(ui: &AppWindow, dir: &Path, line: &str, extra: &dyn Fn() -> String, app_c
                 click(ui, p);
                 "ok".into()
             }
-            None => "kullanım: dbl x y".into(),
+            None => "usage: dbl x y".into(),
         },
         "move" => match pos(&args) {
             Some(p) => {
                 w.dispatch_event(WindowEvent::PointerMoved { position: p });
                 "ok".into()
             }
-            None => "kullanım: move x y".into(),
+            None => "usage: move x y".into(),
         },
         "scroll" => match (pos(&args), args.get(2).and_then(|d| d.parse::<f32>().ok())) {
             (Some(p), Some(dy)) => {
@@ -465,7 +465,7 @@ fn run(ui: &AppWindow, dir: &Path, line: &str, extra: &dyn Fn() -> String, app_c
                 w.dispatch_event(WindowEvent::PointerScrolled { position: p, delta_x: 0.0, delta_y: dy });
                 "ok".into()
             }
-            _ => "kullanım: scroll x y dy".into(),
+            _ => "usage: scroll x y dy".into(),
         },
         "type" => {
             for c in rest.chars() {
@@ -481,7 +481,7 @@ fn run(ui: &AppWindow, dir: &Path, line: &str, extra: &dyn Fn() -> String, app_c
                 w.set_size(LogicalSize::new(x, y));
                 "ok".into()
             }
-            _ => "kullanım: size w h".into(),
+            _ => "usage: size w h".into(),
         },
         "state" => state(ui, extra),
         "rows" => rows(ui, rest),
@@ -491,7 +491,7 @@ fn run(ui: &AppWindow, dir: &Path, line: &str, extra: &dyn Fn() -> String, app_c
             let (name, arg) = rest.split_once(' ').unwrap_or((rest, ""));
             call(ui, name, arg.trim())
         }
-        _ => format!("bilinmeyen komut: {cmd}"),
+        _ => format!("unknown command: {cmd}"),
     };
     Step::Done(out)
 }

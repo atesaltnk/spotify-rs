@@ -42,7 +42,7 @@ impl App {
     /// In the background: checks for a new version shortly after launch and every half hour.
     pub(crate) async fn update_loop(self: Arc<Self>) {
         let Some(me) = build() else {
-            log("yerel derleme: güncellemeler denetlenmiyor");
+            log("local build: not checking for updates");
             return;
         };
         tokio::time::sleep(Duration::from_secs(5)).await;
@@ -54,7 +54,7 @@ impl App {
                 Ok(Some(r)) if r.build > me => {
                     let seen = lock(&self.update).as_ref().map(|o| o.build);
                     if seen != Some(r.build) {
-                        log(format!("yeni sürüm var: {} (şu an {VERSION})", r.version));
+                        log(format!("new version available: {} (current {VERSION})", r.version));
                     }
                     *lock(&self.update) = Some(r.clone());
                     self.ui_do(move |_, ui| {
@@ -66,7 +66,7 @@ impl App {
                     });
                 }
                 Ok(_) => {}
-                Err(e) => log(format!("güncelleme denetlenemedi: {e:#}")),
+                Err(e) => log(format!("update check failed: {e:#}")),
             }
             tokio::time::sleep(CHECK_EVERY).await;
         }
@@ -82,7 +82,7 @@ impl App {
         let Some(rel) = lock(&self.update).clone() else { return };
         g.set_update_state("downloading".into());
         g.set_update_progress(0.0);
-        log(format!("güncelleme indiriliyor: {}", rel.version));
+        log(format!("downloading update: {}", rel.version));
         let app = self.clone();
         self.rt.spawn(async move {
             let shown = AtomicU32::new(0);
@@ -96,7 +96,7 @@ impl App {
             .and_then(|setup| start_setup(&setup));
             match r {
                 Ok(()) => {
-                    log(format!("güncelleme başlatıldı: {}; uygulama kapanıyor", rel.version));
+                    log(format!("update started: {}; closing the app", rel.version));
                     app.ui_do(|_, ui| {
                         ui.global::<AppState>().set_update_state("installing".into());
                         // Once this process exits, the wizard replaces the files and reopens the app.
@@ -104,7 +104,7 @@ impl App {
                     });
                 }
                 Err(e) => {
-                    log(format!("güncelleme başarısız: {e:#}"));
+                    log(format!("update failed: {e:#}"));
                     app.ui_do(|app, ui| {
                         ui.global::<AppState>().set_update_state("error".into());
                         app.toast(ui, "Güncelleme indirilemedi. Tekrar denemek için düğmeye bas.");

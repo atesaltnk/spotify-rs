@@ -789,7 +789,7 @@ impl App {
             };
             drop(turn);
             if let Err(e) = r {
-                log(format!("çalıcı komutu ({cmd:?}) Spotify'a iletilemedi: {e:#}"));
+                log(format!("could not send the player command ({cmd:?}) to Spotify: {e:#}"));
                 if matches!(cmd, WebCmd::Resume) && api::http_status(&e) == Some(404) {
                     // Nothing left to resume on the device: send it again from the current position.
                     let pos = {
@@ -824,7 +824,7 @@ impl App {
                     let (Some(api), Some(dev)) = (app.api(), app.web_device()) else { break };
                     match api.volume_on(&dev, p).await {
                         Ok(()) => *lock(&app.vol_sent) = Some(p),
-                        Err(e) => log(format!("ses düzeyi Spotify'a iletilemedi: {e:#}")),
+                        Err(e) => log(format!("could not send the volume to Spotify: {e:#}")),
                     }
                     tokio::time::sleep(Duration::from_millis(250)).await;
                 }
@@ -877,7 +877,7 @@ impl App {
     fn open_url(&self, url: &str) {
         if let Some(d) = &self.debug {
             let _ = std::fs::write(d.join("auth_url.txt"), url);
-            log("giriş bağlantısı auth_url.txt dosyasına yazıldı");
+            log("sign-in link written to auth_url.txt");
             return;
         }
         open_in_browser(url);
@@ -976,7 +976,7 @@ impl App {
             Ok(Some(api)) => self.after_login(api).await,
             Ok(None) => self.set_login("login", LOGIN_HINT),
             Err(e) => {
-                log(format!("kayıtlı oturum açılamadı: {e:#}"));
+                log(format!("could not open the saved session: {e:#}"));
                 self.set_login("login", format!("Spotify'a bağlanılamadı: {e:#}"));
             }
         }
@@ -1032,11 +1032,11 @@ impl App {
             }
         };
         if let Err(e) = util::save_client_id(&id) {
-            log(format!("Client ID kaydedilemedi: {e}"));
+            log(format!("could not save the Client ID: {e}"));
             g.set_client_error(format!("Kaydedilemedi: {e}").into());
             return;
         }
-        log("Client ID kaydedildi");
+        log("Client ID saved");
         *lock(&self.client_id) = Some(id.clone());
         g.set_client_id_input(id.into());
         g.set_client_error(SharedString::new());
@@ -1064,7 +1064,7 @@ impl App {
         match self.oauth_flow(&cid, api::WEB_REDIRECT, api::SCOPES).await {
             // If "Cancel" was pressed or the Client ID changed while the code was being exchanged for a token,
             // the result is dropped.
-            Ok(_) if !self.login_current(seq) => log("giriş sonucu yok sayıldı (iptal edildi)"),
+            Ok(_) if !self.login_current(seq) => log("sign-in result ignored (cancelled)"),
             Ok(tok) => {
                 let api = Api::new(cid, tok.clone(), self.http.clone());
                 api.save(&tok);
@@ -1072,7 +1072,7 @@ impl App {
             }
             Err(e) if e.is::<Cancelled>() => {}
             Err(e) => {
-                log(format!("giriş: {e:#}"));
+                log(format!("sign-in: {e:#}"));
                 if self.login_current(seq) {
                     self.set_login("login", format!("Giriş tamamlanamadı: {e:#}"));
                 }
@@ -1108,14 +1108,14 @@ impl App {
         let me = api.me().await;
         if seq.is_some_and(|g| !self.login_current(g)) {
             *lock(&self.api) = None;
-            log("giriş sonucu yok sayıldı (iptal edildi)");
+            log("sign-in result ignored (cancelled)");
             return;
         }
         let user = match me {
             Ok(u) => u,
             Err(e) => {
                 *lock(&self.api) = None;
-                log(format!("hesap bilgisi: {e:#}"));
+                log(format!("account info: {e:#}"));
                 let msg = match api::http_status(&e) {
                     Some(403) => "Spotify bu hesaba erişim vermedi (403). Geliştirici modunda uygulama sahibinin Premium üyeliği olmalı ve bu hesap uygulamanın User Management listesinde bulunmalı.".to_string(),
                     _ => format!("Hesap bilgisi alınamadı: {e:#}"),
@@ -1124,7 +1124,7 @@ impl App {
                 return;
             }
         };
-        log("giriş yapıldı");
+        log("signed in");
         {
             let mut st = self.st();
             st.user = user.clone();
@@ -1220,7 +1220,7 @@ impl App {
         g.set_has_playlists(false);
         g.set_has_albums(false);
         g.set_has_artists(false);
-        log("çıkış yapıldı");
+        log("signed out");
     }
 
     // ------------------------------------------------------------ playback connection
@@ -1234,7 +1234,7 @@ impl App {
         let session = match r {
             Ok(s) => s,
             Err(e) => {
-                log(format!("librespot oturumu kurulamadı: {e:#}"));
+                log(format!("could not set up the librespot session: {e:#}"));
                 if !e.is::<Cancelled>() && !self.web_mode() {
                     self.toast_any(format!("Çalma bağlantısı kurulamadı: {e}"));
                 }
@@ -1243,7 +1243,7 @@ impl App {
         };
         *lock(&self.session) = Some(session.clone());
         if self.web_mode() {
-            log("librespot oturumu hazır (şarkı bilgileri için; ses tarayıcı çalıcısından)");
+            log("librespot session ready (for track info; audio comes from the browser player)");
             return;
         }
         self.build_lib_engine(session);
@@ -1261,14 +1261,14 @@ impl App {
         let engine = match player::build(session, volume) {
             Ok(e) => Arc::new(e),
             Err(e) => {
-                log(format!("ses çıkışı: {e:#}"));
+                log(format!("audio output: {e:#}"));
                 self.toast_any(format!("Ses çıkışı açılamadı: {e}"));
                 return;
             }
         };
         let rx = engine.player.get_player_event_channel();
         *lock(&self.engine) = Some(engine);
-        log("çalma bağlantısı hazır");
+        log("playback connection ready");
         let me = self.clone();
         self.rt.spawn(async move { me.event_loop(rx).await });
         let pending = {
@@ -1297,7 +1297,7 @@ impl App {
         let mut cached = cache.credentials();
         if cached.as_ref().is_some_and(|c| self.creds_owner(c) == Some(false)) {
             // E.g. the Client ID changed and a different account signed in: the old account's credential isn't used.
-            log("kayıtlı çalma kimliği başka bir hesaba ait; siliniyor");
+            log("the saved playback credential belongs to another account; deleting it");
             player::forget_credentials();
             cached = None;
         }
@@ -1313,10 +1313,10 @@ impl App {
                 let who = if cid.is_some() { "Web API istemcisi" } else { "librespot istemcisi" };
                 match player::connect(creds.clone(), cid.as_deref()).await {
                     Ok(s) => {
-                        log(format!("çalma oturumu: kayıtlı kimlik ({who})"));
+                        log(format!("playback session: saved credential ({who})"));
                         return Ok(s);
                     }
-                    Err(e) => log(format!("kayıtlı çalma kimliği geçmedi ({who}): {e:#}")),
+                    Err(e) => log(format!("saved playback credential rejected ({who}): {e:#}")),
                 }
             }
             player::forget_credentials();
@@ -1325,17 +1325,17 @@ impl App {
             if let Ok(tok) = api.access_token().await {
                 match player::connect(Credentials::with_access_token(tok), Some(own)).await {
                     Ok(s) => {
-                        log("çalma oturumu: Web API anahtarı");
+                        log("playback session: Web API token");
                         return Ok(s);
                     }
-                    Err(e) => log(format!("Web API anahtarıyla çalma bağlantısı olmadı: {e:#}")),
+                    Err(e) => log(format!("playback connection with the Web API token failed: {e:#}")),
                 }
             }
         }
         self.toast_any("Çalma için Spotify bir kez daha izin isteyecek");
         let tok = self.oauth_flow(player::PLAYER_CLIENT_ID, player::PLAYER_REDIRECT, &["streaming"]).await?;
         let s = player::connect(Credentials::with_access_token(tok.access), None).await?;
-        log("çalma oturumu: librespot izni");
+        log("playback session: librespot authorization");
         Ok(s)
     }
 
@@ -1348,7 +1348,7 @@ impl App {
                     return Some(s);
                 }
                 // The session dropped: set it up again (the event loop does this too when librespot audio is used).
-                log("librespot oturumu kopmuş, yeniden bağlanılıyor");
+                log("librespot session dropped, reconnecting");
                 *lock(&self.session) = None;
                 if self.engine().is_none() {
                     let me = self.clone();
@@ -1375,12 +1375,12 @@ impl App {
                 if let Some(old) = lock(&self.web).replace(wp) {
                     std::thread::spawn(move || old.shutdown());
                 }
-                log("tarayıcı çalıcısı başlatıldı (Edge)");
+                log("browser player started (Edge)");
                 let me = self.clone();
                 self.rt.spawn(async move { me.web_event_loop(rx).await });
             }
             Err(e) => {
-                log(format!("tarayıcı çalıcısı açılamadı, librespot'a dönülüyor: {e:#}"));
+                log(format!("could not start the browser player, falling back to librespot: {e:#}"));
                 self.use_web.store(false, Ordering::Relaxed);
                 let session = lock(&self.session).clone();
                 if let Some(s) = session {
@@ -1400,7 +1400,7 @@ impl App {
         use web::WebEvent as E;
         match ev {
             E::Ready => {
-                log("tarayıcı çalıcısı Spotify'a bağlandı");
+                log("browser player connected to Spotify");
                 let pending = {
                     let mut st = self.st();
                     st.player_loaded = false;
@@ -1413,7 +1413,7 @@ impl App {
                 }
             }
             E::NotReady => {
-                log("tarayıcı çalıcısının Spotify bağlantısı koptu; yeniden bağlanıyor");
+                log("browser player lost its Spotify connection; reconnecting");
                 {
                     let mut st = self.st();
                     if st.cur.is_some() && st.playing {
@@ -1432,7 +1432,7 @@ impl App {
     }
 
     fn on_web_error(self: &Arc<Self>, kind: &str, message: &str) {
-        log(format!("tarayıcı çalıcısı hatası ({kind}): {message}"));
+        log(format!("browser player error ({kind}): {message}"));
         match kind {
             "playback_error" => {
                 // Usually the player has no loaded list left: it is sent again once or twice.
@@ -1478,7 +1478,7 @@ impl App {
                 was
             };
             if changed {
-                log("çalma bu cihazdan çıktı (başka cihaza geçmiş ya da durmuş olabilir)");
+                log("playback left this device (moved to another device or stopped)");
                 self.ui_do(|app, ui| app.render_np(ui));
             }
             return;
@@ -1499,8 +1499,8 @@ impl App {
             let st = &mut *guard;
             if !s.tick && (st.web_seen.0 != s.uri || st.web_seen.1 != s.paused) {
                 st.web_seen = (s.uri.clone(), s.paused);
-                let what = if s.paused { "duraklatıldı" } else { "çalıyor" };
-                log(format!("çalıcı: {what}: {} ({})", s.name, fmt_ms(s.position as u64)));
+                let what = if s.paused { "paused" } else { "playing" };
+                log(format!("player: {what}: {} ({})", s.name, fmt_ms(s.position as u64)));
             }
             // After a play command, states of the old track are ignored until the requested track arrives.
             if let Some((exp, at)) = st.web_expect.clone() {
@@ -1641,7 +1641,7 @@ impl App {
                 }
             }
             Act::External(t) => {
-                log(format!("bu cihazda başka yerden seçilen parça çalıyor: {}", t.title));
+                log(format!("playing a track picked for this device from elsewhere: {}", t.title));
                 self.ui_do(|app, ui| {
                     app.render_np(ui);
                     app.render_queue(ui);
@@ -1725,7 +1725,7 @@ impl App {
                 }
             }
             if let Err(e) = res {
-                log(format!("tarayıcı çalıcısında çalınamadı: {e:#}"));
+                log(format!("could not play in the browser player: {e:#}"));
                 let msg = match api::http_status(&e) {
                     Some(404) => "Spotify çalıcıyı bulamadı; birazdan yeniden dene".to_string(),
                     Some(403) => format!("Spotify çalmaya izin vermedi: {e}"),
@@ -1750,7 +1750,7 @@ impl App {
         while let Some(ev) = rx.recv().await {
             self.on_event(ev);
         }
-        log("oynatıcı olay kanalı kapandı");
+        log("player event channel closed");
     }
 
     fn on_event(self: &Arc<Self>, ev: PlayerEvent) {
@@ -1822,12 +1822,12 @@ impl App {
                     !refused && st.fails <= 5
                 };
                 if skip {
-                    log("parça çalınamıyor, sonrakine geçiliyor");
+                    log("track can't be played, skipping to the next one");
                     self.next(true);
                 } else {
                     self.st().playing = false;
                     if refused {
-                        log("Spotify şarkı anahtarı vermedi (audio key); çalma durduruldu");
+                        log("Spotify gave no track key (audio key); playback stopped");
                         self.toast_any("Spotify bu hesaba şarkı şifre anahtarı vermiyor; şarkılar bu uygulamada çalınamıyor");
                     } else {
                         self.toast_any("Bu parçalar şu anda çalınamıyor");
@@ -1851,7 +1851,7 @@ impl App {
                 }
             }
             PlayerEvent::SessionDisconnected { .. } => {
-                log("çalma oturumu koptu, yeniden bağlanılıyor");
+                log("playback session dropped, reconnecting");
                 self.reconnect();
             }
             _ => {}
@@ -1895,21 +1895,21 @@ impl App {
         );
         let ok = |name: &str, r: Result<Vec<Card>>| {
             r.unwrap_or_else(|e| {
-                log(format!("{name} alınamadı: {e:#}"));
+                log(format!("could not get {name}: {e:#}"));
                 Vec::new()
             })
         };
         {
             let mut st = self.st();
-            st.playlists = ok("çalma listeleri", pl);
-            st.albums = ok("albümler", al);
-            st.artists = ok("takip edilen sanatçılar", ar);
+            st.playlists = ok("playlists", pl);
+            st.albums = ok("albums", al);
+            st.artists = ok("followed artists", ar);
             st.liked_total = lt.unwrap_or_else(|e| {
-                log(format!("beğenilen sayısı alınamadı: {e:#}"));
+                log(format!("could not get the liked songs count: {e:#}"));
                 0
             });
             st.recent_tracks = rp.unwrap_or_else(|e| {
-                log(format!("son çalınanlar alınamadı: {e:#}"));
+                log(format!("could not get recently played: {e:#}"));
                 Vec::new()
             });
             let mut recents: HashMap<String, i64> = HashMap::new();
@@ -2010,11 +2010,11 @@ impl App {
         let Some(api) = self.api() else { return };
         let (ta, tt) = tokio::join!(api.top_artists(), api.top_tracks());
         let top_artists = ta.unwrap_or_else(|e| {
-            log(format!("en çok dinlenen sanatçılar alınamadı: {e:#}"));
+            log(format!("could not get top artists: {e:#}"));
             Vec::new()
         });
         let top_tracks = tt.unwrap_or_else(|e| {
-            log(format!("en çok dinlenen şarkılar alınamadı: {e:#}"));
+            log(format!("could not get top tracks: {e:#}"));
             Vec::new()
         });
         {
@@ -2357,7 +2357,7 @@ impl App {
             match err {
                 None => app.ui_do(move |app, ui| app.render_search(ui, seq)),
                 Some(e) => {
-                    log(format!("arama: {e:#}"));
+                    log(format!("search: {e:#}"));
                     app.ui_do(move |app, ui| {
                         ui.global::<AppState>().set_search_loading(false);
                         app.toast(ui, &format!("Arama yapılamadı: {e}"));
@@ -2715,7 +2715,7 @@ impl App {
                             }
                         }
                         Err(e) => {
-                            log(format!("beğenilenlerin devamı alınamadı: {e:#}"));
+                            log(format!("could not get more liked songs: {e:#}"));
                             break;
                         }
                     }
@@ -2783,7 +2783,7 @@ impl App {
                                     }
                                 }
                                 Err(e) => {
-                                    log(format!("liste devamı alınamadı: {e:#}"));
+                                    log(format!("could not get more playlist tracks: {e:#}"));
                                     break;
                                 }
                             }
@@ -2797,7 +2797,7 @@ impl App {
                 Ok(())
             }
             Err(e) if matches!(api::http_status(&e), Some(403) | Some(404)) => {
-                log(format!("liste Web API'den açılamadı ({e}); librespot ile denenecek"));
+                log(format!("could not open the playlist through the Web API ({e}); trying librespot"));
                 let p = {
                     let st = self.st();
                     let mut p = Self::skeleton(&st, id);
@@ -2848,7 +2848,7 @@ impl App {
                     app.spawn_check_liked(&id);
                 }
                 Err(e) => {
-                    log(format!("liste librespot ile de açılamadı: {e:#}"));
+                    log(format!("could not open the playlist with librespot either: {e:#}"));
                     app.page_update(&id, |p| {
                         p.busy = false;
                         p.note = "Bu listenin içeriği alınamadı.".into();
@@ -2914,7 +2914,7 @@ impl App {
                             app.set_page_sections(&id, vec![(format!("{aname} tarafından daha fazlası"), list)]);
                         }
                     }
-                    Err(e) => log(format!("sanatçının diğer albümleri alınamadı: {e:#}")),
+                    Err(e) => log(format!("could not get the artist's other albums: {e:#}")),
                 }
             });
         }
@@ -2968,7 +2968,7 @@ impl App {
                         app.spawn_check_liked(&id);
                     }
                     Err(e) => {
-                        log(format!("popüler şarkılar alınamadı: {e:#}"));
+                        log(format!("could not get popular songs: {e:#}"));
                         app.page_update(&id, |p| {
                             p.busy = false;
                             p.note = "Popüler şarkılar alınamadı.".into();
@@ -2985,12 +2985,12 @@ impl App {
                 match albums {
                     Ok(a) if !a.is_empty() => secs.push(("Albümler".to_string(), a)),
                     Ok(_) => {}
-                    Err(e) => log(format!("sanatçı albümleri alınamadı: {e:#}")),
+                    Err(e) => log(format!("could not get the artist's albums: {e:#}")),
                 }
                 match singles {
                     Ok(s) if !s.is_empty() => secs.push(("Single'lar ve EP'ler".to_string(), s)),
                     Ok(_) => {}
-                    Err(e) => log(format!("sanatçı single'ları alınamadı: {e:#}")),
+                    Err(e) => log(format!("could not get the artist's singles: {e:#}")),
                 }
                 if !secs.is_empty() {
                     app.set_page_sections(&id, secs);
@@ -3045,7 +3045,7 @@ impl App {
                 }
             }
             Err(e) => {
-                log(format!("beğeni durumu alınamadı: {e:#}"));
+                log(format!("could not get the liked state: {e:#}"));
                 return;
             }
         }
@@ -3124,7 +3124,7 @@ impl App {
         self.rt.spawn(async move {
             let Some(api) = app.api() else { return };
             if let Err(e) = api.set_saved(&uri, v).await {
-                log(format!("beğeni kaydedilemedi: {e:#}"));
+                log(format!("could not save the like: {e:#}"));
                 {
                     let mut st = app.st();
                     if v {
@@ -3205,7 +3205,7 @@ impl App {
         match engine {
             Some(e) => match SpotifyUri::from_uri(&track.uri) {
                 Ok(uri) => e.player.load(uri, play, 0),
-                Err(err) => log(format!("geçersiz parça adresi {}: {err:?}", track.uri)),
+                Err(err) => log(format!("invalid track address {}: {err:?}", track.uri)),
             },
             None => self.toast_any("Çalma bağlantısı kuruluyor; hazır olunca başlayacak"),
         }
@@ -3593,7 +3593,7 @@ impl App {
             let state = if repeat == 2 { "track" } else { "off" };
             self.rt.spawn(async move {
                 if let Err(e) = api.set_repeat(&dev, state).await {
-                    log(format!("tekrar ayarı Spotify'a iletilemedi: {e:#}"));
+                    log(format!("could not send the repeat setting to Spotify: {e:#}"));
                 }
             });
         }
@@ -4092,7 +4092,7 @@ fn main() -> Result<()> {
     }
     util::log_init();
     util::lib_log_init();
-    log(format!("spotify-rs {} başlıyor", update::VERSION));
+    log(format!("spotify-rs {} starting", update::VERSION));
     update::cleanup();
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -4159,7 +4159,7 @@ fn main() -> Result<()> {
                     b.rt.spawn(async move {
                         match api.player_summary().await {
                             Ok(s) => log(s),
-                            Err(e) => log(format!("Spotify çalma durumu alınamadı: {e:#}")),
+                            Err(e) => log(format!("could not get Spotify's playback state: {e:#}")),
                         }
                     });
                     "istek gönderildi; sonuç günlükte".into()
@@ -4192,7 +4192,7 @@ fn main() -> Result<()> {
 
     ui.run()?;
 
-    log("kapanıyor");
+    log("shutting down");
     let _ = std::fs::write(settings_path(), settings_json(&app, &ui));
     let engine = lock(&app.engine).take();
     if let Some(e) = engine {

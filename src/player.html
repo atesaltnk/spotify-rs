@@ -20,24 +20,24 @@
     method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(o)
   }).catch(() => {});
   const log = m => post({type: 'log', msg: String(m).slice(0, 500)});
-  addEventListener('error', e => log('hata: ' + e.message));
-  addEventListener('unhandledrejection', e => log('söz reddedildi: ' + ((e.reason && e.reason.message) || e.reason)));
+  addEventListener('error', e => log('error: ' + e.message));
+  addEventListener('unhandledrejection', e => log('unhandled rejection: ' + ((e.reason && e.reason.message) || e.reason)));
 
   // Keep the retry count even if the page reloads.
   const tries = () => +(sessionStorage.getItem('tries') || 0);
   const retry = why => {
     const n = tries();
-    if (n >= 6) { log('vazgeçildi: ' + why); return; }
+    if (n >= 6) { log('giving up: ' + why); return; }
     sessionStorage.setItem('tries', n + 1);
-    log('yeniden denenecek (' + (n + 1) + '): ' + why);
+    log('will retry (' + (n + 1) + '): ' + why);
     setTimeout(() => location.reload(), 15000);
   };
 
   let player = null, playing = false;
   // In test mode a short summary of the states is written to the log.
-  const brief = s => !s ? 'yok' :
-    (s.paused ? 'dur' : 'çal') + ' konum=' + Math.round(s.position) + ' yük=' + !!s.loading +
-    ' süre=' + Math.round(s.duration) + (s.timestamp ? ' yaş=' + (Date.now() - s.timestamp) : '') + ' ' +
+  const brief = s => !s ? 'none' :
+    (s.paused ? 'paused' : 'playing') + ' pos=' + Math.round(s.position) + ' loading=' + !!s.loading +
+    ' length=' + Math.round(s.duration) + (s.timestamp ? ' age=' + (Date.now() - s.timestamp) : '') + ' ' +
     ((s.track_window && s.track_window.current_track && s.track_window.current_track.name) || '');
 
   window.onSpotifyWebPlaybackSDKReady = () => {
@@ -48,7 +48,7 @@
       getOAuthToken: cb => fetch(u('/token'))
         .then(r => r.json())
         .then(j => cb(j.token))
-        .catch(e => log('anahtar alınamadı: ' + e))
+        .catch(e => log('could not get the token: ' + e))
     });
     player.addListener('ready', ({device_id}) => {
       sessionStorage.removeItem('tries');
@@ -57,7 +57,7 @@
     player.addListener('not_ready', ({device_id}) => post({type: 'not_ready', device_id}));
     player.addListener('player_state_changed', s => {
       playing = !!(s && !s.paused);
-      if (D) log('durum: ' + brief(s));
+      if (D) log('state: ' + brief(s));
       post({type: 'state', state: s || null});
     });
     for (const k of ['initialization_error', 'authentication_error', 'account_error', 'playback_error']) {
@@ -70,12 +70,12 @@
     player.connect().then(ok => log('connect: ' + ok));
   };
 
-  setTimeout(() => { if (!window.Spotify) retry('SDK betiği yüklenmedi'); }, 20000);
+  setTimeout(() => { if (!window.Spotify) retry('the SDK script did not load'); }, 20000);
 
   // Commands from the app.
   const run = c => {
-    if (!player) { log('çalıcı hazır değilken komut: ' + c.cmd); return; }
-    if (D) log('komut: ' + JSON.stringify(c));
+    if (!player) { log('command before the player was ready: ' + c.cmd); return; }
+    if (D) log('command: ' + JSON.stringify(c));
     let r;
     switch (c.cmd) {
       case 'pause': r = player.pause(); break;
@@ -87,8 +87,8 @@
       default: return;
     }
     Promise.resolve(r).then(
-      () => { if (D) log('tamam: ' + c.cmd); },
-      e => log(c.cmd + ' başarısız: ' + ((e && e.message) || e))
+      () => { if (D) log('ok: ' + c.cmd); },
+      e => log(c.cmd + ' failed: ' + ((e && e.message) || e))
     );
   };
 
@@ -100,7 +100,7 @@
       try {
         const r = await fetch(u('/cmd'), {cache: 'no-store'});
         if (!r.ok) throw new Error('HTTP ' + r.status);
-        if (first && D) log('komut kanalı açık');
+        if (first && D) log('command channel open');
         first = false;
         lost = 0;
         for (const c of await r.json()) run(c);

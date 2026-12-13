@@ -66,7 +66,7 @@ pub fn start(ui: &SetupWindow, dir: PathBuf) -> slint::Timer {
                         w.dispatch_event(WindowEvent::PointerReleased { position: p, button: PointerEventButton::Left });
                         "ok".to_string()
                     }
-                    _ => "kullanım: click x y".to_string(),
+                    _ => "usage: click x y".to_string(),
                 },
                 "snap" => snap(&ui, &dir, args.first().copied().unwrap_or("snap.png")),
                 "wait" => {
@@ -98,7 +98,7 @@ pub fn start(ui: &SetupWindow, dir: PathBuf) -> slint::Timer {
                     let _ = slint::quit_event_loop();
                     return;
                 }
-                _ => format!("bilinmeyen komut: {cmd}"),
+                _ => format!("unknown command: {cmd}"),
             };
             let _ = writeln!(r.out, "> {line}\n{out}");
         }
@@ -114,8 +114,8 @@ fn snap(ui: &SetupWindow, dir: &Path, name: &str) -> String {
     match ui.window().take_snapshot() {
         Ok(buf) => match image::save_buffer(&path, buf.as_bytes(), buf.width(), buf.height(), image::ColorType::Rgba8) {
             Ok(()) => format!("{} ({}x{})", path.display(), buf.width(), buf.height()),
-            Err(e) => format!("kaydedilemedi: {e}"),
+            Err(e) => format!("could not save: {e}"),
         },
-        Err(e) => format!("görüntü alınamadı: {e}"),
+        Err(e) => format!("could not capture the image: {e}"),
     }
 }

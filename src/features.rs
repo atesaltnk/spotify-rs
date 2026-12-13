@@ -312,7 +312,7 @@ impl App {
                     Ok(r) if !r.0.is_empty() => r,
                     other => {
                         if let Err(e) = &other {
-                            log(format!("otomatik çalma bağlamdan alınamadı ({ctx}): {e:#}; şarkıdan deneniyor"));
+                            log(format!("autoplay from the context failed ({ctx}): {e:#}; trying from the track"));
                         }
                         spot::autoplay(&session, &cur, &recent).await?
                     }
@@ -356,13 +356,13 @@ impl App {
                     }
                     st.auto_next = next;
                     st.auto_fail_at = None;
-                    log(format!("otomatik çalma: {n} benzer şarkı sıraya eklendi"));
+                    log(format!("autoplay: added {n} similar songs to the queue"));
                     if std::mem::take(&mut st.auto_resume) { After::Resume } else { After::Nothing }
                 }
                 other => {
                     match other {
-                        Err(e) => log(format!("otomatik çalma alınamadı: {e:#}")),
-                        Ok(_) => log("otomatik çalma: Spotify öneri vermedi"),
+                        Err(e) => log(format!("autoplay request failed: {e:#}")),
+                        Ok(_) => log("autoplay: Spotify gave no recommendations"),
                     }
                     st.auto_fail_at = Some(Instant::now());
                     if std::mem::take(&mut st.auto_resume) { After::GiveUp } else { After::Nothing }
@@ -403,7 +403,7 @@ impl App {
                     app.play_item(id);
                 }
                 Err(e) => {
-                    log(format!("radyo alınamadı: {e:#}"));
+                    log(format!("could not get the radio: {e:#}"));
                     app.toast_any("Bu şarkı için radyo bulunamadı");
                 }
             }
@@ -679,7 +679,7 @@ impl App {
                     app.ui_do(|app, ui| app.render_library(ui));
                 }
                 Err(e) => {
-                    log(format!("kaydetme başarısız: {e:#}"));
+                    log(format!("save failed: {e:#}"));
                     app.page_update(&id, |p| p.saved = Some(!want));
                     app.ui_do(move |app, ui| {
                         if app.st().page_id == id {
@@ -916,7 +916,7 @@ impl App {
             let l = match res {
                 Ok(l) => l,
                 Err(e) => {
-                    log(format!("sözler alınamadı: {e:#}"));
+                    log(format!("could not get the lyrics: {e:#}"));
                     app.st().lyrics_busy.clear();
                     app.ui_do(|_, ui| ui.global::<AppState>().set_lyrics_state("error".into()));
                     return;
@@ -1020,7 +1020,7 @@ impl App {
             g.set_sleep_label(label.as_str().into());
         }
         if fire {
-            log("uyku zamanlayıcısı doldu: çalma duraklatılıyor");
+            log("sleep timer ran out: pausing playback");
             self.toggle_play();
         }
     }
@@ -1043,7 +1043,7 @@ impl App {
             };
             let own = app.web_device().unwrap_or_default();
             let list = api.devices().await.unwrap_or_else(|e| {
-                log(format!("cihazlar alınamadı: {e:#}"));
+                log(format!("could not get the devices: {e:#}"));
                 Vec::new()
             });
             app.ui_do(move |app, ui| {
@@ -1197,7 +1197,7 @@ impl App {
             let ex = match spot::artist_extras(&session, &arid).await {
                 Ok(x) => x,
                 Err(e) => {
-                    log(format!("sanatçı ekleri alınamadı: {e:#}"));
+                    log(format!("could not get the artist extras: {e:#}"));
                     return;
                 }
             };
