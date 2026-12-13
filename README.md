@@ -1,3 +1,5 @@
+![spotify-rs — RUST   /   WINDOWS DESKTOP CLIENT — 5cf795](.github/readme-cover.svg)
+
 # spotify-rs
 
 A fast, lightweight Spotify desktop client for Windows, written in Rust and [Slint](https://slint.dev).
