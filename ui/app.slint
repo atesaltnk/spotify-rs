@@ -612,7 +612,7 @@ component Card inherits Rectangle {
         }
         Text {
             x: 12px; y: cv.y + cv.height + 8px; width: root.width - 24px;
-            text: root.item.title; font-size: 16px; color: Theme.text; overflow: elide;
+            text: root.item.title; font-size: 16px; font-weight: 700; color: Theme.text; overflow: elide;
         }
         Text {
             x: 12px; y: cv.y + cv.height + 32px; width: root.width - 24px;
@@ -748,7 +748,7 @@ component LibRow inherits Rectangle {
         }
         if !root.collapsed: Text {
             x: 68px; y: 11px; width: max(0px, root.width - 68px - (root.playing-ctx ? 40px : 12px));
-            text: root.item.title; font-size: 16px;
+            text: root.item.title; font-size: 16px; font-weight: 700;
             color: root.playing-ctx ? Theme.green : Theme.text;
             overflow: elide;
         }
@@ -872,7 +872,7 @@ component TrackRow inherits Rectangle {
             x: root.tx; width: max(0px, root.title-end - root.tx);
             // Without an artist row (artist page) the title is centred vertically.
             y: root.show-artist || root.item.explicit ? 8px : (root.height - self.preferred-height) / 2;
-            text: root.item.title; font-size: 16px;
+            text: root.item.title; font-size: 16px; font-weight: 700;
             color: root.current ? Theme.green : Theme.text;
             overflow: elide;
         }
@@ -1860,7 +1860,7 @@ component NowPlayingPanel inherits Rectangle {
                     Cover { x: 8px; y: 8px; width: 48px; height: 48px; source: AppState.queue-next[0].cover; radius: 4px; }
                     Text {
                         x: 68px; y: 12px; width: root.cw - 16px - 76px;
-                        text: AppState.queue-next[0].title; font-size: 16px; color: Theme.text; overflow: elide;
+                        text: AppState.queue-next[0].title; font-size: 16px; font-weight: 700; color: Theme.text; overflow: elide;
                     }
                     Text {
                         x: 68px; y: 36px; width: root.cw - 16px - 76px;
@@ -1892,7 +1892,7 @@ component QueueRow inherits Rectangle {
         Cover { x: 8px; y: 8px; width: 48px; height: 48px; source: root.item.cover; radius: 4px; }
         Text {
             x: 68px; y: 12px; width: max(0px, root.width - 76px - (qta.has-hover ? 36px : 0px));
-            text: root.item.title; font-size: 16px; color: Theme.text; overflow: elide;
+            text: root.item.title; font-size: 16px; font-weight: 700; color: Theme.text; overflow: elide;
         }
         Text {
             x: 68px; y: 36px; width: max(0px, root.width - 76px - (qta.has-hover ? 36px : 0px));
@@ -1977,7 +1977,7 @@ component QueuePanel inherits Rectangle {
                 Cover { x: 8px; y: 8px; width: 48px; height: 48px; source: AppState.np-cover; radius: 4px; }
                 Text {
                     x: 68px; y: 12px; width: root.width - 16px - 76px;
-                    text: AppState.np-title; font-size: 16px; color: Theme.green; overflow: elide;
+                    text: AppState.np-title; font-size: 16px; font-weight: 700; color: Theme.green; overflow: elide;
                 }
                 Text {
                     x: 68px; y: 36px; width: root.width - 16px - 76px;
@@ -2052,7 +2052,7 @@ component PlayerBar inherits Rectangle {
     tl := Link {
         visible: AppState.np-has;
         x: root.tx; y: 16px; width: min(self.preferred-width, root.text-max);
-        text: AppState.np-title; font-size: 14px;
+        text: AppState.np-title; font-size: 14px; font-weight: 700;
         color: Theme.text; hover-color: Theme.text;
         clicked => { AppState.open-album(AppState.np-album-id); }
     }

@@ -3636,15 +3636,31 @@ impl App {
         }
     }
 
+    /// A song from the search results plays on its own, not followed by the other results: with nothing
+    /// left in the context, autoplay goes on with songs similar to it.
     fn play_search(self: &Arc<Self>, idx: usize) {
-        let (q, tracks) = {
-            let st = self.st();
-            (st.search_q.clone(), st.search.tracks.clone())
-        };
-        if tracks.is_empty() {
-            return;
+        let track = self.st().search.tracks.get(idx).cloned();
+        if let Some(t) = track {
+            self.play_search_track(t);
         }
-        self.play_context(format!("search:{q}"), format!("\"{q}\" araması"), tracks, idx);
+    }
+
+    /// The top search result when it is a song (a `track:` card); false if `id` is not a song of the results.
+    fn play_search_card(self: &Arc<Self>, id: &str) -> bool {
+        let Some(tid) = id.strip_prefix("track:").and_then(|r| r.split(':').next()) else { return false };
+        let track = self.st().search.tracks.iter().find(|t| t.id == tid).cloned();
+        let Some(t) = track else { return false };
+        if self.st().ctx_id == id {
+            self.toggle_play();
+        } else {
+            self.play_search_track(t);
+        }
+        true
+    }
+
+    fn play_search_track(self: &Arc<Self>, t: Track) {
+        let q = self.st().search_q.clone();
+        self.play_context(format!("track:{}:{}", t.id, t.album_id), format!("\"{q}\" araması"), vec![t], 0);
     }
 
     fn play_item(self: &Arc<Self>, id: String) {
@@ -3662,12 +3678,13 @@ impl App {
                 st.track_lists
                     .get(&id)
                     .and_then(|(name, list)| list.iter().position(|t| t.id == tid).map(|i| (name.clone(), list.as_ref().clone(), i)))
+                    // The top search result: only that song, as in `play_search`.
                     .or_else(|| {
                         st.search
                             .tracks
                             .iter()
-                            .position(|t| t.id == tid)
-                            .map(|i| (format!("\"{}\" araması", st.search_q), st.search.tracks.clone(), i))
+                            .find(|t| t.id == tid)
+                            .map(|t| (format!("\"{}\" araması", st.search_q), vec![t.clone()], 0))
                     })
             };
             if let Some((name, list, i)) = found {
@@ -3986,8 +4003,12 @@ fn wire(ui: &AppWindow, app: &Arc<App>) {
     on!(on_nav_forward, |ui, app| { app.nav_step(ui, 1) });
     on!(on_open_item, |ui, app, item| { app.open_item(ui, item.id.as_str()) });
     on!(on_play_item, |ui, app, item| {
-        let _ = ui;
-        app.play_item(item.id.to_string())
+        let id = item.id.to_string();
+        // On the search page a song card is the top result: it plays on its own, like the songs listed
+        // below it, even if the same song is also in a list on the home page.
+        if !(ui.global::<AppState>().get_view().as_str() == "search" && app.play_search_card(&id)) {
+            app.play_item(id)
+        }
     });
     on!(on_open_artist, |ui, app, id| {
         if !id.is_empty() {
