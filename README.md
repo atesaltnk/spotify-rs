@@ -1,4 +1,4 @@
-![spotify-rs — RUST   /   WINDOWS DESKTOP CLIENT — 5cf795](.github/readme-cover.svg)
+![spotify-rs — RUST   /   WINDOWS DESKTOP CLIENT — 5cf795](.github/readme-cover.png)
 
 # spotify-rs
 
