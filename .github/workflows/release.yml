@@ -1,7 +1,7 @@
-# main'e her push'ta: uygulamayı ve kurulum sihirbazını derler, "build-<n>" sürümü olarak
-# yayınlar. Sürümün yanındaki latest.json'u kurulu uygulamalar okur; kendi derleme
-# numaralarından büyükse üst çubukta "Güncelleme var" düğmesi çıkar (src/update.rs).
-name: Sürüm
+# On every push to main: builds the app and the setup wizard and publishes them as release
+# "build-<n>". Installed apps read the latest.json next to the release; when its build number
+# is higher than their own, an "Update available" button appears in the top bar (src/update.rs).
+name: Release
 
 on:
   push:
@@ -31,13 +31,13 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Uygulamayı derle
+      - name: Build the app
         run: cargo build --release --locked -p spotify-rs
 
-      - name: Kurulum sihirbazını derle
+      - name: Build the setup wizard
         run: cargo build --release --locked -p spotify-rs-setup
 
-      - name: Sürümü yayınla
+      - name: Publish the release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -47,7 +47,10 @@ jobs:
           $tag = "build-$n"
           $setup = "target/release/spotify-rs-setup.exe"
           $version = (Get-Item "target/release/spotify-rs.exe").VersionInfo.ProductVersion
-          $notes = if ($env:COMMIT_MSG) { $env:COMMIT_MSG } else { "spotify-rs $version" }
+          # Release notes are the commit message, without co-author trailers.
+          $notes = ($env:COMMIT_MSG -split "`n" | Where-Object { $_ -notmatch '^\s*Co-Authored-By:' }) -join "`n"
+          $notes = $notes.Trim()
+          if (-not $notes) { $notes = "spotify-rs $version" }
           $latest = [ordered]@{
             build   = [int]$n
             version = $version
@@ -59,6 +62,6 @@ jobs:
           $latest | ConvertTo-Json | Set-Content latest.json -Encoding utf8NoBOM
           Get-Content latest.json
           $notes | Set-Content notes.md -Encoding utf8NoBOM
-          # Önce taslak: dosyaların hepsi yüklenmeden uygulamalar yarım sürüm görmesin.
+          # Draft first, so apps never see a release before all its files are uploaded.
           gh release create $tag $setup latest.json --draft --title "spotify-rs $version" --notes-file notes.md --target "${{ github.sha }}"
           gh release edit $tag --draft=false --latest
