@@ -725,6 +725,9 @@ struct App {
     engine_pref: Mutex<String>,
     /// Play commands to the browser player go one at a time.
     web_cmd: tokio::sync::Mutex<()>,
+    /// The browser player is being connected to Spotify again (`web_heal`), and when that last worked.
+    healing: AtomicBool,
+    healed_at: Mutex<Option<Instant>>,
     /// The volume waiting to be sent to Spotify and the last one sent (percent).
     vol_pending: Mutex<Option<u8>>,
     vol_sent: Mutex<Option<u8>>,
@@ -1390,6 +1393,65 @@ impl App {
         }
     }
 
+    /// Connects the browser player to Spotify again, step by step, until the page reports "ready":
+    /// a new connection in the page, then a reload of the page, then a new Edge. What was playing is
+    /// sent again on "ready" (`pending_play`).
+    fn web_heal(self: &Arc<Self>, why: &str) {
+        if !self.web_mode() || self.healing.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        log(format!("browser player: {why}; connecting it to Spotify again"));
+        let app = self.clone();
+        self.rt.spawn(async move {
+            for (step, wait) in [(0, 10), (1, 25), (2, 40)] {
+                match step {
+                    0 | 1 => {
+                        let Some(w) = app.web() else { continue };
+                        log(if step == 0 { "browser player: reconnecting" } else { "browser player: reloading the page" });
+                        w.reconnect(step == 1);
+                    }
+                    _ => {
+                        log("browser player: starting Edge again");
+                        app.clone().start_web().await;
+                    }
+                }
+                let until = Instant::now() + Duration::from_secs(wait);
+                while Instant::now() < until {
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                    if app.web_device().is_some() {
+                        log("browser player: connected again");
+                        *lock(&app.healed_at) = Some(Instant::now());
+                        app.healing.store(false, Ordering::SeqCst);
+                        return;
+                    }
+                }
+            }
+            app.healing.store(false, Ordering::SeqCst);
+            log("browser player: could not connect it to Spotify again");
+            app.toast_any("Spotify çalıcısı yeniden bağlanamadı; uygulamayı kapatıp yeniden aç");
+        });
+    }
+
+    /// While nothing plays, checks every few minutes that Spotify still lists the browser player's
+    /// device: after a long time unused Spotify may drop it, and the next play would fail. Only a device
+    /// that was once seen in the list counts as dropped (the list is not trusted otherwise).
+    async fn web_watch(self: Arc<Self>) {
+        let mut seen: Option<String> = None;
+        loop {
+            tokio::time::sleep(Duration::from_secs(300)).await;
+            if !self.web_mode() || self.healing.load(Ordering::SeqCst) || self.st().playing {
+                continue;
+            }
+            let (Some(api), Some(dev)) = (self.api(), self.web_device()) else { continue };
+            let Ok(list) = api.devices().await else { continue };
+            if list.iter().any(|d| d.id == dev) {
+                seen = Some(dev);
+            } else if seen.as_deref() == Some(dev.as_str()) && self.web_device().as_deref() == Some(dev.as_str()) {
+                self.web_heal("its device is no longer in Spotify's device list");
+            }
+        }
+    }
+
     async fn web_event_loop(self: Arc<Self>, mut rx: tokio::sync::mpsc::UnboundedReceiver<web::WebEvent>) {
         while let Some(ev) = rx.recv().await {
             self.on_web_event(ev);
@@ -1425,6 +1487,14 @@ impl App {
                     st.player_loaded = false;
                 }
                 self.ui_do(|app, ui| app.render_np(ui));
+                // The player usually gets its connection back by itself; if not, it is connected again.
+                let app = self.clone();
+                self.rt.spawn(async move {
+                    tokio::time::sleep(Duration::from_secs(15)).await;
+                    if app.web_device().is_none() {
+                        app.web_heal("it lost its connection and did not get it back");
+                    }
+                });
             }
             E::State(s) => self.on_web_state(s),
             E::Error { kind, message } => self.on_web_error(&kind, &message),
@@ -1726,21 +1796,36 @@ impl App {
             }
             if let Err(e) = res {
                 log(format!("could not play in the browser player: {e:#}"));
-                let msg = match api::http_status(&e) {
-                    Some(404) => "Spotify çalıcıyı bulamadı; birazdan yeniden dene".to_string(),
-                    Some(403) => format!("Spotify çalmaya izin vermedi: {e}"),
-                    _ => format!("Çalınamadı: {e}"),
-                };
-                {
+                let status = api::http_status(&e);
+                // 404: Spotify no longer knows the device (after a long time unused it may drop it). It is
+                // connected again and the track is sent once it is ready, unless that was just done.
+                let heal = status == Some(404)
+                    && lock(&app.healed_at).is_none_or(|t| t.elapsed() > Duration::from_secs(90));
+                let current = {
                     let mut st = app.st();
-                    if st.web_gen == seq {
+                    let current = st.web_gen == seq;
+                    if current {
                         st.playing = false;
                         st.pos_at = None;
                         st.player_loaded = false;
                         st.web_expect = None;
+                        if heal {
+                            st.pending_play = Some(true);
+                            st.pos_ms = pos;
+                        }
                     }
+                    current
+                };
+                if heal && current {
+                    app.toast_any("Spotify çalıcısı yeniden bağlanıyor");
+                    app.web_heal("Spotify does not know its device (404)");
+                } else {
+                    app.toast_any(match status {
+                        Some(404) => "Spotify çalıcıyı bulamadı; birazdan yeniden dene".to_string(),
+                        Some(403) => format!("Spotify çalmaya izin vermedi: {e}"),
+                        _ => format!("Çalınamadı: {e}"),
+                    });
                 }
-                app.toast_any(msg);
                 app.ui_do(|app, ui| app.render_np(ui));
             }
         });
@@ -4133,6 +4218,8 @@ fn main() -> Result<()> {
         use_web: AtomicBool::new(cfg!(windows)),
         engine_pref: Mutex::new("web".into()),
         web_cmd: tokio::sync::Mutex::new(()),
+        healing: AtomicBool::new(false),
+        healed_at: Mutex::new(None),
         vol_pending: Mutex::new(None),
         vol_sent: Mutex::new(None),
         vol_busy: AtomicBool::new(false),
@@ -4196,6 +4283,7 @@ fn main() -> Result<()> {
         rt.spawn(async move { a.boot().await });
     }
     rt.spawn(app.clone().update_loop());
+    rt.spawn(app.clone().web_watch());
     // Window icon: the window exists once the window event loop starts; retried until found (at most 5 s).
     let icon_timer = Rc::new(slint::Timer::default());
     {

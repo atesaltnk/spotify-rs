@@ -74,6 +74,8 @@
 
   // Commands from the app.
   const run = c => {
+    // Spotify no longer knows this player: the page starts over with a new one.
+    if (c.cmd === 'reload') { log('reloading the page'); setTimeout(() => location.reload(), 100); return; }
     if (!player) { log('command before the player was ready: ' + c.cmd); return; }
     if (D) log('command: ' + JSON.stringify(c));
     let r;
@@ -84,6 +86,14 @@
       case 'volume': r = player.setVolume(Math.min(1, Math.max(0, +c.v || 0))); break;
       case 'state': r = player.getCurrentState().then(s => post({type: 'state', state: s || null})); break;
       case 'disconnect': r = player.disconnect(); break;
+      // Spotify no longer knows this device: connect again, so it is registered anew ('ready' follows).
+      case 'reconnect': r = (async () => {
+        player.disconnect();
+        await new Promise(res => setTimeout(res, 500));
+        const ok = await player.connect();
+        log('reconnect: ' + ok);
+        if (!ok) location.reload();
+      })(); break;
       default: return;
     }
     Promise.resolve(r).then(

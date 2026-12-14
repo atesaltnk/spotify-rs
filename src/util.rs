@@ -58,8 +58,14 @@ static LOG: Mutex<Option<File>> = Mutex::new(None);
 pub fn log_init() {
     let dir = config_dir();
     let _ = std::fs::create_dir_all(&dir);
-    if let Ok(f) = File::create(dir.join("log.txt")) {
-        *LOG.lock().unwrap() = Some(f);
+    // Right after the previous run closes, the file may be held for a moment (e.g. by a virus scan):
+    // it is tried for up to 5 s, otherwise this run would have no log at all.
+    for _ in 0..50 {
+        if let Ok(f) = File::create(dir.join("log.txt")) {
+            *LOG.lock().unwrap() = Some(f);
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
     }
 }
 

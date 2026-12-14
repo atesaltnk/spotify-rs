@@ -209,6 +209,13 @@ impl WebPlayer {
         lock(&self.device).clone()
     }
 
+    /// Spotify no longer knows the player's device: there is no device until the page reports
+    /// "ready" again. `reload` loads the page again (a new player); otherwise the player reconnects.
+    pub fn reconnect(&self, reload: bool) {
+        *lock(&self.device) = None;
+        self.send(serde_json::json!({ "cmd": if reload { "reload" } else { "reconnect" } }));
+    }
+
     /// Before a play command: if the page has never played audio, the window is shown (invisibly).
     /// Chromium defers loading audio in a hidden page that hasn't played audio before.
     pub fn before_play(&self) {
