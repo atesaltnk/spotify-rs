@@ -3,6 +3,7 @@
 //! the library goes through /me/library, playlist items only for playlists the user owns.
 
 use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{sync::Arc, time::Duration};
 
@@ -102,9 +103,46 @@ impl Track {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+/// A podcast episode.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Episode {
+    pub uri: String,
+    pub id: String,
+    pub title: String,
+    pub show_id: String,
+    pub show: String,
+    pub desc: String,
+    /// Release time (Unix seconds, midnight UTC).
+    pub at: i64,
+    pub duration_ms: u32,
+    pub img_s: String,
+    pub img_l: String,
+    pub explicit: bool,
+}
+
+impl Episode {
+    /// In the queue an episode is a track whose "artist" is the podcast (`show:ID`).
+    pub fn to_track(&self) -> Track {
+        Track {
+            uri: self.uri.clone(),
+            id: self.id.clone(),
+            title: self.title.clone(),
+            artists: vec![(format!("show:{}", self.show_id), self.show.clone())],
+            img_s: self.img_s.clone(),
+            img_l: self.img_l.clone(),
+            duration_ms: self.duration_ms,
+            explicit: self.explicit,
+            ..Default::default()
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Card {
-    /// "liked" | "playlist:ID" | "album:ID" | "artist:ID" | "track:ID:ALBUMID"
+    /// "liked" | "playlist:ID" | "album:ID" | "artist:ID" | "show:ID" | "track:ID:ALBUMID" |
+    /// "episode:ID" | "radio:artist:ID" | "radio:track:ID" | "mix:NAME" (a list the app makes)
     pub id: String,
     pub title: String,
     pub subtitle: String,
@@ -116,6 +154,16 @@ pub struct Card {
     pub owner_name: String,
     pub desc: String,
     pub total: u32,
+    /// Cover drawn from the picture: 1 artist radio, 2 mix.
+    pub art: u8,
+    /// The name is on the cover (radio, mix, This Is), so a card doesn't write it again.
+    pub bare: bool,
+    /// When it was added to the library (0 if Spotify doesn't tell).
+    pub added: i64,
+    /// Own playlists: visible to everyone or not.
+    pub public: Option<bool>,
+    /// Release time of an album (artist pages and "What's new").
+    pub released: i64,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -123,6 +171,8 @@ pub struct User {
     pub id: String,
     pub name: String,
     pub img: String,
+    pub img_l: String,
+    pub followers: u32,
 }
 
 pub struct Rgba {
@@ -156,6 +206,8 @@ pub struct SearchRes {
     pub artists: Vec<Card>,
     pub albums: Vec<Card>,
     pub playlists: Vec<Card>,
+    pub shows: Vec<Card>,
+    pub episodes: Vec<Episode>,
 }
 
 static EMPTY: Vec<Value> = Vec::new();
@@ -230,6 +282,68 @@ pub fn parse_track(v: &Value) -> Option<Track> {
     })
 }
 
+/// `show`: the podcast, when the episode itself doesn't carry it (`/shows/{id}/episodes`).
+pub fn parse_episode(v: &Value, show: Option<(&str, &str)>) -> Option<Episode> {
+    let id = v["id"].as_str()?;
+    let (show_id, show_name) = match show {
+        Some((i, n)) => (i.to_string(), n.to_string()),
+        None => (s(&v["show"], "id"), s(&v["show"], "name")),
+    };
+    let images = if arr(&v["images"]).is_empty() { &v["show"]["images"] } else { &v["images"] };
+    Some(Episode {
+        uri: format!("spotify:episode:{id}"),
+        id: id.to_string(),
+        title: s(v, "name"),
+        show_id,
+        show: show_name,
+        desc: util::clean_desc(v["description"].as_str().unwrap_or("")),
+        at: release_ts(v),
+        duration_ms: v["duration_ms"].as_u64().unwrap_or(0) as u32,
+        img_s: pick_img(images, 64),
+        img_l: pick_img(images, 300),
+        explicit: v["explicit"].as_bool().unwrap_or(false),
+    })
+}
+
+/// `release_date` ("2026-12-04", "2026-12" or "2026") as Unix seconds.
+fn release_ts(v: &Value) -> i64 {
+    let d = v["release_date"].as_str().unwrap_or("");
+    let full = match d.len() {
+        4 => format!("{d}-01-01"),
+        7 => format!("{d}-01"),
+        _ => d.to_string(),
+    };
+    util::parse_iso(&format!("{full}T00:00:00Z")).unwrap_or(0)
+}
+
+pub fn show_card(v: &Value) -> Option<Card> {
+    let id = v["id"].as_str()?;
+    let publisher = s(v, "publisher");
+    Some(Card {
+        id: format!("show:{id}"),
+        title: s(v, "name"),
+        subtitle: if publisher.is_empty() { "Podcast".into() } else { publisher.clone() },
+        img_s: pick_img(&v["images"], 64),
+        img_l: pick_img(&v["images"], 300),
+        owner_name: publisher,
+        desc: util::clean_desc(v["description"].as_str().unwrap_or("")),
+        total: v["total_episodes"].as_u64().unwrap_or(0) as u32,
+        ..Default::default()
+    })
+}
+
+pub fn episode_card(e: &Episode) -> Card {
+    Card {
+        id: format!("episode:{}", e.id),
+        title: e.title.clone(),
+        subtitle: e.show.clone(),
+        img_s: e.img_s.clone(),
+        img_l: e.img_l.clone(),
+        released: e.at,
+        ..Default::default()
+    }
+}
+
 pub fn playlist_card(p: &Value) -> Option<Card> {
     let id = p["id"].as_str()?;
     let owner = p["owner"]["display_name"].as_str().or(p["owner"]["id"].as_str()).unwrap_or("").to_string();
@@ -244,6 +358,7 @@ pub fn playlist_card(p: &Value) -> Option<Card> {
         owner_name: owner,
         desc: util::clean_desc(p["description"].as_str().unwrap_or("")),
         total,
+        public: p["public"].as_bool(),
         ..Default::default()
     })
 }
@@ -275,6 +390,7 @@ pub fn album_card(a: &Value, subtitle: String) -> Option<Card> {
         img_s: pick_img(&a["images"], 64),
         img_l: pick_img(&a["images"], 300),
         total: a["total_tracks"].as_u64().unwrap_or(0) as u32,
+        released: release_ts(a),
         ..Default::default()
     })
 }
@@ -564,6 +680,8 @@ impl Api {
         Ok(User {
             name: v["display_name"].as_str().filter(|n| !n.is_empty()).map(String::from).unwrap_or_else(|| id.clone()),
             img: pick_img(&v["images"], 64),
+            img_l: pick_img(&v["images"], 300),
+            followers: v["followers"]["total"].as_u64().unwrap_or(0) as u32,
             id,
         })
     }
@@ -598,7 +716,9 @@ impl Api {
             for it in items {
                 let a = &it["album"];
                 let sub = format!("Albüm • {}", names(&artists_of(a)));
-                if let Some(c) = album_card(a, sub) {
+                if let Some(mut c) = album_card(a, sub) {
+                    c.added = it["added_at"].as_str().and_then(util::parse_iso).unwrap_or(0);
+                    c.owner_name = names(&artists_of(a));
                     out.push(c);
                 }
             }
@@ -630,6 +750,50 @@ impl Api {
         Ok(out)
     }
 
+    /// Podcasts the user follows.
+    pub async fn saved_shows(&self) -> Result<Vec<Card>> {
+        let mut out = Vec::new();
+        let mut offset = 0;
+        loop {
+            let v = self.get(&format!("/me/shows?limit=50&offset={offset}")).await?;
+            let items = arr(&v["items"]);
+            for it in items {
+                if let Some(mut c) = show_card(&it["show"]) {
+                    c.subtitle = if c.owner_name.is_empty() { "Podcast".into() } else { format!("Podcast • {}", c.owner_name) };
+                    c.added = it["added_at"].as_str().and_then(util::parse_iso).unwrap_or(0);
+                    out.push(c);
+                }
+            }
+            offset += 50;
+            if v["next"].is_null() || items.is_empty() || offset >= 500 {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
+    pub async fn show(&self, id: &str) -> Result<Card> {
+        let v = self.get(&format!("/shows/{}", enc(id))).await?;
+        show_card(&v).context("podcast okunamadı")
+    }
+
+    /// Episodes (newest first) and the total count.
+    pub async fn show_episodes(&self, id: &str, name: &str, offset: u32, limit: u32) -> Result<(Vec<Episode>, u32)> {
+        let v = self.get(&format!("/shows/{}/episodes?limit={limit}&offset={offset}", enc(id))).await?;
+        let list = arr(&v["items"]).iter().filter_map(|e| parse_episode(e, Some((id, name)))).collect();
+        Ok((list, v["total"].as_u64().unwrap_or(0) as u32))
+    }
+
+    pub async fn episode(&self, id: &str) -> Result<Episode> {
+        let v = self.get(&format!("/episodes/{}", enc(id))).await?;
+        parse_episode(&v, None).context("bölüm okunamadı")
+    }
+
+    pub async fn track(&self, id: &str) -> Result<Track> {
+        let v = self.get(&format!("/tracks/{}", enc(id))).await?;
+        parse_track(&v).context("şarkı okunamadı")
+    }
+
     pub async fn liked_total(&self) -> Result<u32> {
         let v = self.get("/me/tracks?limit=1").await?;
         Ok(v["total"].as_u64().unwrap_or(0) as u32)
@@ -654,13 +818,14 @@ impl Api {
             .collect())
     }
 
-    pub async fn top_artists(&self) -> Result<Vec<Card>> {
-        let v = self.get("/me/top/artists?limit=20&time_range=short_term").await?;
+    /// `range`: "short_term" (4 weeks), "medium_term" (6 months) or "long_term" (a year).
+    pub async fn top_artists(&self, range: &str) -> Result<Vec<Card>> {
+        let v = self.get(&format!("/me/top/artists?limit=20&time_range={range}")).await?;
         Ok(arr(&v["items"]).iter().filter_map(artist_card).collect())
     }
 
-    pub async fn top_tracks(&self) -> Result<Vec<Track>> {
-        let v = self.get("/me/top/tracks?limit=20&time_range=short_term").await?;
+    pub async fn top_tracks(&self, range: &str, limit: u32) -> Result<Vec<Track>> {
+        let v = self.get(&format!("/me/top/tracks?limit={limit}&time_range={range}")).await?;
         Ok(arr(&v["items"]).iter().filter_map(parse_track).collect())
     }
 
@@ -722,21 +887,54 @@ impl Api {
         })
     }
 
-    pub async fn artist_albums(&self, id: &str, group: &str) -> Result<Vec<Card>> {
+    pub async fn artist_albums(&self, id: &str, group: &str, pages: u32) -> Result<Vec<Card>> {
         // In 2026 developer mode this endpoint returns at most 10 results; a larger limit returns 400.
-        let v = self.get(&format!("/artists/{id}/albums?include_groups={group}&limit=10")).await?;
+        let mut out = Vec::new();
+        for page in 0..pages {
+            let path = format!("/artists/{id}/albums?include_groups={group}&limit=10&offset={}", page * 10);
+            let v = match self.get(&path).await {
+                Ok(v) => v,
+                Err(_) if page > 0 => break, // what has arrived is enough
+                Err(e) => return Err(e),
+            };
+            out.extend(arr(&v["items"]).iter().filter_map(|a| {
+                let year = util::year_of(a["release_date"].as_str().unwrap_or(""));
+                album_card(a, format!("{year} • {}", album_kind(a)))
+            }));
+            if v["next"].is_null() {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
+    /// Newest first; `subtitle` is the artist line (for "What's new").
+    pub async fn new_releases(&self, id: &str, group: &str) -> Result<Vec<Card>> {
+        let v = self.get(&format!("/artists/{id}/albums?include_groups={group}&limit=5")).await?;
         Ok(arr(&v["items"])
             .iter()
             .filter_map(|a| {
-                let year = util::year_of(a["release_date"].as_str().unwrap_or(""));
-                album_card(a, format!("{year} • {}", album_kind(a)))
+                let mut c = album_card(a, names(&artists_of(a)))?;
+                c.desc = album_kind(a).to_string();
+                Some(c)
             })
             .collect())
     }
 
     pub async fn search(&self, q: &str) -> Result<SearchRes> {
-        let v = self.get(&format!("/search?q={}&type=track,artist,album,playlist&limit=10", enc(q))).await?;
+        match self.search_types(q, "track,artist,album,playlist,show,episode").await {
+            // Podcasts aren't available in every country.
+            Err(e) if http_status(&e) == Some(400) => self.search_types(q, "track,artist,album,playlist").await,
+            r => r,
+        }
+    }
+
+    /// Search limited to some result types ("playlist", "artist,track", …).
+    pub async fn search_types(&self, q: &str, types: &str) -> Result<SearchRes> {
+        let v = self.get(&format!("/search?q={}&type={types}&limit=10", enc(q))).await?;
         Ok(SearchRes {
+            shows: arr(&v["shows"]["items"]).iter().filter_map(show_card).collect(),
+            episodes: arr(&v["episodes"]["items"]).iter().filter_map(|e| parse_episode(e, None)).collect(),
             tracks: arr(&v["tracks"]["items"]).iter().filter_map(parse_track).collect(),
             artists: arr(&v["artists"]["items"]).iter().filter_map(artist_card).collect(),
             albums: arr(&v["albums"]["items"])
@@ -779,6 +977,27 @@ impl Api {
         Ok(out)
     }
 
+    /// Likes or unlikes several songs at once.
+    pub async fn set_saved_many(&self, uris: &[String], saved: bool) -> Result<()> {
+        if let [one] = uris {
+            return self.set_saved(one, saved).await;
+        }
+        let method = if saved { reqwest::Method::PUT } else { reqwest::Method::DELETE };
+        for chunk in uris.chunks(40) {
+            let list = chunk.iter().map(|u| enc(u)).collect::<Vec<_>>().join(",");
+            match self.request(method.clone(), &format!("/me/library?uris={list}")).await {
+                Ok(_) => {}
+                Err(e) if matches!(http_status(&e), Some(404) | Some(405)) => {
+                    for u in chunk {
+                        self.set_saved(u, saved).await?;
+                    }
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
     pub async fn set_saved(&self, uri: &str, saved: bool) -> Result<()> {
         let method = if saved { reqwest::Method::PUT } else { reqwest::Method::DELETE };
         match self.request(method.clone(), &format!("/me/library?uris={}", enc(uri))).await {
@@ -789,6 +1008,8 @@ impl Api {
                     "album" => format!("/me/albums?ids={id}"),
                     "artist" => format!("/me/following?type=artist&ids={id}"),
                     "playlist" => format!("/playlists/{id}/followers"),
+                    "show" => format!("/me/shows?ids={id}"),
+                    "episode" => format!("/me/episodes?ids={id}"),
                     _ => format!("/me/tracks?ids={id}"),
                 };
                 self.request(method, &path).await.map(|_| ())
@@ -824,16 +1045,25 @@ impl Api {
         Ok(())
     }
 
-    pub async fn remove_from_playlist(&self, pid: &str, uri: &str) -> Result<()> {
-        let body = serde_json::json!({ "items": [{ "uri": uri }] });
-        match self.request_with(reqwest::Method::DELETE, &format!("/playlists/{pid}/items"), Some(&body)).await {
-            Ok(_) => Ok(()),
-            Err(e) if matches!(http_status(&e), Some(400) | Some(404) | Some(405)) => {
-                let body = serde_json::json!({ "tracks": [{ "uri": uri }] });
-                self.request_with(reqwest::Method::DELETE, &format!("/playlists/{pid}/tracks"), Some(&body)).await.map(|_| ())
+    pub async fn remove_from_playlist(&self, pid: &str, uris: &[String]) -> Result<()> {
+        for chunk in uris.chunks(100) {
+            let list: Vec<Value> = chunk.iter().map(|u| serde_json::json!({ "uri": u })).collect();
+            let body = serde_json::json!({ "items": list });
+            match self.request_with(reqwest::Method::DELETE, &format!("/playlists/{pid}/items"), Some(&body)).await {
+                Ok(_) => {}
+                Err(e) if matches!(http_status(&e), Some(400) | Some(404) | Some(405)) => {
+                    let body = serde_json::json!({ "tracks": list });
+                    self.request_with(reqwest::Method::DELETE, &format!("/playlists/{pid}/tracks"), Some(&body)).await?;
+                }
+                Err(e) => return Err(e),
             }
-            Err(e) => Err(e),
         }
+        Ok(())
+    }
+
+    pub async fn set_public(&self, pid: &str, public: bool) -> Result<()> {
+        let body = serde_json::json!({ "public": public });
+        self.request_with(reqwest::Method::PUT, &format!("/playlists/{pid}"), Some(&body)).await.map(|_| ())
     }
 
     pub async fn edit_playlist(&self, pid: &str, name: &str, desc: &str) -> Result<()> {

@@ -1,0 +1,779 @@
+// Views added on top of the basic ones: Browse, genre, podcast and profile pages, "What's new" and
+// "Recently played", lyrics, the full screen view and the mini player.
+
+import {
+    Theme, IcPlay, IcPause, IcNext, IcPrev, IcShuffle, IcRepeat, IcPlusCircle, IcCheckCircle, IcX,
+    IcMic, IcVolume, IcNote, IcLine, Ico
+} from "icons.slint";
+import { AppState, CardItem, TrackItem, Section, EpisodeItem, FeedItem, TileItem, LyricItem } from "state.slint";
+import {
+    Title, Link, IconBtn, Cover, Chip, GreenPlay, PillButton, Bar, ScrollFrame, Card, SectionRow,
+    TrackRow, TableHead, Table, Cols, PageHero, PageStrip, MoreButton, EpisodeRow
+} from "parts.slint";
+
+// ---------------------------------------------------------------- browse
+
+component Tile inherits Rectangle {
+    in property <TileItem> item;
+    callback clicked;
+    property <length> pic: root.width * 0.47;
+    border-radius: 8px;
+    clip: true;
+    background: tta.has-hover ? root.item.color.brighter(0.12) : root.item.color;
+    Text {
+        x: 16px; y: 14px; width: root.width * 0.7 - 16px;
+        text: root.item.name; font-size: 24px; font-weight: 700; letter-spacing: -0.7px; color: #ffffff;
+        wrap: word-wrap; max-lines: 2; overflow: elide;
+    }
+    // Spotify's tilted picture: 25°, pushed out of the bottom right corner.
+    if root.item.cover.width > 0: Rectangle {
+        x: root.width - root.pic * (1 - 0.164); y: root.height - root.pic * (1 - 0.055);
+        width: root.pic; height: root.pic;
+        border-radius: 4px;
+        clip: true;
+        transform-rotation: 25deg;
+        Image { width: 100%; height: 100%; source: root.item.cover; image-fit: cover; }
+    }
+    tta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component RecentCard inherits Rectangle {
+    in property <CardItem> item;
+    in property <int> index;
+    card := Card {
+        width: root.width; height: root.height;
+        item: root.item;
+        playing: AppState.np-context == root.item.id;
+        open => { AppState.open-item(root.item); }
+        play => { AppState.play-item(root.item); }
+    }
+    if card.hovered || rx.has-hover: Rectangle {
+        x: root.width - 48px; y: 20px; width: 28px; height: 28px; border-radius: 14px;
+        background: rx.has-hover ? #000000e6 : #000000b3;
+        IcX { width: 12px; height: 12px; color: #ffffff; }
+    }
+    rx := TouchArea {
+        x: root.width - 48px; y: 20px; width: 28px; height: 28px;
+        clicked => { AppState.remove-recent-search(root.index); }
+    }
+}
+
+export component BrowseView inherits Rectangle {
+    property <length> pad: Theme.pad(root.width);
+    property <length> w: root.width - 2 * root.pad;
+    // cards of the "Recent searches" row (same grid as every other card row)
+    property <int> rcols: max(2, floor((root.w + 24px) / 176px));
+    property <length> rcw: (root.w + 24px) / root.rcols;
+    property <int> nr: min(root.rcols, AppState.recent-searches.length);
+    property <length> recent-h: root.nr > 0 ? 44px + root.rcw + 72px + 24px : 0px;
+    property <int> cols: max(2, floor((root.w + 24px) / 254px));
+    property <length> tw: (root.w - (root.cols - 1) * 24px) / root.cols;
+    property <length> th: root.tw * 9 / 16;
+    property <length> tiles-y: 24px + root.recent-h + 49px;
+    property <int> n: AppState.browse-tiles.length;
+    property <int> first: max(0, floor((bs.scroll-y - root.tiles-y) / (root.th + 24px))) * root.cols;
+    property <int> count: max(0, min(root.n - root.first, (ceil(bs.view-height / (root.th + 24px)) + 1) * root.cols));
+    changed first => { AppState.rows-visible("tiles", root.first, root.count); }
+    changed count => { AppState.rows-visible("tiles", root.first, root.count); }
+    init => { AppState.rows-visible("tiles", root.first, root.count); }
+
+    bs := ScrollFrame {
+        content-height: root.tiles-y + ceil(root.n / root.cols) * (root.th + 24px) + 24px;
+        if root.nr > 0: Title { x: root.pad; y: 24px; text: "Son aramalar"; font-size: 24px; }
+        if root.nr > 0: Link {
+            x: root.width - root.pad - self.width; y: 32px; width: self.preferred-width;
+            text: "Son aramaları temizle"; font-size: 14px; font-weight: 700;
+            clicked => { AppState.clear-recent-searches(); }
+        }
+        for i in root.nr: RecentCard {
+            x: root.pad - 12px + i * root.rcw; y: 24px + 44px; width: root.rcw; height: root.rcw + 72px;
+            item: AppState.recent-searches[i];
+            index: i;
+        }
+        Title { x: root.pad; y: 24px + root.recent-h; text: "Hepsine göz at"; font-size: 24px; }
+        for i in root.count: Tile {
+            x: root.pad + Math.mod(root.first + i, root.cols) * (root.tw + 24px);
+            y: root.tiles-y + floor((root.first + i) / root.cols) * (root.th + 24px);
+            width: root.tw; height: root.th;
+            item: AppState.browse-tiles[root.first + i];
+            clicked => { AppState.open-tile(root.first + i); }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- genre page
+
+export component GenreView inherits Rectangle {
+    property <length> pad: Theme.pad(root.width);
+    property <int> key: AppState.page-key;
+    changed key => { gs.content-y = 0px; }
+    gs := ScrollFrame {
+        content-height: 339px + 24px + secs.preferred-height + 64px;
+        Rectangle {
+            x: 0px; y: 0px; width: root.width; height: 339px;
+            background: AppState.page-color;
+            Rectangle { background: @linear-gradient(180deg, #00000000 0%, #00000066 100%); }
+        }
+        Rectangle {
+            x: 0px; y: 339px; width: root.width; height: 232px;
+            background: AppState.page-color;
+            Rectangle { background: @linear-gradient(180deg, #00000099 0%, #121212 100%); }
+        }
+        probe := Title { text: AppState.page-title; font-size: 100px; font-weight: 800; visible: false; }
+        Title {
+            property <float> per-px: probe.preferred-width / 100px;
+            property <length> room: root.width - 2 * root.pad;
+            x: root.pad; y: 339px - root.pad - self.preferred-height; width: self.room;
+            text: AppState.page-title; font-weight: 800; overflow: elide;
+            font-size: self.room >= self.per-px * 96px ? 96px : self.room >= self.per-px * 72px ? 72px : 48px;
+        }
+        if AppState.page-loading && AppState.page-sections.length == 0: Text {
+            x: root.pad; y: 339px + 32px; text: "Yükleniyor…"; color: Theme.sub; font-size: 16px;
+        }
+        if !AppState.page-loading && AppState.page-note != "": Text {
+            x: root.pad; y: 339px + 32px; text: AppState.page-note; color: Theme.sub; font-size: 16px;
+        }
+        secs := VerticalLayout {
+            x: root.pad; y: 339px + 24px; width: root.width - 2 * root.pad; height: self.preferred-height;
+            spacing: 24px;
+            for sec[si] in AppState.page-sections: SectionRow { section: sec; sec-index: si; origin: "page"; }
+        }
+    }
+    PageStrip { x: 0px; y: 0px; width: root.width; pad: root.pad; scroll: gs.scroll-y; hero-height: 339px; }
+}
+
+// ---------------------------------------------------------------- podcast
+
+export component ShowView inherits Rectangle {
+    property <length> pad: Theme.pad(root.width);
+    property <length> w: root.width - 2 * root.pad;
+    property <int> n: AppState.page-episodes.length;
+    property <bool> more;
+    property <length> about-h: AppState.page-desc == "" ? 0px : 44px + about.preferred-height + 12px + 17px + 40px;
+    property <length> list-y: hero.height + 104px + root.about-h;
+    property <length> rows-y: root.list-y + 45px;
+    property <int> first: max(0, floor((ss.scroll-y - root.rows-y) / 224px));
+    property <int> count: max(0, min(root.n - root.first, ceil(ss.view-height / 224px) + 2));
+    property <int> key: AppState.page-key;
+    changed key => {
+        ss.content-y = 0px;
+        root.more = false;
+    }
+    ss := ScrollFrame {
+        content-height: root.rows-y + root.n * 224px + (AppState.page-episodes-more ? 72px : 24px) + 40px;
+        hero := PageHero { x: 0px; y: 0px; width: root.width; pad: root.pad; }
+        HorizontalLayout {
+            x: root.pad; y: hero.height + 24px; width: self.preferred-width; height: 56px;
+            spacing: root.pad;
+            if AppState.page-can-save: VerticalLayout {
+                alignment: center;
+                PillButton {
+                    text: AppState.page-saved ? "Takip ediliyor" : "Takip et";
+                    clicked => { AppState.page-save(); }
+                }
+            }
+            VerticalLayout { alignment: center; MoreButton { } }
+        }
+        if AppState.page-desc != "": Title { x: root.pad; y: hero.height + 104px; text: "Hakkında"; font-size: 24px; }
+        about := Text {
+            x: root.pad; y: hero.height + 104px + 44px; width: min(root.w, 720px); height: self.preferred-height;
+            visible: AppState.page-desc != "";
+            text: AppState.page-desc; font-size: 16px; color: Theme.sub;
+            wrap: word-wrap; overflow: elide; max-lines: root.more ? 40 : 3; line-height-factor: Theme.leading;
+        }
+        if AppState.page-desc != "": Link {
+            x: root.pad; y: about.y + about.height + 12px; width: self.preferred-width;
+            text: root.more ? "Daha az göster" : "Daha fazla göster"; font-size: 14px; font-weight: 700; color: Theme.text;
+            clicked => { root.more = !root.more; }
+        }
+        Title { x: root.pad; y: root.list-y; text: "Tüm Bölümler"; font-size: 24px; }
+        // Rows stick out by their own padding, so the pictures line up with the headings.
+        for i in root.count: EpisodeRow {
+            x: root.pad - 16px; y: root.rows-y + (root.first + i) * 224px; width: root.w + 32px;
+            item: AppState.page-episodes[root.first + i];
+            index: root.first + i;
+        }
+        for i in max(0, root.count - 1): Rectangle {
+            x: root.pad; y: root.rows-y + (root.first + i) * 224px + 222px; width: root.w; height: 1px;
+            background: Theme.line;
+        }
+        if root.n == 0: Text {
+            x: root.pad; y: root.rows-y + 8px; color: Theme.sub; font-size: 16px;
+            text: AppState.page-loading ? "Yükleniyor…" : AppState.page-note != "" ? AppState.page-note : "Bu podcast'in bölümü yok.";
+        }
+        if AppState.page-episodes-more: PillButton {
+            x: (root.width - self.width) / 2; y: root.rows-y + root.n * 224px + 20px;
+            text: "Daha fazla bölüm"; clicked => { AppState.more-episodes(); }
+        }
+    }
+    PageStrip { x: 0px; y: 0px; width: root.width; pad: root.pad; scroll: ss.scroll-y; hero-height: hero.height; }
+}
+
+// ---------------------------------------------------------------- profile
+
+export component ProfileView inherits Rectangle {
+    property <length> pad: Theme.pad(root.width);
+    property <length> w: root.width - 2 * root.pad;
+    property <int> n: AppState.page-tracks.length;
+    property <bool> more;
+    property <int> shown: root.more ? root.n : min(5, root.n);
+    property <length> top-y: hero.height + 24px;
+    property <length> artists-y: root.top-y + 56px;
+    property <length> tracks-y: root.artists-y + (AppState.page-sections.length > 0 ? artists.height + 24px : 0px);
+    property <length> rest-y: root.tracks-y + (root.n > 0 ? 68px + root.shown * 56px + (root.n > 5 ? 49px : 0px) + 40px : 0px);
+    property <int> key: AppState.page-key;
+    changed key => {
+        ps.content-y = 0px;
+        root.more = false;
+    }
+    changed shown => { AppState.rows-visible("page", 0, root.shown); }
+    init => { AppState.rows-visible("page", 0, root.shown); }
+    ps := ScrollFrame {
+        content-height: root.rest-y + rest.preferred-height + 64px;
+        hero := PageHero { x: 0px; y: 0px; width: root.width; pad: root.pad; }
+        HorizontalLayout {
+            x: root.pad; y: root.top-y; height: 32px;
+            spacing: 8px;
+            alignment: start;
+            Chip { text: "Son 4 hafta"; selected: AppState.profile-range == "short_term"; clicked => { AppState.set-profile-range("short_term"); } }
+            Chip { text: "Son 6 ay"; selected: AppState.profile-range == "medium_term"; clicked => { AppState.set-profile-range("medium_term"); } }
+            Chip { text: "Son 1 yıl"; selected: AppState.profile-range == "long_term"; clicked => { AppState.set-profile-range("long_term"); } }
+        }
+        artists := Rectangle {
+            x: root.pad; y: root.artists-y; width: root.w;
+            height: AppState.page-sections.length > 0 ? sr.height : 0px;
+            sr := SectionRow {
+                x: 0px; y: 0px; width: root.w;
+                section: AppState.page-sections[0]; sec-index: 0; origin: "page";
+            }
+        }
+        if root.n > 0: Title { x: root.pad; y: root.tracks-y; text: "En çok dinlediğin parçalar"; font-size: 24px; }
+        if root.n > 0: Text { x: root.pad; y: root.tracks-y + 34px; text: "Yalnızca sana görünür"; font-size: 14px; color: Theme.sub; }
+        for i in root.shown: TrackRow {
+            x: root.pad; y: root.tracks-y + 68px + i * 56px; width: root.w;
+            item: AppState.page-tracks[i];
+            index: i;
+            current: AppState.np-uri == self.item.uri;
+            selected: self.item.sel;
+            show-album: root.width >= 600px; show-date: false;
+            play => { AppState.play-page(i); }
+            select(ctrl, shift) => { AppState.page-select(i, ctrl, shift); AppState.focus-tick += 1; }
+        }
+        if root.n > 5: Link {
+            x: root.pad + 16px; y: root.tracks-y + 68px + root.shown * 56px + 16px; width: self.preferred-width;
+            text: root.more ? "Daha az göster" : "Daha fazla göster"; font-size: 14px; font-weight: 700;
+            clicked => { root.more = !root.more; }
+        }
+        if AppState.page-loading && root.n == 0: Text {
+            x: root.pad; y: root.artists-y + 8px; text: "Yükleniyor…"; color: Theme.sub; font-size: 16px;
+        }
+        rest := VerticalLayout {
+            x: root.pad; y: root.rest-y; width: root.w; height: self.preferred-height;
+            spacing: 24px;
+            for i in max(0, AppState.page-sections.length - 1): SectionRow {
+                section: AppState.page-sections[i + 1]; sec-index: i + 1; origin: "page";
+            }
+        }
+    }
+    PageStrip { x: 0px; y: 0px; width: root.width; pad: root.pad; scroll: ps.scroll-y; hero-height: hero.height; }
+}
+
+// ---------------------------------------------------------------- what's new, recently played
+
+component FeedRow inherits Rectangle {
+    in property <FeedItem> item;
+    in property <int> index;
+    property <bool> current: root.item.uri != "" && (AppState.np-uri == root.item.uri || AppState.np-context == root.item.id);
+    property <bool> hov: fta.has-hover || pta.has-hover;
+    height: 72px;
+    border-radius: 6px;
+    background: root.hov ? Theme.hover : #ffffff00;
+    fta := TouchArea {
+        clicked => { AppState.feed-open(root.index); }
+        double-clicked => { AppState.feed-play(root.index); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                AppState.menu-at(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, false, false);
+                AppState.feed-menu(root.index);
+            }
+        }
+        Cover { x: 8px; y: 4px; width: 64px; height: 64px; source: root.item.cover; round: root.item.round; radius: 4px; }
+        Text {
+            x: 84px; y: 5px; width: max(0px, root.width - 84px - 16px);
+            text: root.item.title; font-size: 16px; font-weight: 700; overflow: elide;
+            color: root.current ? Theme.green : Theme.text;
+        }
+        Text {
+            x: 84px; y: 28px; width: max(0px, root.width - 84px - 16px);
+            text: root.item.sub; font-size: 14px; color: root.hov ? Theme.text : Theme.sub; overflow: elide;
+        }
+        if root.item.explicit: Rectangle {
+            x: 84px; y: 50px; width: 15px; height: 15px; border-radius: 2px;
+            background: #ffffff99;
+            Text { text: "E"; color: #121212; font-size: 9px; font-weight: 700; }
+        }
+        Text {
+            x: 84px + (root.item.explicit ? 21px : 0px); y: 48px; width: max(0px, root.width - self.x - 16px);
+            text: root.item.meta; font-size: 14px; color: Theme.sub; overflow: elide;
+        }
+    }
+    if root.hov: Rectangle {
+        x: 8px; y: 4px; width: 64px; height: 64px;
+        border-radius: root.item.round ? 32px : 4px;
+        background: #00000099;
+        if root.current && AppState.playing: IcPause { width: 24px; height: 24px; }
+        if !(root.current && AppState.playing): IcPlay { width: 24px; height: 24px; }
+    }
+    pta := TouchArea {
+        x: 8px; y: 4px; width: 64px; height: 64px;
+        clicked => {
+            if root.current { AppState.toggle-play(); } else { AppState.feed-play(root.index); }
+        }
+    }
+}
+
+export component FeedView inherits Rectangle {
+    property <length> pad: Theme.pad(root.width);
+    property <bool> news: AppState.feed-kind == "news";
+    property <length> list-y: root.news ? 48px + 39px + 20px + 16px + 32px + 24px : 48px + 39px + 24px;
+    property <string> kind: AppState.feed-kind;
+    changed kind => { fs.content-y = 0px; }
+    fs := ScrollFrame {
+        content-height: root.list-y + list.preferred-height + 48px;
+        Title { x: root.pad; y: 48px; text: AppState.feed-title; font-size: 32px; }
+        if root.news: Text {
+            x: root.pad; y: 48px + 39px; width: root.width - 2 * root.pad;
+            text: AppState.feed-sub; font-size: 14px; color: Theme.sub; overflow: elide;
+        }
+        if root.news: HorizontalLayout {
+            x: root.pad; y: 48px + 39px + 20px + 16px; height: 32px;
+            spacing: 8px;
+            alignment: start;
+            Chip {
+                text: "Müzik"; selected: AppState.feed-filter == "music";
+                clicked => { AppState.feed-filter = AppState.feed-filter == "music" ? "" : "music"; AppState.feed-changed(); }
+            }
+            Chip {
+                text: "Podcast'ler ve Programlar"; selected: AppState.feed-filter == "podcast";
+                clicked => { AppState.feed-filter = AppState.feed-filter == "podcast" ? "" : "podcast"; AppState.feed-changed(); }
+            }
+        }
+        // Rows stick out by 8 px, so the pictures line up with the headings.
+        list := VerticalLayout {
+            x: root.pad - 8px; y: root.list-y; width: root.width - 2 * root.pad + 16px; height: self.preferred-height;
+            for it[i] in AppState.feed-items: VerticalLayout {
+                if it.head != "": Rectangle {
+                    height: i == 0 ? 45px : 77px;
+                    Title { x: 8px; y: parent.height - 45px; text: it.head; font-size: 24px; }
+                }
+                FeedRow { item: it; index: i; }
+            }
+        }
+        if AppState.feed-items.length == 0: VerticalLayout {
+            x: root.pad; y: root.list-y + 48px; width: root.width - 2 * root.pad; height: self.preferred-height;
+            spacing: 24px;
+            Title {
+                text: AppState.feed-loading ? "Yükleniyor…" : root.news ? "Henüz senin için gösterebileceğimiz bir yenilik yok" : "Henüz bir şey çalmadın";
+                font-size: root.width < 700px ? 24px : 32px; horizontal-alignment: center; wrap: word-wrap;
+            }
+            if !AppState.feed-loading: Text {
+                text: AppState.feed-note; font-size: 16px; color: Theme.sub; horizontal-alignment: center; wrap: word-wrap;
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- artist discography, recommendations
+
+export component Discography inherits Rectangle {
+    property <int> tab: clamp(AppState.disco-tab, 0, max(0, AppState.page-disco.length - 1));
+    property <int> cols: max(2, floor((root.width + 24px) / 176px));
+    property <length> cw: (root.width + 24px) / root.cols;
+    property <int> total: AppState.page-disco.length > 0 ? AppState.page-disco[root.tab].items.length : 0;
+    height: 93px + root.cw + 72px;
+    Title { x: 0px; y: 0px; text: "Diskografi"; font-size: 24px; }
+    if root.total > root.cols: Link {
+        x: root.width - self.width; y: 8px; width: self.preferred-width;
+        text: "Tümünü göster"; font-size: 14px; font-weight: 700;
+        clicked => { AppState.show-all("disco", root.tab); }
+    }
+    HorizontalLayout {
+        x: 0px; y: 45px; height: 32px;
+        spacing: 8px;
+        alignment: start;
+        for sec[i] in AppState.page-disco: Chip {
+            text: sec.title; selected: root.tab == i;
+            clicked => { AppState.disco-tab = i; }
+        }
+    }
+    for i in min(root.cols, root.total): Card {
+        x: -12px + i * root.cw; y: 85px; width: root.cw; height: root.cw + 72px;
+        item: AppState.page-disco[root.tab].items[i];
+        playing: AppState.np-context == self.item.id;
+        open => { AppState.open-item(self.item); }
+        play => { AppState.play-item(self.item); }
+    }
+}
+
+component RecRow inherits Rectangle {
+    in property <TrackItem> item;
+    in property <int> index;
+    property <Cols> c: Table.cols(root.width, 0px, false, root.width >= 560px, false);
+    property <bool> hov: rta.has-hover || pl.has-hover || ad.has-hover;
+    property <bool> current: AppState.np-uri == root.item.uri;
+    height: 56px;
+    border-radius: 4px;
+    background: root.hov ? Theme.hover : #ffffff00;
+    rta := TouchArea {
+        double-clicked => { AppState.rec-play(root.index); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                AppState.menu-at(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, false, false);
+                AppState.track-menu(root.item, "recs", root.index);
+            }
+        }
+        Cover { x: 16px; y: 8px; width: 40px; height: 40px; source: root.item.cover; radius: 4px; }
+        Text {
+            x: 68px; y: 8px; width: max(0px, root.c.title + root.c.title-w - 68px);
+            text: root.item.title; font-size: 16px; font-weight: 700; overflow: elide;
+            color: root.current ? Theme.green : Theme.text;
+        }
+        Link {
+            x: 68px; y: 31px; width: max(0px, min(self.preferred-width, root.c.title + root.c.title-w - 68px));
+            text: root.item.artist; color: root.hov ? Theme.text : Theme.sub;
+            clicked => { AppState.open-artist(root.item.artist-id); }
+        }
+        if root.width >= 560px: Link {
+            x: root.c.album; y: (root.height - self.height) / 2; width: max(0px, min(self.preferred-width, root.c.album-w));
+            text: root.item.album; color: root.hov ? Theme.text : Theme.sub;
+            clicked => { AppState.open-album(root.item.album-id); }
+        }
+    }
+    if root.hov: Rectangle {
+        x: 16px; y: 8px; width: 40px; height: 40px; border-radius: 4px;
+        background: #00000080;
+        if root.current && AppState.playing: IcPause { width: 14px; height: 14px; }
+        if !(root.current && AppState.playing): IcPlay { width: 14px; height: 14px; }
+    }
+    pl := TouchArea {
+        x: 16px; y: 8px; width: 40px; height: 40px;
+        clicked => {
+            if root.current { AppState.toggle-play(); } else { AppState.rec-play(root.index); }
+        }
+    }
+    Rectangle {
+        x: root.width - 16px - self.width; y: 12px; width: at.preferred-width + 32px; height: 32px; border-radius: 16px;
+        border-width: 1px; border-color: ad.has-hover ? #ffffff : #7c7c7c;
+        at := Text { text: "Ekle"; font-size: 14px; font-weight: 700; color: Theme.text; }
+        ad := TouchArea { clicked => { AppState.rec-add(root.index); } }
+    }
+}
+
+export component Recommendations inherits Rectangle {
+    property <int> n: AppState.page-recs.length;
+    height: root.n > 0 ? 68px + root.n * 56px + 16px + 20px : 100px;
+    Title { x: 16px; y: 0px; text: "Önerilenler"; font-size: 24px; }
+    Text { x: 16px; y: 34px; text: "Bu çalma listesindekilere göre"; font-size: 14px; color: Theme.sub; }
+    if root.n == 0: Text { x: 16px; y: 72px; text: "Yükleniyor…"; font-size: 14px; color: Theme.sub; }
+    for i in root.n: RecRow { x: 0px; y: 68px + i * 56px; width: root.width; item: AppState.page-recs[i]; index: i; }
+    if root.n > 0: Link {
+        x: root.width - 16px - self.width; y: 68px + root.n * 56px + 16px; width: self.preferred-width;
+        text: AppState.page-recs-state == "loading" ? "Yükleniyor…" : "Yenile"; font-size: 14px; font-weight: 700;
+        clicked => { AppState.rec-refresh(); }
+    }
+}
+
+// ---------------------------------------------------------------- lyrics
+
+export component LyricsView inherits Rectangle {
+    // In the full screen view: no background of its own, larger text, white on the cover's colour.
+    in property <bool> plain;
+    in property <length> side: 48px;
+    in property <length> size: 28px;
+    property <bool> ready: AppState.lyrics-state == "ready";
+    property <int> cur: AppState.lyrics-current;
+    // False for a moment after the view or the lyrics are new: once the lines are laid out, the one
+    // being sung "becomes" the current line and is scrolled to.
+    property <bool> placed;
+    property <[LyricItem]> lines: AppState.lyrics-lines;
+    changed lines => { root.placed = false; }
+    Timer {
+        interval: 40ms;
+        running: !root.placed;
+        triggered => { root.placed = true; }
+    }
+    function follow(y: length) { sf.content-y = -max(0px, y + 48px - sf.view-height * 0.33); }
+    background: root.plain ? #00000000 : root.ready ? AppState.lyrics-bg : #3a3a3a;
+    sf := ScrollFrame {
+        content-height: lc.preferred-height + 96px + root.height * 0.4;
+        lc := VerticalLayout {
+            x: root.side; y: 48px; width: min(root.width - 2 * root.side, root.plain ? 1200px : 880px); height: self.preferred-height;
+            spacing: 14px;
+            visible: root.ready;
+            if root.ready && !AppState.lyrics-synced: Text {
+                text: "Bu sözler henüz şarkıyla eşleşmiyor.";
+                font-size: 14px; font-weight: 700; color: root.plain ? #ffffffb3 : AppState.lyrics-text;
+            }
+            for l[i] in AppState.lyrics-lines: lta := TouchArea {
+                property <bool> on: root.placed && i == AppState.lyrics-current;
+                changed on => {
+                    if self.on {
+                        root.follow(self.y);
+                    }
+                }
+                clicked => {
+                    if AppState.lyrics-synced {
+                        AppState.lyrics-seek(l.ms);
+                    }
+                }
+                VerticalLayout {
+                    Text {
+                        text: l.text == "" ? "♪" : l.text;
+                        font-size: root.size; font-weight: 700; wrap: word-wrap;
+                        letter-spacing: -0.4px;
+                        color: root.plain ? (!AppState.lyrics-synced || i <= AppState.lyrics-current ? #ffffff : #ffffff66)
+                            : !AppState.lyrics-synced || i <= AppState.lyrics-current ? AppState.lyrics-hi : AppState.lyrics-text;
+                        opacity: lta.has-hover && AppState.lyrics-synced ? 0.8 : 1.0;
+                    }
+                }
+            }
+            if root.ready && AppState.lyrics-provider != "": Text {
+                text: "Sözler: " + AppState.lyrics-provider;
+                font-size: 14px; color: root.plain ? #ffffffb3 : AppState.lyrics-text;
+            }
+        }
+    }
+    changed cur => {
+        if root.cur < 0 {
+            sf.content-y = 0px;
+        }
+    }
+    if !root.ready: Text {
+        width: root.width - 64px;
+        text: AppState.lyrics-state == "loading" ? "Sözler yükleniyor…"
+            : AppState.lyrics-state == "error" ? "Sözler şu anda alınamadı."
+            : !AppState.np-has ? "Sözleri görmek için bir şarkı çal." : "Bu şarkının sözleri yok.";
+        font-size: 24px; font-weight: 700; color: Theme.text;
+        horizontal-alignment: center; wrap: word-wrap;
+    }
+}
+
+// ---------------------------------------------------------------- full screen
+
+// The whole window in the cover's colour: cover and title at the bottom left, one centred row of
+// controls. The controls fade out when the mouse rests for 3 seconds.
+export component FullScreenView inherits Rectangle {
+    property <length> pad: root.height < 720px ? 32px : 48px;
+    property <bool> lyr: AppState.fs-lyrics;
+    property <length> ctl-y: root.height - root.pad - 56px;
+    property <length> bar-y: root.ctl-y - 16px - 16px;
+    property <length> cs: root.lyr ? 96px : clamp(root.height * 0.34, 176px, 360px);
+    property <length> cover-y: root.bar-y - 24px - root.cs;
+    property <length> tx: root.pad + root.cs + 32px;
+    property <length> tw: max(100px, root.width - root.tx - root.pad);
+    property <bool> idle;
+    property <float> on: root.idle ? 0 : 1;
+    animate on { duration: 300ms; }
+    probe := Title { text: AppState.np-title; font-size: 100px; font-weight: 800; visible: false; }
+    property <float> per-px: probe.preferred-width / 100px;
+    property <length> ts: root.lyr ? 32px : root.tw >= root.per-px * 96px ? 96px : root.tw >= root.per-px * 72px ? 72px : 48px;
+    background: #121212;
+    clip: true;
+    Rectangle {
+        background: AppState.np-color;
+        animate background { duration: 600ms; }
+        Rectangle { background: @linear-gradient(180deg, #00000033 0%, #00000099 100%); }
+    }
+    base := TouchArea {
+        mouse-cursor: root.idle ? none : default;
+        changed mouse-x => { root.idle = false; rest.restart(); }
+        changed mouse-y => { root.idle = false; rest.restart(); }
+        double-clicked => { AppState.set-fullscreen(false); }
+    }
+    rest := Timer {
+        interval: 3s;
+        running: true;
+        triggered => { if base.has-hover { root.idle = true; } }
+    }
+
+    if root.lyr: LyricsView {
+        x: 0px; y: root.pad + 48px; width: root.width; height: root.cover-y - root.pad - 48px - 24px;
+        plain: true; side: root.pad; size: root.height < 720px ? 36px : 48px;
+        clip: true;
+    }
+
+    // top row: where it is playing from, and the way out
+    if AppState.np-context-name != "": VerticalLayout {
+        x: root.pad; y: root.pad; width: root.width - 2 * root.pad - 64px; height: 40px;
+        opacity: root.on;
+        alignment: center;
+        spacing: 2px;
+        Text { text: "Şuradan çalıyor"; font-size: 12px; color: #ffffffb3; }
+        Text { text: AppState.np-context-name; font-size: 14px; font-weight: 700; color: #ffffff; overflow: elide; }
+    }
+
+    Cover {
+        x: root.pad; y: root.cover-y; width: root.cs; height: root.cs; source: AppState.np-cover; radius: 8px;
+        drop-shadow-blur: 48px; drop-shadow-offset-y: 8px; drop-shadow-color: #00000066;
+    }
+    VerticalLayout {
+        x: root.tx; y: root.cover-y; width: root.tw; height: root.cs;
+        alignment: end;
+        spacing: root.lyr ? 4px : 12px;
+        Title {
+            text: AppState.np-title; font-size: root.ts; font-weight: 800;
+            wrap: root.lyr ? no-wrap : word-wrap; max-lines: root.lyr ? 1 : 2; overflow: elide;
+        }
+        Text { text: AppState.np-artist; font-size: root.lyr ? 16px : 24px; color: #ffffffb3; overflow: elide; }
+    }
+
+    Text {
+        x: root.pad; y: root.bar-y; width: 48px; height: 16px; opacity: root.on;
+        text: AppState.pos-text; font-size: 14px; color: #ffffffb3; vertical-alignment: center;
+    }
+    Bar {
+        x: root.pad + 56px; y: root.bar-y; width: root.width - 2 * root.pad - 112px; height: 16px;
+        value: AppState.progress; enabled: AppState.np-has;
+        picked(v) => { AppState.seek(v); }
+    }
+    Text {
+        x: root.width - root.pad - 48px; y: root.bar-y; width: 48px; height: 16px; opacity: root.on;
+        text: AppState.dur-text; font-size: 14px; color: #ffffffb3;
+        horizontal-alignment: right; vertical-alignment: center;
+    }
+
+    Rectangle {
+        x: root.pad; y: root.ctl-y; width: root.width - 2 * root.pad; height: 56px;
+        opacity: root.on;
+        // left: like (the icon starts on the inset)
+        if AppState.np-has: Rectangle {
+            x: -8px; width: 40px; height: 40px;
+            if AppState.np-liked: IcCheckCircle { width: 24px; height: 24px; }
+            if !AppState.np-liked: IcPlusCircle { width: 24px; height: 24px; color: flk.has-hover ? #ffffff : #ffffffb3; }
+            flk := TouchArea { clicked => { AppState.like(AppState.np-uri, !AppState.np-liked); } }
+        }
+        HorizontalLayout {
+            x: (parent.width - self.preferred-width) / 2; y: 0px; width: self.preferred-width; height: 56px;
+            spacing: 24px;
+            IconBtn {
+                width: 40px; height: 56px; active: AppState.shuffle;
+                clicked => { AppState.toggle-shuffle(); }
+                IcShuffle { width: 24px; height: 24px; thickness: 2px; color: AppState.shuffle ? Theme.green : parent.hovered ? #ffffff : #ffffffb3; }
+            }
+            IconBtn {
+                width: 40px; height: 56px; clicked => { AppState.prev(); }
+                IcPrev { width: 24px; height: 24px; color: parent.hovered ? #ffffff : #ffffffb3; }
+            }
+            Rectangle {
+                width: 56px; height: 56px; border-radius: 28px;
+                background: fpl.has-hover ? #f0f0f0 : #ffffff;
+                if AppState.playing: IcPause { width: 24px; height: 24px; color: #000000; }
+                if !AppState.playing: IcPlay { width: 24px; height: 24px; x: 17px; color: #000000; }
+                fpl := TouchArea { clicked => { AppState.toggle-play(); } }
+            }
+            IconBtn {
+                width: 40px; height: 56px; clicked => { AppState.next(); }
+                IcNext { width: 24px; height: 24px; color: parent.hovered ? #ffffff : #ffffffb3; }
+            }
+            IconBtn {
+                width: 40px; height: 56px; active: AppState.repeat-mode > 0;
+                clicked => { AppState.cycle-repeat(); }
+                IcRepeat { width: 24px; height: 24px; one: AppState.repeat-mode == 2; color: AppState.repeat-mode > 0 ? Theme.green : parent.hovered ? #ffffff : #ffffffb3; }
+            }
+        }
+        // right: lyrics, volume, exit (the last icon ends on the inset)
+        HorizontalLayout {
+            x: parent.width - self.preferred-width + 8px; y: 0px; width: self.preferred-width; height: 56px;
+            spacing: 8px;
+            IconBtn {
+                width: 40px; height: 56px;
+                clicked => { AppState.fs-lyrics = !AppState.fs-lyrics; AppState.fs-lyrics-toggled(); }
+                IcMic { width: 20px; height: 20px; color: AppState.fs-lyrics ? Theme.green : parent.hovered ? #ffffff : #ffffffb3; }
+            }
+            IconBtn {
+                width: 40px; height: 56px; clicked => { AppState.toggle-mute(); }
+                IcVolume {
+                    width: 20px; height: 20px; color: parent.hovered ? #ffffff : #ffffffb3;
+                    level: AppState.muted || AppState.volume <= 0.001 ? 0 : AppState.volume < 0.34 ? 1 : AppState.volume < 0.67 ? 2 : 3;
+                }
+            }
+            if root.width >= 1000px: VerticalLayout {
+                alignment: center;
+                Bar {
+                    width: 96px; height: 32px;
+                    value: AppState.muted ? 0 : AppState.volume; live: true;
+                    picked(v) => { AppState.set-volume(v); }
+                }
+            }
+            IconBtn {
+                width: 40px; height: 56px; clicked => { AppState.set-fullscreen(false); }
+                IcLine { width: 20px; height: 20px; d: Ico.full-exit; color: parent.hovered ? #ffffff : #ffffffb3; }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- mini player
+
+// The same window made small and kept on top: a square cover, the title and a progress bar.
+// The controls appear over the cover while the mouse is on the window.
+export component MiniView inherits Rectangle {
+    property <bool> hov: mv.has-hover || c1.hovered || c2.hovered || c3.hovered || c4.hovered || cp.has-hover || bx.hovered || bc.hovered || mb.active || lk.has-hover;
+    background: Theme.panel;
+    clip: true;
+    WindowMoveArea {
+        x: 0px; y: 0px; width: root.width; height: root.height;
+        mv := TouchArea { double-clicked => { AppState.set-mini(false); } }
+    }
+    Cover { x: 0px; y: 0px; width: root.width; height: self.width; source: AppState.np-cover; radius: 0px; }
+    Rectangle {
+        x: 0px; y: 0px; width: root.width; height: self.width;
+        opacity: root.hov ? 1 : 0;
+        animate opacity { duration: 150ms; }
+        background: @linear-gradient(180deg, #000000b3 0%, #00000040 35%, #00000040 55%, #000000d9 100%);
+    }
+    HorizontalLayout {
+        x: root.width - 80px; y: 8px; width: 72px; height: 32px;
+        spacing: 8px;
+        opacity: root.hov ? 1 : 0;
+        bx := IconBtn { clicked => { AppState.set-mini(false); } IcLine { d: Ico.window; color: #ffffff; } }
+        bc := IconBtn { clicked => { AppState.set-mini(false); } IcX { color: #ffffff; } }
+    }
+    HorizontalLayout {
+        x: (root.width - self.width) / 2; y: root.width - 64px; width: 4 * 32px + 48px + 4 * 12px; height: 48px;
+        spacing: 12px;
+        opacity: root.hov ? 1 : 0;
+        c1 := IconBtn { height: 48px; active: AppState.shuffle; clicked => { AppState.toggle-shuffle(); } IcShuffle { color: AppState.shuffle ? Theme.green : #ffffff; } }
+        c2 := IconBtn { height: 48px; clicked => { AppState.prev(); } IcPrev { color: #ffffff; } }
+        Rectangle {
+            width: 48px; border-radius: 24px; background: cp.has-hover ? #f0f0f0 : #ffffff;
+            if AppState.playing: IcPause { width: 20px; height: 20px; color: #000000; }
+            if !AppState.playing: IcPlay { width: 20px; height: 20px; x: 15px; color: #000000; }
+            cp := TouchArea { clicked => { AppState.toggle-play(); } }
+        }
+        c3 := IconBtn { height: 48px; clicked => { AppState.next(); } IcNext { color: #ffffff; } }
+        c4 := IconBtn { height: 48px; active: AppState.repeat-mode > 0; clicked => { AppState.cycle-repeat(); } IcRepeat { one: AppState.repeat-mode == 2; color: AppState.repeat-mode > 0 ? Theme.green : #ffffff; } }
+    }
+    Text {
+        x: 16px; y: root.width + 12px; width: root.width - 32px - 40px;
+        text: AppState.np-has ? AppState.np-title : "Çalan bir şey yok"; font-size: 16px; font-weight: 700; color: Theme.text; overflow: elide;
+    }
+    Text {
+        x: 16px; y: root.width + 35px; width: root.width - 32px - 40px;
+        text: AppState.np-artist; font-size: 14px; color: Theme.sub; overflow: elide;
+    }
+    if AppState.np-has: Rectangle {
+        x: root.width - 40px; y: root.width + 16px; width: 32px; height: 32px;
+        if AppState.np-liked: IcCheckCircle { }
+        if !AppState.np-liked: IcPlusCircle { color: lk.has-hover ? Theme.text : Theme.sub; }
+    }
+    lk := TouchArea {
+        x: root.width - 40px; y: root.width + 16px; width: 32px; height: 32px; enabled: AppState.np-has;
+        clicked => { AppState.like(AppState.np-uri, !AppState.np-liked); }
+    }
+    mb := Bar {
+        x: 16px; y: root.width + 64px; width: root.width - 32px; height: 16px;
+        value: AppState.progress; enabled: AppState.np-has;
+        picked(v) => { AppState.seek(v); }
+    }
+}

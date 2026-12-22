@@ -114,6 +114,7 @@ fn key_text(name: &str) -> Option<SharedString> {
         "home" => Key::Home,
         "end" => Key::End,
         "space" => return Some(" ".into()),
+        "f11" => Key::F11,
         _ => {
             let mut it = name.chars();
             let c = it.next()?;
@@ -146,11 +147,13 @@ fn press_key(ui: &AppWindow, spec: &str) -> String {
     "ok".into()
 }
 
-fn click(ui: &AppWindow, p: LogicalPosition) {
+fn click(ui: &AppWindow, p: LogicalPosition, button: PointerEventButton) {
     let w = ui.window();
+    // Events sent this way don't pass the window's own event hook.
+    crate::note_press(ui, p.x, p.y);
     w.dispatch_event(WindowEvent::PointerMoved { position: p });
-    w.dispatch_event(WindowEvent::PointerPressed { position: p, button: PointerEventButton::Left });
-    w.dispatch_event(WindowEvent::PointerReleased { position: p, button: PointerEventButton::Left });
+    w.dispatch_event(WindowEvent::PointerPressed { position: p, button });
+    w.dispatch_event(WindowEvent::PointerReleased { position: p, button });
 }
 
 fn snap(ui: &AppWindow, dir: &Path, name: &str) -> String {
@@ -174,6 +177,7 @@ fn call(ui: &AppWindow, name: &str, arg: &str) -> String {
         "login" => g.invoke_login(),
         "logout" => g.invoke_logout(),
         "home" => g.invoke_nav_home(),
+        "feature-save" => g.invoke_feature_save(),
         "back" => g.invoke_nav_back(),
         "forward" => g.invoke_nav_forward(),
         "open" => g.invoke_open_item(card(arg)),
@@ -212,10 +216,80 @@ fn call(ui: &AppWindow, name: &str, arg: &str) -> String {
             g.set_lib_query(arg.into());
             g.invoke_lib_changed();
         }
-        "lib-alpha" => {
-            g.set_lib_alpha(arg == "true");
+        "lib-sort" => {
+            g.set_lib_sort(arg.into());
             g.invoke_lib_changed();
         }
+        "lib-view" => {
+            g.set_lib_view(arg.parse().unwrap_or(1));
+            g.invoke_lib_changed();
+        }
+        "home-chip" => {
+            g.set_home_chip(arg.into());
+            g.invoke_home_chip_changed();
+        }
+        // "3", "3 ctrl", "5 shift", "-1" (clear)
+        "select" => {
+            let row = arg.split(' ').next().and_then(|r| r.parse().ok()).unwrap_or(-1);
+            g.invoke_page_select(row, arg.contains("ctrl"), arg.contains("shift"));
+        }
+        "page-query" => {
+            g.set_page_query(arg.into());
+            g.invoke_page_view_changed();
+        }
+        "page-sort" => g.invoke_page_sort_by(arg.into()),
+        "page-compact" => g.set_page_compact(arg == "true"),
+        "rec-add" => g.invoke_rec_add(arg.parse().unwrap_or(0)),
+        "rec-play" => g.invoke_rec_play(arg.parse().unwrap_or(0)),
+        "rec-refresh" => g.invoke_rec_refresh(),
+        "disco-tab" => g.set_disco_tab(arg.parse().unwrap_or(0)),
+        // Origin and row: "page 2", "search 0", "dialog 0".
+        "play-episode" | "open-episode" | "episode-menu" => {
+            let (origin, i) = arg.split_once(' ').unwrap_or((arg, "0"));
+            let i = i.parse().unwrap_or(0);
+            match name {
+                "play-episode" => g.invoke_play_episode(origin.into(), i),
+                "open-episode" => g.invoke_open_episode(origin.into(), i),
+                _ => {
+                    g.invoke_menu_at(300.0, 200.0, false, false);
+                    g.invoke_episode_menu(origin.into(), i);
+                }
+            }
+        }
+        "more-episodes" => g.invoke_more_episodes(),
+        "profile" => g.invoke_open_profile(),
+        "profile-range" => g.invoke_set_profile_range(arg.into()),
+        "browse" => g.invoke_open_browse(),
+        "tile" => g.invoke_open_tile(arg.parse().unwrap_or(0)),
+        "clear-searches" => g.invoke_clear_recent_searches(),
+        "remove-search" => g.invoke_remove_recent_search(arg.parse().unwrap_or(0)),
+        "feed" => g.invoke_open_feed(arg.into()),
+        "feed-filter" => {
+            g.set_feed_filter(arg.into());
+            g.invoke_feed_changed();
+        }
+        "feed-open" => g.invoke_feed_open(arg.parse().unwrap_or(0)),
+        "feed-play" => g.invoke_feed_play(arg.parse().unwrap_or(0)),
+        "feed-menu" => {
+            g.invoke_menu_at(300.0, 200.0, false, false);
+            g.invoke_feed_menu(arg.parse().unwrap_or(0));
+        }
+        "card-menu" => {
+            g.invoke_menu_at(300.0, 200.0, false, false);
+            g.invoke_card_menu(card(arg));
+        }
+        "menu-kind" => {
+            g.invoke_menu_at(500.0, 120.0, false, false);
+            g.set_menu_kind(arg.into());
+            g.set_menu_open(true);
+        }
+        "fullscreen" => g.invoke_set_fullscreen(arg != "false"),
+        "fs-lyrics" => {
+            g.set_fs_lyrics(arg != "false");
+            g.invoke_fs_lyrics_toggled();
+        }
+        "mini" => g.invoke_set_mini(arg != "false"),
+        "start-win" => g.invoke_set_start_win(arg != "false"),
         "lib-collapsed" => g.set_lib_collapsed(arg == "true"),
         "right" => g.set_right_mode(arg.into()),
         "update" => g.invoke_update_clicked(),
@@ -232,24 +306,22 @@ fn call(ui: &AppWindow, name: &str, arg: &str) -> String {
                 "search" => g.get_search_tracks(),
                 "queue" => g.get_queue_next(),
                 "recent" => g.get_recent_tracks(),
+                "recs" => g.get_page_recs(),
                 _ => g.get_page_tracks(),
             };
             let Some(item) = model.row_data(i) else { return format!("no item {i} in the {origin} list") };
-            g.set_menu_x(200.0);
-            g.set_menu_y(200.0);
+            g.invoke_menu_at(200.0, 200.0, false, false);
             g.invoke_track_menu(item, origin.into(), i as i32);
         }
         "page-menu" => {
-            g.set_menu_x(300.0);
-            g.set_menu_y(300.0);
+            g.invoke_menu_at(300.0, 300.0, false, false);
             g.invoke_page_menu();
         }
         "menu-action" => g.invoke_menu_action(arg.into()),
         "menu-close" => g.set_menu_open(false),
         "sleep-menu" => {
             g.set_menu_kind("sleep".into());
-            g.set_menu_x(900.0);
-            g.set_menu_y(700.0);
+            g.invoke_menu_at(900.0, 700.0, false, false);
             g.set_menu_open(true);
         }
         "page-save" => g.invoke_page_save(),
@@ -321,10 +393,36 @@ fn rows(ui: &AppWindow, which: &str) -> String {
         "page" => tracks_of(&g.get_page_tracks(), 60),
         "search" => tracks_of(&g.get_search_tracks(), 60),
         "queue" => tracks_of(&g.get_queue_next(), 60),
-        "sections" | "page-sections" | "search-sections" => {
+        "recs" => tracks_of(&g.get_page_recs(), 60),
+        "recent-searches" => cards_of(&g.get_recent_searches()),
+        "episodes" | "search-episodes" => {
+            let m = if which == "episodes" { g.get_page_episodes() } else { g.get_search_episodes() };
+            let mut s = String::new();
+            for (i, e) in m.iter().enumerate() {
+                let _ = writeln!(s, "  [{i}] {} | {} | {} | {} | liked={}", e.title, e.show, e.date, e.duration, e.liked);
+            }
+            s
+        }
+        "feed" => {
+            let mut s = String::new();
+            for (i, f) in g.get_feed_items().iter().enumerate() {
+                let _ = writeln!(s, "  [{i}] {:?} {} | {} | {} | {}", f.head, f.id, f.title, f.sub, f.meta);
+            }
+            s
+        }
+        "credits" => {
+            let mut s = String::new();
+            for c in g.get_credits().iter() {
+                let _ = writeln!(s, "  {:?} {} ({})", c.head, c.name, c.id);
+            }
+            s
+        }
+        "menu-tracks" => format!("{} {}", g.get_menu_count(), g.get_menu_item().title),
+        "sections" | "page-sections" | "search-sections" | "disco" => {
             let m = match which {
                 "sections" => g.get_sections(),
                 "page-sections" => g.get_page_sections(),
+                "disco" => g.get_page_disco(),
                 _ => g.get_search_sections(),
             };
             let mut s = String::new();
@@ -362,12 +460,39 @@ fn state(ui: &AppWindow, extra: &dyn Fn() -> String) -> String {
     let _ = writeln!(s, "view={} back={} forward={}", g.get_view(), g.get_can_back(), g.get_can_forward());
     let _ = writeln!(
         s,
-        "library={} filter={:?} query={:?} alpha={} collapsed={}",
+        "library={} filter={:?} query={:?} sort={} lib-view={} collapsed={}",
         g.get_library().row_count(),
         g.get_lib_filter(),
         g.get_lib_query(),
-        g.get_lib_alpha(),
+        g.get_lib_sort(),
+        g.get_lib_view(),
         g.get_lib_collapsed()
+    );
+    let _ = writeln!(
+        s,
+        "page kind={} sort={:?} desc={} query={:?} selected={} recs={:?}({}) episodes={} disco={}",
+        g.get_page_kind(),
+        g.get_page_sort(),
+        g.get_page_desc_order(),
+        g.get_page_query(),
+        g.get_page_sel_count(),
+        g.get_page_recs_state(),
+        g.get_page_recs().row_count(),
+        g.get_page_episodes().row_count(),
+        g.get_page_disco().row_count()
+    );
+    let _ = writeln!(
+        s,
+        "menu open={} kind={} count={} dialog={:?} feed={:?}({}) fullscreen={} mini={} np-episode={:?}",
+        g.get_menu_open(),
+        g.get_menu_kind(),
+        g.get_menu_count(),
+        g.get_dialog(),
+        g.get_feed_kind(),
+        g.get_feed_items().row_count(),
+        g.get_fullscreen(),
+        g.get_mini(),
+        g.get_np_episode()
     );
     let secs = g.get_sections();
     let titles: Vec<String> = (0..secs.row_count())
@@ -437,17 +562,17 @@ fn run(ui: &AppWindow, dir: &Path, line: &str, extra: &dyn Fn() -> String, app_c
         "wait" => return Step::Wait(rest.parse().unwrap_or(500)),
         "quit" => return Step::Quit,
         "snap" => snap(ui, dir, if rest.is_empty() { "snap.png" } else { rest }),
-        "click" => match pos(&args) {
+        "click" | "rclick" => match pos(&args) {
             Some(p) => {
-                click(ui, p);
+                click(ui, p, if cmd == "click" { PointerEventButton::Left } else { PointerEventButton::Right });
                 "ok".into()
             }
             None => "usage: click x y".into(),
         },
         "dbl" => match pos(&args) {
             Some(p) => {
-                click(ui, p);
-                click(ui, p);
+                click(ui, p, PointerEventButton::Left);
+                click(ui, p, PointerEventButton::Left);
                 "ok".into()
             }
             None => "usage: dbl x y".into(),
@@ -462,10 +587,11 @@ fn run(ui: &AppWindow, dir: &Path, line: &str, extra: &dyn Fn() -> String, app_c
         "scroll" => match (pos(&args), args.get(2).and_then(|d| d.parse::<f32>().ok())) {
             (Some(p), Some(dy)) => {
                 w.dispatch_event(WindowEvent::PointerMoved { position: p });
-                w.dispatch_event(WindowEvent::PointerScrolled { position: p, delta_x: 0.0, delta_y: dy });
+                let dx = args.get(3).and_then(|d| d.parse().ok()).unwrap_or(0.0);
+                w.dispatch_event(WindowEvent::PointerScrolled { position: p, delta_x: dx, delta_y: dy });
                 "ok".into()
             }
-            _ => "usage: scroll x y dy".into(),
+            _ => "usage: scroll x y dy [dx]".into(),
         },
         "type" => {
             for c in rest.chars() {

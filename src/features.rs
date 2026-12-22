@@ -121,6 +121,11 @@ fn argb_color(v: u32) -> Color {
     Color::from_argb_u8((v >> 24) as u8, (v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
+/// Whether the page is in the library: Spotify's answer or, until it arrives, the library list.
+fn page_saved(st: &State, p: &PageData) -> Option<bool> {
+    p.saved.or_else(|| st.playlists.iter().chain(&st.albums).chain(&st.artists).chain(&st.shows).any(|c| c.id == p.id).then_some(true))
+}
+
 impl App {
     // ------------------------------------------------------------ queue
 
@@ -195,6 +200,37 @@ impl App {
             app.render_np(ui);
             app.render_queue(ui);
         });
+    }
+
+    /// "Play next": right after the current track, in front of the tracks added earlier.
+    pub(crate) fn play_next(self: &Arc<Self>, tracks: Vec<Track>) {
+        if self.st().cur.is_none() {
+            self.add_to_queue(tracks);
+            return;
+        }
+        let n = tracks.len();
+        if n == 0 {
+            return;
+        }
+        {
+            let mut guard = self.st();
+            let st = &mut *guard;
+            let at = (st.qpos + 1).min(st.order.len());
+            for (k, t) in tracks.into_iter().enumerate() {
+                let i = st.queue.len();
+                st.queue.push(t);
+                st.order.insert(at + k, i);
+            }
+            st.uq += n;
+            if let Some(a) = st.auto_from.as_mut() {
+                if *a >= at {
+                    *a += n;
+                }
+            }
+        }
+        self.resend_if_loaded();
+        self.toast_any(if n == 1 { "Sonraki olarak çalınacak".to_string() } else { format!("{n} şarkı sonraki olarak çalınacak") });
+        self.ui_do(|app, ui| app.render_queue(ui));
     }
 
     /// Removes item `i` of the "Next in queue" list (the tracks the user added) from the queue.
@@ -280,7 +316,7 @@ impl App {
                 && st.repeat == 0
                 && !st.auto_busy
                 && !st.restored
-                && st.cur.is_some()
+                && st.cur.as_ref().is_some_and(|t| !t.uri.starts_with("spotify:episode:"))
                 && remaining <= 1
                 && st.auto_fail_at.is_none_or(|t| t.elapsed() > AUTO_RETRY);
             if ok {
@@ -383,57 +419,64 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------------ song radio
-
-    pub(crate) fn start_radio(self: &Arc<Self>, t: Track) {
-        let app = self.clone();
-        self.toast_any("Şarkı radyosu hazırlanıyor");
-        self.rt.spawn(async move {
-            let Some(session) = app.wait_session(Duration::from_secs(20)).await else {
-                app.toast_any("Spotify oturumu hazır değil; birazdan yeniden dene");
-                return;
-            };
-            match spot::radio_playlist(&session, &t.uri).await {
-                Ok(pid) => {
-                    let id = format!("playlist:{pid}");
-                    app.ui_do({
-                        let id = id.clone();
-                        move |app, ui| app.navigate(ui, Nav::Page(id))
-                    });
-                    app.play_item(id);
-                }
-                Err(e) => {
-                    log(format!("could not get the radio: {e:#}"));
-                    app.toast_any("Bu şarkı için radyo bulunamadı");
-                }
-            }
-        });
-    }
-
     // ------------------------------------------------------------ right-click menu
 
     /// The track the menu was opened on: the full track info is looked up from the row in the UI.
-    fn menu_track(&self, uri: &str) -> Option<Track> {
+    fn menu_track(&self, item: &TrackItem) -> Track {
+        let uri = item.uri.as_str();
         let st = self.st();
         st.find_track(uri)
             .or_else(|| st.recent_view.iter().find(|t| t.uri == uri).cloned())
             .or_else(|| st.recent_tracks.iter().find(|x| x.0.uri == uri).map(|x| x.0.clone()))
+            // If it isn't in a known list, it is built from the row's info (without cover and length).
+            .unwrap_or_else(|| Track {
+                uri: uri.to_string(),
+                id: uri.rsplit(':').next().unwrap_or("").to_string(),
+                title: item.title.to_string(),
+                artists: vec![(item.artist_id.to_string(), item.artist.to_string())],
+                album: item.album.to_string(),
+                album_id: item.album_id.to_string(),
+                ..Default::default()
+            })
     }
 
     pub(crate) fn open_track_menu(self: &Arc<Self>, ui: &AppWindow, item: TrackItem, origin: &str, index: i32) {
+        if item.uri.is_empty() {
+            return;
+        }
+        // Right-click on a selected row: the menu acts on the whole selection; on another row: only on that one.
+        let mut tracks = Vec::new();
+        if origin == "page" && index >= 0 {
+            let row = index as usize;
+            if !self.st().sel.contains(&row) {
+                self.page_select(ui, index, false, false);
+            }
+            tracks = self.selected_tracks();
+        }
+        if tracks.is_empty() {
+            tracks.push(self.menu_track(&item));
+        }
+        self.track_menu_for(ui, item, tracks, origin, index);
+    }
+
+    /// Opens the track menu for `tracks` (`item`: the row it was opened on).
+    pub(crate) fn track_menu_for(self: &Arc<Self>, ui: &AppWindow, item: TrackItem, tracks: Vec<Track>, origin: &str, index: i32) {
         let g = ui.global::<AppState>();
         let (own_playlist, queued, liked, playlists) = {
-            let st = self.st();
+            let mut st = self.st();
             let own_playlist = origin == "page"
                 && st.page_id.starts_with("playlist:")
                 && st.pages.get(&st.page_id).is_some_and(|p| self.is_own(&st, p));
             let queued = origin == "queue" && index >= 0 && (index as usize) < st.uq;
-            let liked = st.is_liked(item.uri.as_str());
+            let liked = tracks.iter().all(|t| st.is_liked(&t.uri));
             let playlists: Vec<Card> =
                 st.playlists.iter().filter(|c| c.owner_id == st.user.id && !st.user.id.is_empty()).cloned().collect();
+            st.menu_tracks = tracks.clone();
             (own_playlist, queued, liked, playlists)
         };
         g.set_menu_kind("track".into());
+        g.set_menu_episode(tracks.iter().any(|t| t.uri.starts_with("spotify:episode:")));
+        g.set_menu_count(tracks.len() as i32);
         g.set_menu_item(item);
         g.set_menu_origin(origin.into());
         g.set_menu_index(index);
@@ -455,79 +498,260 @@ impl App {
     pub(crate) fn menu_action(self: &Arc<Self>, ui: &AppWindow, action: &str) {
         let g = ui.global::<AppState>();
         g.set_menu_open(false);
-        if g.get_menu_kind().as_str() == "page" {
-            self.page_action(ui, action);
-            return;
+        match g.get_menu_kind().as_str() {
+            "page" => {
+                let id = self.st().page_id.clone();
+                self.item_action(ui, id, action);
+            }
+            "card" => {
+                let id = self.st().menu_card.as_ref().map(|c| c.id.clone()).unwrap_or_default();
+                self.item_action(ui, id, action);
+            }
+            "sleep" => self.set_sleep(action.parse().unwrap_or(0)),
+            "lib-sort" => {
+                g.set_lib_sort(action.into());
+                self.render_library(ui);
+            }
+            "page-sort" => match action {
+                "compact" | "list" => g.set_page_compact(action == "compact"),
+                other => {
+                    if let Some(key) = other.strip_prefix("sort:") {
+                        self.page_sort_by(ui, key);
+                    }
+                }
+            },
+            _ => self.track_action(ui, action),
         }
-        if g.get_menu_kind().as_str() == "sleep" {
-            self.set_sleep(action.parse().unwrap_or(0));
-            return;
-        }
-        let item = g.get_menu_item();
-        let uri = item.uri.to_string();
-        // If it isn't in a known list, it is built from the row's info (without cover and length).
-        let t = self.menu_track(&uri).or_else(|| {
-            (!uri.is_empty()).then(|| Track {
-                uri: uri.clone(),
-                id: uri.rsplit(':').next().unwrap_or("").to_string(),
-                title: item.title.to_string(),
-                artists: vec![(item.artist_id.to_string(), item.artist.to_string())],
-                album: item.album.to_string(),
-                album_id: item.album_id.to_string(),
-                ..Default::default()
-            })
-        });
+    }
+
+    fn track_action(self: &Arc<Self>, ui: &AppWindow, action: &str) {
+        let g = ui.global::<AppState>();
+        let tracks = self.st().menu_tracks.clone();
+        let Some(first) = tracks.first().cloned() else { return };
+        let uris: Vec<String> = tracks.iter().map(|t| t.uri.clone()).collect();
         match action {
-            "queue" => {
-                if let Some(t) = t {
-                    self.add_to_queue(vec![t]);
-                }
-            }
+            "next" => self.play_next(tracks),
+            "queue" => self.add_to_queue(tracks),
             "remove-queue" => self.remove_queued(g.get_menu_index().max(0) as usize),
-            "radio" => {
-                if let Some(t) = t {
-                    self.start_radio(t);
-                }
-            }
+            "radio" => self.open_radio(first.uri.clone(), String::new(), false),
             "artist" => {
-                if !item.artist_id.is_empty() {
-                    self.navigate(ui, Nav::Page(format!("artist:{}", item.artist_id)));
+                let id = first.artist_id();
+                if id.contains(':') {
+                    self.navigate(ui, Nav::Page(id)); // an episode's podcast
+                } else if !id.is_empty() {
+                    self.navigate(ui, Nav::Page(format!("artist:{id}")));
                 }
             }
             "album" => {
-                if !item.album_id.is_empty() {
-                    self.navigate(ui, Nav::Page(format!("album:{}", item.album_id)));
+                if !first.album_id.is_empty() {
+                    self.navigate(ui, Nav::Page(format!("album:{}", first.album_id)));
                 }
             }
+            "credits" => self.open_credits(ui, first),
             "like" => {
-                let liked = self.st().is_liked(&uri);
-                self.like(ui, uri, !liked);
+                let liked = {
+                    let st = self.st();
+                    uris.iter().all(|u| st.is_liked(u))
+                };
+                self.like_many(ui, uris, !liked);
             }
             "copy" => {
-                let ok = copy_text(self.debug.as_deref(), &spotify_link(&uri));
+                let ok = copy_text(self.debug.as_deref(), &spotify_link(&first.uri));
                 self.toast(ui, if ok { "Bağlantı panoya kopyalandı" } else { "Bağlantı kopyalanamadı" });
             }
             "remove-playlist" => {
                 let pid = self.st().page_id.strip_prefix("playlist:").map(String::from);
                 if let Some(pid) = pid {
-                    self.remove_from_playlist(pid, uri);
+                    self.remove_from_playlist(pid, uris);
                 }
             }
             "new-playlist" => {
-                if let Some(t) = t {
-                    self.create_playlist(Some(t.title.clone()), vec![t.uri]);
-                }
+                let name = (tracks.len() == 1).then(|| first.title.clone());
+                self.create_playlist(name, uris);
             }
             other => {
                 if let Some(pid) = other.strip_prefix("playlist:") {
-                    self.add_uris_to_playlist(pid.to_string(), vec![uri]);
+                    self.add_uris_to_playlist(pid.to_string(), uris);
                 }
             }
         }
     }
 
+    /// Right-click on a card, a library row or a shortcut.
+    pub(crate) fn open_card_menu(self: &Arc<Self>, ui: &AppWindow, id: &str) {
+        let g = ui.global::<AppState>();
+        if let Some(rest) = id.strip_prefix("track:") {
+            if let Some(t) = self.card_track(id, rest) {
+                let item = with_ui(|u| track_items(u, std::slice::from_ref(&t), &[], true, 0..1, 0).remove(0));
+                if let Some(item) = item {
+                    self.track_menu_for(ui, item, vec![t], "card", -1);
+                }
+            }
+            return;
+        }
+        if let Some(ep) = id.strip_prefix("episode:") {
+            if let Some(e) = self.find_episode(ep) {
+                self.episode_menu_for(ui, e);
+            }
+            return;
+        }
+        let (card, kind, own, saved, public, pinned) = {
+            let mut st = self.st();
+            let card = if id == LIKED { liked_card(st.liked_total) } else { st.known.get(id).cloned().unwrap_or_default() };
+            if card.id.is_empty() {
+                return;
+            }
+            let kind = id.split(':').next().unwrap_or("").to_string();
+            let own = kind == "playlist" && !st.user.id.is_empty() && card.owner_id == st.user.id;
+            let in_library = st.playlists.iter().chain(&st.albums).chain(&st.artists).chain(&st.shows).any(|c| c.id == id);
+            st.menu_card = Some(card.clone());
+            let pinned = st.pins.iter().any(|p| p == id);
+            (card.clone(), kind, own, in_library, own.then_some(card.public).flatten(), pinned)
+        };
+        let item = with_ui(|u| card_items(u, std::slice::from_ref(&card), IMG_S, 1).remove(0)).unwrap_or_default();
+        g.set_menu_kind("card".into());
+        g.set_menu_card(item);
+        g.set_menu_card_kind(kind.as_str().into());
+        g.set_menu_own_playlist(own);
+        g.set_menu_saved(saved as i32);
+        g.set_menu_public(public.map_or(-1, |p| p as i32));
+        g.set_menu_pinned(pinned);
+        g.set_menu_open(true);
+    }
+
+    pub(crate) fn open_page_menu(self: &Arc<Self>, ui: &AppWindow) {
+        let (own, public, pinned) = {
+            let st = self.st();
+            let p = st.pages.get(&st.page_id);
+            let own = p.is_some_and(|p| self.is_own(&st, p));
+            (own, p.and_then(|p| p.public).filter(|_| own), st.pins.contains(&st.page_id))
+        };
+        let g = ui.global::<AppState>();
+        g.set_menu_kind("page".into());
+        g.set_menu_own_playlist(own);
+        g.set_menu_public(public.map_or(-1, |p| p as i32));
+        g.set_menu_pinned(pinned);
+        g.set_menu_open(true);
+    }
+
+    /// An action of the page's "…" menu or of a card's menu on the playlist, album, artist or podcast `id`.
+    fn item_action(self: &Arc<Self>, ui: &AppWindow, id: String, action: &str) {
+        if id.is_empty() {
+            return;
+        }
+        let g = ui.global::<AppState>();
+        match action {
+            "play" => self.play_item(id),
+            "next" | "queue" => {
+                let (app, next) = (self.clone(), action == "next");
+                self.rt.spawn(async move {
+                    match app.item_tracks(&id).await {
+                        Ok(tracks) if tracks.is_empty() => app.toast_any("Burada sıraya eklenecek şarkı yok"),
+                        Ok(tracks) if next => app.play_next(tracks),
+                        Ok(tracks) => app.add_to_queue(tracks),
+                        Err(e) => app.toast_any(format!("Sıraya eklenemedi: {e}")),
+                    }
+                });
+            }
+            "radio" => {
+                if let Some(uri) = page_uri(&id) {
+                    self.open_radio(uri, String::new(), false);
+                }
+            }
+            "save" => {
+                let saved = {
+                    let st = self.st();
+                    st.playlists.iter().chain(&st.albums).chain(&st.artists).chain(&st.shows).any(|c| c.id == id)
+                };
+                self.save_item(ui, id, !saved);
+            }
+            "copy" => {
+                let ok = page_uri(&id).is_some_and(|u| copy_text(self.debug.as_deref(), &spotify_link(&u)));
+                self.toast(ui, if ok { "Bağlantı panoya kopyalandı" } else { "Bağlantı kopyalanamadı" });
+            }
+            "edit" | "delete" => {
+                let (title, desc) = {
+                    let mut st = self.st();
+                    st.dialog_id = id.clone();
+                    match (st.pages.get(&id), st.known.get(&id)) {
+                        (Some(p), _) => (p.title.clone(), p.desc.clone()),
+                        (None, Some(c)) => (c.title.clone(), c.desc.clone()),
+                        _ => return,
+                    }
+                };
+                g.set_dialog_name(title.as_str().into());
+                g.set_dialog_desc(desc.as_str().into());
+                g.set_dialog(action.into());
+            }
+            "public" => self.toggle_public(id),
+            "pin" => {
+                let pinned = {
+                    let mut st = self.st();
+                    let was = st.pins.iter().position(|p| *p == id);
+                    match was {
+                        Some(i) => {
+                            st.pins.remove(i);
+                        }
+                        None => st.pins.push(id),
+                    }
+                    was.is_none()
+                };
+                self.render_library(ui);
+                self.toast(ui, if pinned { "Kitaplığın en üstüne sabitlendi" } else { "Sabitleme kaldırıldı" });
+            }
+            _ => {}
+        }
+    }
+
+    /// All songs of a playlist, album, artist or liked songs; waits until a long list has fully arrived.
+    async fn item_tracks(self: &Arc<Self>, id: &str) -> Result<Vec<Track>> {
+        self.ensure_page(id).await?;
+        for _ in 0..300 {
+            let (tracks, busy) = {
+                let st = self.st();
+                let Some(p) = st.pages.get(id) else { return Ok(Vec::new()) };
+                (p.tracks.clone(), p.busy)
+            };
+            if !busy {
+                return Ok(tracks);
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        Err(anyhow!("liste zamanında yüklenemedi"))
+    }
+
+    fn toggle_public(self: &Arc<Self>, id: String) {
+        let app = self.clone();
+        self.rt.spawn(async move {
+            let Some(pid) = id.strip_prefix("playlist:") else { return };
+            let now = {
+                let st = app.st();
+                st.pages.get(&id).and_then(|p| p.public).or_else(|| st.known.get(&id).and_then(|c| c.public)).unwrap_or(false)
+            };
+            let Some(api) = app.ensure_modify().await else { return };
+            match api.set_public(pid, !now).await {
+                Ok(()) => {
+                    {
+                        let mut st = app.st();
+                        for c in st.playlists.iter_mut().filter(|c| c.id == id) {
+                            c.public = Some(!now);
+                        }
+                        if let Some(c) = st.known.get_mut(&id) {
+                            c.public = Some(!now);
+                        }
+                        if let Some(p) = st.pages.get_mut(&id) {
+                            p.public = Some(!now);
+                        }
+                    }
+                    app.toast_any(if now { "Liste artık gizli" } else { "Liste artık herkese açık" });
+                }
+                Err(e) => app.toast_any(format!("Değiştirilemedi: {e}")),
+            }
+        });
+    }
+
     /// Asks once for the playlist editing scopes (added later) if they are missing.
-    async fn ensure_modify(self: &Arc<Self>) -> Option<Arc<Api>> {
+    pub(crate) async fn ensure_modify(self: &Arc<Self>) -> Option<Arc<Api>> {
         let api = self.api()?;
         if api.has_scopes(api::MODIFY_SCOPES).await {
             return Some(api);
@@ -572,19 +796,24 @@ impl App {
         });
     }
 
-    fn remove_from_playlist(self: &Arc<Self>, pid: String, uri: String) {
+    fn remove_from_playlist(self: &Arc<Self>, pid: String, uris: Vec<String>) {
         let app = self.clone();
         self.rt.spawn(async move {
             let Some(api) = app.ensure_modify().await else { return };
-            match api.remove_from_playlist(&pid, &uri).await {
+            match api.remove_from_playlist(&pid, &uris).await {
                 Ok(()) => {
                     let id = format!("playlist:{pid}");
+                    let n = uris.len();
                     app.page_update(&id, |p| {
-                        p.tracks.retain(|t| t.uri != uri);
-                        p.total = p.total.saturating_sub(1);
+                        let before = p.tracks.len();
+                        p.tracks.retain(|t| !uris.contains(&t.uri));
+                        p.total = p.total.saturating_sub((before - p.tracks.len()) as u32);
                     });
-                    app.ui_do(move |app, ui| app.sync_page(ui, &id));
-                    app.toast_any("Bu çalma listesinden kaldırıldı");
+                    app.toast_any(if n == 1 {
+                        "Bu çalma listesinden kaldırıldı".to_string()
+                    } else {
+                        format!("{n} şarkı bu çalma listesinden kaldırıldı")
+                    });
                 }
                 Err(e) => app.toast_any(format!("Kaldırılamadı: {e}")),
             }
@@ -650,14 +879,20 @@ impl App {
     pub(crate) fn page_save(self: &Arc<Self>, ui: &AppWindow) {
         let (id, saved) = {
             let st = self.st();
-            let saved = st.pages.get(&st.page_id).and_then(|p| p.saved).unwrap_or(false);
+            let saved = st.pages.get(&st.page_id).and_then(|p| page_saved(&st, p)).unwrap_or(false);
             (st.page_id.clone(), saved)
         };
+        self.save_item(ui, id, !saved);
+    }
+
+    /// Adds the album, playlist, artist or podcast to the library (follows it) or removes it.
+    pub(crate) fn save_item(self: &Arc<Self>, ui: &AppWindow, id: String, want: bool) {
         let Some(uri) = page_uri(&id) else { return };
-        let want = !saved;
         // Show it right away; undo it if Spotify refuses.
         self.page_update(&id, |p| p.saved = Some(want));
-        ui.global::<AppState>().set_page_saved(want);
+        if self.st().page_id == id {
+            ui.global::<AppState>().set_page_saved(want);
+        }
         let app = self.clone();
         self.rt.spawn(async move {
             let needs_follow = uri.starts_with("spotify:artist:") || uri.starts_with("spotify:playlist:");
@@ -671,6 +906,8 @@ impl App {
                     let msg = match (uri.split(':').nth(1).unwrap_or(""), want) {
                         ("artist", true) => "Sanatçı takip ediliyor",
                         ("artist", false) => "Sanatçı takipten çıkarıldı",
+                        ("show", true) => "Podcast takip ediliyor",
+                        ("show", false) => "Podcast takipten çıkarıldı",
                         (_, true) => "Kitaplığına eklendi",
                         (_, false) => "Kitaplığından kaldırıldı",
                     };
@@ -692,53 +929,6 @@ impl App {
         });
     }
 
-    pub(crate) fn open_page_menu(self: &Arc<Self>, ui: &AppWindow) {
-        let own = {
-            let st = self.st();
-            st.pages.get(&st.page_id).is_some_and(|p| self.is_own(&st, p))
-        };
-        let g = ui.global::<AppState>();
-        g.set_menu_kind("page".into());
-        g.set_menu_own_playlist(own);
-        g.set_menu_open(true);
-    }
-
-    fn page_action(self: &Arc<Self>, ui: &AppWindow, action: &str) {
-        let (id, tracks, title, desc) = {
-            let st = self.st();
-            let p = st.pages.get(&st.page_id);
-            (
-                st.page_id.clone(),
-                p.map(|p| p.tracks.clone()).unwrap_or_default(),
-                p.map(|p| p.title.clone()).unwrap_or_default(),
-                p.map(|p| p.desc.clone()).unwrap_or_default(),
-            )
-        };
-        let g = ui.global::<AppState>();
-        match action {
-            "queue" => self.add_to_queue(tracks),
-            "copy" => {
-                let ok = page_uri(&id).is_some_and(|u| copy_text(self.debug.as_deref(), &spotify_link(&u)));
-                self.toast(ui, if ok { "Bağlantı panoya kopyalandı" } else { "Bağlantı kopyalanamadı" });
-            }
-            "edit" => {
-                g.set_dialog_name(title.as_str().into());
-                g.set_dialog_desc(desc.as_str().into());
-                g.set_dialog("edit".into());
-            }
-            "delete" => {
-                g.set_dialog_name(title.as_str().into());
-                g.set_dialog("delete".into());
-            }
-            "radio" => {
-                if let Some(t) = tracks.first().cloned() {
-                    self.start_radio(t);
-                }
-            }
-            _ => {}
-        }
-    }
-
     /// "Save" or "Delete" in the edit / delete dialog.
     pub(crate) fn dialog_ok(self: &Arc<Self>, ui: &AppWindow) {
         let g = ui.global::<AppState>();
@@ -751,7 +941,7 @@ impl App {
             return;
         }
         g.set_dialog("".into());
-        let id = self.st().page_id.clone();
+        let id = self.st().dialog_id.clone();
         let Some(pid) = id.strip_prefix("playlist:").map(String::from) else { return };
         let app = self.clone();
         match kind.as_str() {
@@ -768,9 +958,11 @@ impl App {
                                 let mut st = app.st();
                                 for c in st.playlists.iter_mut().filter(|c| c.id == id) {
                                     c.title = name.clone();
+                                    c.desc = desc.clone();
                                 }
                                 if let Some(c) = st.known.get_mut(&id) {
                                     c.title = name.clone();
+                                    c.desc = desc.clone();
                                 }
                             }
                             app.ui_do(move |app, ui| {
@@ -790,9 +982,11 @@ impl App {
                         Ok(()) => {
                             app.st().playlists.retain(|c| c.id != id);
                             app.toast_any("Kitaplığından silindi");
-                            app.ui_do(|app, ui| {
+                            app.ui_do(move |app, ui| {
                                 app.render_library(ui);
-                                app.navigate(ui, Nav::Home);
+                                if app.st().page_id == id && ui.global::<AppState>().get_view().as_str() == "page" {
+                                    app.navigate(ui, Nav::Home);
+                                }
                             });
                         }
                         Err(e) => app.toast_any(format!("Silinemedi: {e}")),
@@ -848,13 +1042,13 @@ impl App {
     /// State of the save / follow / "…" buttons in the page header.
     pub(crate) fn page_flags(&self, ui: &AppWindow, p: &PageData) {
         let g = ui.global::<AppState>();
-        let own = {
+        let (own, saved) = {
             let st = self.st();
-            self.is_own(&st, p)
+            (self.is_own(&st, p), page_saved(&st, p))
         };
         g.set_page_own(own);
-        g.set_page_can_save(!own && p.saved.is_some() && page_uri(&p.id).is_some());
-        g.set_page_saved(p.saved.unwrap_or(false));
+        g.set_page_can_save(!own && saved.is_some() && page_uri(&p.id).is_some());
+        g.set_page_saved(saved.unwrap_or(false));
         g.set_page_bio(p.bio.as_str().into());
     }
 
@@ -960,7 +1154,8 @@ impl App {
     /// The line being sung (for time-synced lyrics): called from `tick`.
     pub(crate) fn lyrics_tick(&self, ui: &AppWindow) {
         let g = ui.global::<AppState>();
-        if g.get_view().as_str() != "lyrics" || g.get_lyrics_state().as_str() != "ready" || !g.get_lyrics_synced() {
+        let open = g.get_view().as_str() == "lyrics" || (g.get_fullscreen() && g.get_fs_lyrics());
+        if !open || g.get_lyrics_state().as_str() != "ready" || !g.get_lyrics_synced() {
             return;
         }
         let pos = self.st().position() as i32 + 250;
@@ -1232,7 +1427,7 @@ impl App {
             if !cards.is_empty() {
                 let mut secs = app.st().pages.get(&id).map(|p| p.sections.clone()).unwrap_or_default();
                 secs.retain(|(t, _)| t != "Hayranların beğendikleri");
-                secs.push(("Hayranların beğendikleri".into(), cards));
+                secs.insert(0, ("Hayranların beğendikleri".into(), cards));
                 app.set_page_sections(&id, secs);
             }
             app.ui_do(move |app, ui| {
@@ -1247,7 +1442,7 @@ impl App {
 /// The Spotify address of the page that can be saved/followed (liked songs and one's own playlists
 /// are not filtered out; for one's own playlist the UI doesn't show the button anyway).
 pub(crate) fn page_uri(id: &str) -> Option<String> {
-    for kind in ["album", "artist", "playlist"] {
+    for kind in ["album", "artist", "playlist", "show"] {
         if let Some(x) = id.strip_prefix(&format!("{kind}:")) {
             return Some(format!("spotify:{kind}:{x}"));
         }

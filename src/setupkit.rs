@@ -113,6 +113,24 @@ pub fn installed() -> Option<Installed> {
 
 pub fn unregister() {
     sys::delete_key(UNINSTALL_KEY);
+    let _ = set_autostart(None);
+}
+
+const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+
+/// "Start with Windows": the program to start (`None` turns it off). Only this app's own value is touched.
+pub fn set_autostart(exe: Option<&Path>) -> Result<(), String> {
+    match exe {
+        Some(p) => sys::write_key(RUN_KEY, &[(APP, Val::Str(format!("\"{}\"", p.display())))]),
+        None => {
+            sys::delete_value(RUN_KEY, APP);
+            Ok(())
+        }
+    }
+}
+
+pub fn autostart() -> bool {
+    sys::read_str(RUN_KEY, APP).is_some()
 }
 
 pub enum Val {
@@ -229,6 +247,7 @@ mod sys {
             len: *mut u32,
         ) -> i32;
         fn RegDeleteTreeW(key: Hkey, sub: *const u16) -> i32;
+        fn RegDeleteKeyValueW(key: Hkey, sub: *const u16, value: *const u16) -> i32;
         fn RegCloseKey(key: Hkey) -> i32;
     }
 
@@ -397,6 +416,15 @@ mod sys {
         }
     }
 
+    /// Deletes a single value; the key and its other values stay.
+    pub fn delete_value(sub: &str, value: &str) {
+        let (sub_w, val_w) = (wide(sub), wide(value));
+        // SAFETY: two null-terminated names; if the value doesn't exist the function just returns an error.
+        unsafe {
+            RegDeleteKeyValueW(hkcu(), sub_w.as_ptr(), val_w.as_ptr());
+        }
+    }
+
     pub fn known_folder(id: &Guid) -> Option<PathBuf> {
         // SAFETY: the returned string is freed with CoTaskMemFree; it must be freed on failure too.
         unsafe {
@@ -445,6 +473,7 @@ mod sys {
         None
     }
     pub fn delete_key(_sub: &str) {}
+    pub fn delete_value(_sub: &str, _value: &str) {}
     pub fn known_folder(_id: &Guid) -> Option<PathBuf> {
         None
     }

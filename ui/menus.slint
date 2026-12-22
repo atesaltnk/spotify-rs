@@ -1,0 +1,599 @@
+// Context menus and dialogs. Sizes were measured in Spotify: 32 px items, 8 px padding, 16 px icons.
+
+import {
+    Theme, IcChevronRight, IcX, IcPlusCircle, IcCheckCircle, IcLine, Ico
+} from "icons.slint";
+import { AppState } from "state.slint";
+import { Title, Link, IconBtn, PillButton, ScrollFrame, Cover, FocusKeeper } from "parts.slint";
+
+export component MenuPanel inherits Rectangle {
+    background: Theme.elevated;
+    border-radius: 8px;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 16px;
+    drop-shadow-color: #00000099;
+}
+
+export component MenuItem inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> icons: true; // keep the icon column free even if there is no icon
+    in property <bool> arrow;
+    in property <bool> selected;
+    in property <bool> enabled: true;
+    callback clicked;
+    callback entered;
+    property <length> tx: root.icons ? 40px : 12px;
+    property <length> end: root.arrow || root.selected ? 40px : 12px;
+    height: 32px;
+    min-width: root.tx + mt.preferred-width + root.end;
+    border-radius: 6px;
+    background: mi.has-hover && root.enabled ? #ffffff1a : #ffffff00;
+    if root.icon != "": IcLine {
+        x: 12px; d: root.icon; color: root.enabled ? Theme.sub : Theme.dim;
+    }
+    mt := Text {
+        x: root.tx; width: max(0px, root.width - root.tx - root.end); height: root.height;
+        text: root.text; font-size: 14px; overflow: elide; vertical-alignment: center;
+        color: root.selected ? Theme.green : root.enabled ? Theme.text : Theme.sub;
+    }
+    if root.arrow: IcChevronRight { x: root.width - 28px; color: Theme.sub; }
+    if root.selected: IcLine { x: root.width - 28px; d: Ico.check; color: Theme.green; thickness: 1.8px; }
+    mi := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+        changed has-hover => {
+            if self.has-hover {
+                root.entered();
+            }
+        }
+    }
+}
+
+export component MenuSep inherits Rectangle {
+    height: 17px;
+    Rectangle { x: 8px; y: 8px; width: root.width - 16px; height: 1px; background: #ffffff1a; }
+}
+
+component MenuHead inherits Rectangle {
+    in property <string> text;
+    height: 32px;
+    min-width: mh.preferred-width + 24px;
+    mh := Text {
+        x: 12px; y: 0px; width: root.width - 24px; height: 100%;
+        text: root.text; color: Theme.sub; font-size: 12px; font-weight: 700;
+        vertical-alignment: center; overflow: elide;
+    }
+}
+
+// Library view selector: compact list, list, compact grid, grid.
+component ViewPick inherits Rectangle {
+    in property <string> icon;
+    in property <bool> on;
+    callback clicked;
+    width: 48px;
+    height: 32px;
+    border-radius: 6px;
+    background: root.on ? #ffffff1a : (vp.has-hover ? #ffffff0f : #ffffff00);
+    IcLine { d: root.icon; color: root.on ? Theme.green : vp.has-hover ? Theme.text : Theme.sub; }
+    vp := TouchArea { clicked => { root.clicked(); } }
+}
+
+// Track, page, card, sort, user and sleep timer menu.
+export component ContextMenu inherits MenuPanel {
+    in property <length> room-right: 1000px;
+    property <bool> sub;
+    property <string> k: AppState.menu-kind;
+    property <bool> track: root.k == "track";
+    property <bool> one: AppState.menu-count <= 1;
+    property <bool> song: root.track && root.one && !AppState.menu-episode;
+    property <bool> page: root.k == "page";
+    property <bool> card: root.k == "card";
+    property <string> ck: AppState.menu-card-kind;
+    property <bool> sleep: root.k == "sleep";
+    property <bool> libsort: root.k == "lib-sort";
+    property <bool> pagesort: root.k == "page-sort";
+    property <bool> user: root.k == "user";
+    property <bool> has-tracks: AppState.page-tracks.length > 0;
+    width: root.libsort || (root.pagesort && AppState.page-can-sort) ? 216px : root.pagesort ? 160px : clamp(cl.preferred-width, 196px, 350px);
+    height: cl.preferred-height;
+    TouchArea { }
+    cl := VerticalLayout {
+        padding: 8px;
+
+        // ---- track
+        if root.track: MenuItem {
+            text: "Çalma listesine ekle"; icon: Ico.plus; arrow: true;
+            clicked => { root.sub = !root.sub; }
+            entered => { root.sub = true; }
+        }
+        if root.track && AppState.menu-own-playlist: MenuItem {
+            text: "Bu çalma listesinden kaldır"; icon: Ico.trash;
+            entered => { root.sub = false; }
+            clicked => { AppState.menu-action("remove-playlist"); }
+        }
+        if root.track: MenuItem {
+            text: AppState.menu-episode ? (AppState.menu-liked ? "Bölümlerinden kaldır" : "Bölümlerine kaydet")
+                : AppState.menu-liked ? "Beğenilen Şarkılar'dan kaldır" : "Beğenilen Şarkılar'a kaydet";
+            icon: AppState.menu-liked ? Ico.check-circle : Ico.plus-circle;
+            entered => { root.sub = false; }
+            clicked => { AppState.menu-action("like"); }
+        }
+        if root.track: MenuItem {
+            text: "Sonraki olarak çal"; icon: Ico.play-next;
+            entered => { root.sub = false; }
+            clicked => { AppState.menu-action("next"); }
+        }
+        if root.track: MenuItem {
+            text: "Sıraya ekle"; icon: Ico.queue;
+            entered => { root.sub = false; }
+            clicked => { AppState.menu-action("queue"); }
+        }
+        if root.track && AppState.menu-queued: MenuItem {
+            text: "Sıradan kaldır"; icon: Ico.minus-circle;
+            entered => { root.sub = false; }
+            clicked => { AppState.menu-action("remove-queue"); }
+        }
+        if root.track && root.one: MenuSep { }
+        if root.song: MenuItem {
+            text: "Şarkı radyosuna git"; icon: Ico.radio;
+            entered => { root.sub = false; }
+            clicked => { AppState.menu-action("radio"); }
+        }
+        if root.track && root.one && AppState.menu-item.artist-id != "": MenuItem {
+            text: AppState.menu-episode ? "Podcast'e git" : "Sanatçıya git";
+            icon: AppState.menu-episode ? Ico.podcast : Ico.user;
+            entered => { root.sub = false; }
+            clicked => { AppState.menu-action("artist"); }
+        }
+        if root.song && AppState.menu-item.album-id != "": MenuItem {
+            text: "Albüme git"; icon: Ico.album;
+            entered => { root.sub = false; }
+            clicked => { AppState.menu-action("album"); }
+        }
+        if root.song: MenuItem {
+            text: "Katkıda bulunanları görüntüle"; icon: Ico.credits;
+            entered => { root.sub = false; }
+            clicked => { AppState.menu-action("credits"); }
+        }
+        if root.track && root.one: MenuSep { }
+        if root.track && root.one: MenuItem {
+            text: AppState.menu-episode ? "Bölüm bağlantısını kopyala" : "Şarkı bağlantısını kopyala"; icon: Ico.link;
+            entered => { root.sub = false; }
+            clicked => { AppState.menu-action("copy"); }
+        }
+
+        // ---- page
+        if root.page && root.has-tracks: MenuItem {
+            text: "Sonraki olarak çal"; icon: Ico.play-next;
+            clicked => { AppState.menu-action("next"); }
+        }
+        if root.page && root.has-tracks: MenuItem {
+            text: "Sıraya ekle"; icon: Ico.queue;
+            clicked => { AppState.menu-action("queue"); }
+        }
+        if root.page && root.has-tracks && AppState.page-kind != "liked" && AppState.page-kind != "mix": MenuItem {
+            text: "Radyoya git"; icon: Ico.radio;
+            clicked => { AppState.menu-action("radio"); }
+        }
+        if root.page && AppState.page-can-save && !AppState.page-own: MenuItem {
+            text: AppState.page-kind == "artist" || AppState.page-kind == "show" ? (AppState.page-saved ? "Takibi bırak" : "Takip et")
+                : AppState.page-saved ? "Kitaplığından kaldır" : "Kitaplığına ekle";
+            icon: AppState.page-saved ? Ico.check-circle : Ico.plus-circle;
+            clicked => {
+                AppState.menu-open = false;
+                AppState.page-save();
+            }
+        }
+        if root.page && AppState.page-own: MenuSep { }
+        if root.page && AppState.page-own: MenuItem {
+            text: "Ayrıntıları düzenle"; icon: Ico.pencil;
+            clicked => { AppState.menu-action("edit"); }
+        }
+        if root.page && AppState.page-own && AppState.menu-public >= 0: MenuItem {
+            text: AppState.menu-public == 1 ? "Gizli yap" : "Herkese açık yap";
+            icon: AppState.menu-public == 1 ? Ico.lock : Ico.globe;
+            clicked => { AppState.menu-action("public"); }
+        }
+        if root.page && AppState.page-own: MenuItem {
+            text: "Sil"; icon: Ico.trash;
+            clicked => { AppState.menu-action("delete"); }
+        }
+        if root.page && AppState.page-kind != "liked" && AppState.page-kind != "mix": MenuSep { }
+        if root.page && AppState.page-kind != "liked" && (AppState.page-own || AppState.page-saved): MenuItem {
+            text: AppState.menu-pinned ? "Sabitlemeyi kaldır" : "Kitaplığın en üstüne sabitle"; icon: Ico.pin;
+            clicked => { AppState.menu-action("pin"); }
+        }
+        if root.page && AppState.page-kind != "liked" && AppState.page-kind != "mix": MenuItem {
+            text: "Bağlantıyı kopyala"; icon: Ico.link;
+            clicked => { AppState.menu-action("copy"); }
+        }
+
+        // ---- card and library row
+        if root.card: MenuItem {
+            text: "Çal"; icon: Ico.play;
+            clicked => { AppState.menu-action("play"); }
+        }
+        if root.card && root.ck != "artist" && root.ck != "show" && root.ck != "radio": MenuItem {
+            text: "Sonraki olarak çal"; icon: Ico.play-next;
+            clicked => { AppState.menu-action("next"); }
+        }
+        if root.card && root.ck != "artist" && root.ck != "show" && root.ck != "radio": MenuItem {
+            text: "Sıraya ekle"; icon: Ico.queue;
+            clicked => { AppState.menu-action("queue"); }
+        }
+        if root.card && (root.ck == "artist" || root.ck == "album" || root.ck == "playlist"): MenuItem {
+            text: "Radyoya git"; icon: Ico.radio;
+            clicked => { AppState.menu-action("radio"); }
+        }
+        if root.card && !AppState.menu-own-playlist && AppState.menu-saved >= 0 && root.ck != "liked" && root.ck != "radio" && root.ck != "mix": MenuItem {
+            text: root.ck == "artist" || root.ck == "show" ? (AppState.menu-saved == 1 ? "Takibi bırak" : "Takip et")
+                : AppState.menu-saved == 1 ? "Kitaplığından kaldır" : "Kitaplığına ekle";
+            icon: AppState.menu-saved == 1 ? Ico.check-circle : Ico.plus-circle;
+            clicked => { AppState.menu-action("save"); }
+        }
+        if root.card && AppState.menu-own-playlist: MenuSep { }
+        if root.card && AppState.menu-own-playlist: MenuItem {
+            text: "Ayrıntıları düzenle"; icon: Ico.pencil;
+            clicked => { AppState.menu-action("edit"); }
+        }
+        if root.card && AppState.menu-own-playlist && AppState.menu-public >= 0: MenuItem {
+            text: AppState.menu-public == 1 ? "Gizli yap" : "Herkese açık yap";
+            icon: AppState.menu-public == 1 ? Ico.lock : Ico.globe;
+            clicked => { AppState.menu-action("public"); }
+        }
+        if root.card && AppState.menu-own-playlist: MenuItem {
+            text: "Sil"; icon: Ico.trash;
+            clicked => { AppState.menu-action("delete"); }
+        }
+        if root.card && root.ck != "liked" && root.ck != "radio" && root.ck != "mix": MenuSep { }
+        if root.card && root.ck != "liked" && root.ck != "radio" && (AppState.menu-own-playlist || AppState.menu-saved == 1): MenuItem {
+            text: AppState.menu-pinned ? "Sabitlemeyi kaldır" : "Kitaplığın en üstüne sabitle"; icon: Ico.pin;
+            clicked => { AppState.menu-action("pin"); }
+        }
+        if root.card && root.ck != "liked" && root.ck != "radio" && root.ck != "mix": MenuItem {
+            text: "Bağlantıyı kopyala"; icon: Ico.link;
+            clicked => { AppState.menu-action("copy"); }
+        }
+
+        // ---- library: sort and view
+        if root.libsort: MenuHead { text: "Şuna göre sırala"; }
+        if root.libsort: MenuItem { icons: false; text: "Son çalınanlar"; selected: AppState.lib-sort == "recent"; clicked => { AppState.menu-action("recent"); } }
+        if root.libsort: MenuItem { icons: false; text: "Yeni eklenenler"; selected: AppState.lib-sort == "added"; clicked => { AppState.menu-action("added"); } }
+        if root.libsort: MenuItem { icons: false; text: "Alfabetik"; selected: AppState.lib-sort == "alpha"; clicked => { AppState.menu-action("alpha"); } }
+        if root.libsort: MenuItem { icons: false; text: "Oluşturan"; selected: AppState.lib-sort == "creator"; clicked => { AppState.menu-action("creator"); } }
+        if root.libsort: MenuSep { }
+        if root.libsort: MenuHead { text: "Görünüm seçeneği"; }
+        if root.libsort: Rectangle {
+            height: 40px; border-radius: 8px;
+            background: #00000033;
+            HorizontalLayout {
+                x: 4px; y: 4px; width: parent.width - 8px; height: 32px;
+                ViewPick { icon: Ico.rows-compact; on: AppState.lib-view == 0; clicked => { AppState.lib-view = 0; AppState.lib-changed(); } }
+                ViewPick { icon: Ico.rows; on: AppState.lib-view == 1; clicked => { AppState.lib-view = 1; AppState.lib-changed(); } }
+                ViewPick { icon: Ico.grid-compact; on: AppState.lib-view == 2; clicked => { AppState.lib-view = 2; AppState.lib-changed(); } }
+                ViewPick { icon: Ico.grid; on: AppState.lib-view == 3; clicked => { AppState.lib-view = 3; AppState.lib-changed(); } }
+            }
+        }
+
+        // ---- list page: sort and view
+        if root.pagesort && AppState.page-can-sort: MenuHead { text: "Şuna göre sırala"; }
+        if root.pagesort && AppState.page-can-sort: MenuItem { icons: false; text: AppState.page-kind == "liked" ? "Son eklenenler" : "Özel sıra"; selected: AppState.page-sort == ""; clicked => { AppState.menu-action("sort:"); } }
+        if root.pagesort && AppState.page-can-sort: MenuItem { icons: false; text: "Başlık"; selected: AppState.page-sort == "title"; clicked => { AppState.menu-action("sort:title"); } }
+        if root.pagesort && AppState.page-can-sort: MenuItem { icons: false; text: "Sanatçı"; selected: AppState.page-sort == "artist"; clicked => { AppState.menu-action("sort:artist"); } }
+        if root.pagesort && AppState.page-can-sort: MenuItem { icons: false; text: "Albüm"; selected: AppState.page-sort == "album"; clicked => { AppState.menu-action("sort:album"); } }
+        if root.pagesort && AppState.page-can-sort && AppState.page-has-dates: MenuItem { icons: false; text: "Eklenme tarihi"; selected: AppState.page-sort == "added"; clicked => { AppState.menu-action("sort:added"); } }
+        if root.pagesort && AppState.page-can-sort: MenuItem { icons: false; text: "Süre"; selected: AppState.page-sort == "duration"; clicked => { AppState.menu-action("sort:duration"); } }
+        if root.pagesort && AppState.page-can-sort: MenuSep { }
+        if root.pagesort: MenuHead { text: "Görünüm seçeneği"; }
+        if root.pagesort: MenuItem { icons: false; text: "Kompakt"; selected: AppState.page-compact; clicked => { AppState.menu-action("compact"); } }
+        if root.pagesort: MenuItem { icons: false; text: "Liste"; selected: !AppState.page-compact; clicked => { AppState.menu-action("list"); } }
+
+        // ---- user
+        if root.user && AppState.login-state == "ready": MenuItem { text: "Profil"; icon: Ico.user; clicked => { AppState.menu-open = false; AppState.open-profile(); } }
+        if root.user && AppState.login-state == "ready": MenuItem { text: "Yenilikler"; icon: Ico.bell; clicked => { AppState.menu-open = false; AppState.open-feed("news"); } }
+        if root.user && AppState.login-state == "ready": MenuItem { text: "Son çalınanlar"; icon: Ico.clock; clicked => { AppState.menu-open = false; AppState.open-feed("recents"); } }
+        if root.user && AppState.login-state == "ready": MenuSep { }
+        if root.user: MenuItem { text: "Ayarlar"; icon: Ico.sliders; clicked => { AppState.menu-open = false; AppState.open-settings(); } }
+        if root.user: MenuItem { text: "Klavye kısayolları"; icon: Ico.keyboard; clicked => { AppState.menu-open = false; AppState.dialog = "keys"; } }
+        if root.user && AppState.login-state == "ready": MenuItem { text: "Çıkış yap"; icon: Ico.logout; clicked => { AppState.menu-open = false; AppState.logout(); } }
+        if root.user: MenuSep { }
+        if root.user: MenuHead { text: "spotify-rs " + AppState.app-version; }
+
+        // ---- sleep timer
+        if root.sleep: MenuHead { text: AppState.sleep-label != "" ? "Uyku zamanlayıcısı · " + AppState.sleep-label : "Uyku zamanlayıcısı"; }
+        if root.sleep: MenuItem { icons: false; text: "5 dakika"; clicked => { AppState.menu-action("5"); } }
+        if root.sleep: MenuItem { icons: false; text: "10 dakika"; clicked => { AppState.menu-action("10"); } }
+        if root.sleep: MenuItem { icons: false; text: "15 dakika"; clicked => { AppState.menu-action("15"); } }
+        if root.sleep: MenuItem { icons: false; text: "30 dakika"; clicked => { AppState.menu-action("30"); } }
+        if root.sleep: MenuItem { icons: false; text: "45 dakika"; clicked => { AppState.menu-action("45"); } }
+        if root.sleep: MenuItem { icons: false; text: "1 saat"; clicked => { AppState.menu-action("60"); } }
+        if root.sleep: MenuItem { icons: false; text: "Parçanın sonunda"; clicked => { AppState.menu-action("-1"); } }
+        if root.sleep && AppState.sleep-label != "": MenuSep { }
+        if root.sleep && AppState.sleep-label != "": MenuItem { icons: false; text: "Zamanlayıcıyı kapat"; clicked => { AppState.menu-action("0"); } }
+    }
+    // "Add to playlist" submenu: opens to the right if there is room, otherwise to the left.
+    if root.sub && root.track: MenuPanel {
+        x: root.room-right >= root.width + 260px ? root.width - 4px : -self.width + 4px;
+        y: 0px;
+        width: 256px;
+        height: min(sl.preferred-height, 368px);
+        clip: true;
+        TouchArea { }
+        ScrollFrame {
+            content-height: sl.preferred-height;
+            sl := VerticalLayout {
+                x: 0px; y: 0px; width: 256px; height: self.preferred-height;
+                padding: 8px;
+                MenuItem { text: "Yeni çalma listesi"; icon: Ico.plus; clicked => { AppState.menu-action("new-playlist"); } }
+                if AppState.menu-playlists.length > 0: MenuSep { }
+                for p in AppState.menu-playlists: MenuItem {
+                    icons: false; text: p.title;
+                    clicked => { AppState.menu-action(p.id); }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- dialogs
+
+export component Field inherits Rectangle {
+    in property <string> label;
+    in property <bool> multi;
+    in-out property <string> text;
+    height: root.multi ? 120px : 48px;
+    border-radius: 4px;
+    background: #3e3e3e;
+    border-width: fi.has-focus ? 1px : 0px;
+    border-color: #878787;
+    FocusKeeper { focused: fi.has-focus; }
+    fi := TextInput {
+        x: 12px; y: root.multi ? 12px : 0px;
+        width: root.width - 24px; height: root.multi ? root.height - 24px : root.height;
+        text <=> root.text;
+        font-size: 14px; color: Theme.text;
+        single-line: !root.multi;
+        wrap: root.multi ? TextWrap.word-wrap : TextWrap.no-wrap;
+        vertical-alignment: root.multi ? TextVerticalAlignment.top : TextVerticalAlignment.center;
+    }
+    if root.text == "": Text {
+        x: 12px; y: root.multi ? 12px : 0px; height: root.multi ? 20px : root.height;
+        text: root.label; color: Theme.sub; font-size: 14px; vertical-alignment: center;
+    }
+}
+
+export component KeyRow inherits Rectangle {
+    in property <string> d;
+    in property <string> k;
+    height: 32px;
+    Text {
+        x: 0px; width: max(0px, root.width - 150px); height: root.height;
+        text: root.d; color: Theme.text; font-size: 14px; vertical-alignment: center; overflow: elide;
+    }
+    Rectangle {
+        x: root.width - self.width; y: 4px; height: 24px; width: kt.preferred-width + 16px;
+        border-radius: 4px;
+        background: #3e3e3e;
+        kt := Text { text: root.k; color: Theme.text; font-size: 13px; font-weight: 700; }
+    }
+}
+
+export component DialogBox inherits Rectangle {
+    border-radius: 8px;
+    background: Theme.placeholder;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-color: #000000b3;
+    TouchArea { }
+    @children
+}
+
+export component DialogLayer inherits Rectangle {
+    background: #000000b3;
+    TouchArea { clicked => { AppState.dialog = ""; } }
+    if AppState.dialog == "edit": DialogBox {
+        width: 524px; height: el.preferred-height;
+        el := VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            HorizontalLayout {
+                Title { text: "Ayrıntıları düzenle"; font-size: 24px; horizontal-stretch: 1; vertical-alignment: center; }
+                IconBtn {
+                    round-hover: true;
+                    clicked => { AppState.dialog = ""; }
+                    IcX { color: parent.fg; }
+                }
+            }
+            Field { label: "Ad ekle"; text <=> AppState.dialog-name; }
+            Field { label: "İsteğe bağlı bir açıklama ekle"; multi: true; text <=> AppState.dialog-desc; }
+            HorizontalLayout {
+                alignment: end;
+                PillButton { text: "Kaydet"; primary: true; clicked => { AppState.dialog-ok(); } }
+            }
+        }
+    }
+    if AppState.dialog == "delete": DialogBox {
+        width: 420px; height: dd.preferred-height;
+        dd := VerticalLayout {
+            padding: 32px;
+            spacing: 12px;
+            Title { text: "Kitaplığından silinsin mi?"; font-size: 24px; }
+            Text {
+                text: "Bu işlem \"" + AppState.dialog-name + "\" listesini Kitaplığın'dan silecek.";
+                wrap: word-wrap; font-size: 14px; color: Theme.text;
+                line-height-factor: Theme.leading;
+            }
+            Rectangle { height: 8px; }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 16px;
+                PillButton { text: "Vazgeç"; clicked => { AppState.dialog = ""; } }
+                PillButton { text: "Sil"; green: true; clicked => { AppState.dialog-ok(); } }
+            }
+        }
+    }
+    if AppState.dialog == "keys": DialogBox {
+        width: min(760px, root.width - 48px); height: min(kd.preferred-height, root.height - 48px);
+        clip: true;
+        kd := VerticalLayout {
+            padding: 28px;
+            spacing: 16px;
+            HorizontalLayout {
+                Title { text: "Klavye kısayolları"; font-size: 24px; horizontal-stretch: 1; vertical-alignment: center; }
+                IconBtn {
+                    round-hover: true;
+                    clicked => { AppState.dialog = ""; }
+                    IcX { color: parent.fg; }
+                }
+            }
+            HorizontalLayout {
+                spacing: 40px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    Text { text: "Çalma"; font-size: 16px; font-weight: 700; color: Theme.text; height: 36px; }
+                    KeyRow { d: "Çal / duraklat"; k: "Boşluk"; }
+                    KeyRow { d: "Sonraki parça"; k: "Ctrl + →"; }
+                    KeyRow { d: "Önceki parça"; k: "Ctrl + ←"; }
+                    KeyRow { d: "Sesi aç"; k: "Ctrl + ↑"; }
+                    KeyRow { d: "Sesi kıs"; k: "Ctrl + ↓"; }
+                    KeyRow { d: "Sesi kapat / aç"; k: "M"; }
+                    KeyRow { d: "Karıştır"; k: "Ctrl + S"; }
+                    KeyRow { d: "Tekrarla"; k: "Ctrl + R"; }
+                    KeyRow { d: "Beğen"; k: "Alt + Shift + B"; }
+                    KeyRow { d: "Yeni çalma listesi"; k: "Ctrl + N"; }
+                    KeyRow { d: "Tam ekran"; k: "F11"; }
+                    KeyRow { d: "Mini oynatıcı"; k: "Alt + Shift + M"; }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    Text { text: "Gezinme"; font-size: 16px; font-weight: 700; color: Theme.text; height: 36px; }
+                    KeyRow { d: "Ara"; k: "Ctrl + K"; }
+                    KeyRow { d: "Listede ara"; k: "Ctrl + F"; }
+                    KeyRow { d: "Geri"; k: "Alt + ←"; }
+                    KeyRow { d: "İleri"; k: "Alt + →"; }
+                    KeyRow { d: "Ana sayfa"; k: "Alt + Shift + H"; }
+                    KeyRow { d: "Beğenilen Şarkılar"; k: "Alt + Shift + S"; }
+                    KeyRow { d: "Sıra"; k: "Alt + Shift + Q"; }
+                    KeyRow { d: "Şu anda çalan"; k: "Alt + Shift + R"; }
+                    KeyRow { d: "Kitaplığı daralt / aç"; k: "Alt + Shift + L"; }
+                    KeyRow { d: "Yenilikler"; k: "Alt + Shift + N"; }
+                    KeyRow { d: "Ayarlar"; k: "Ctrl + ,"; }
+                    KeyRow { d: "Klavye kısayolları"; k: "Ctrl + /"; }
+                }
+            }
+        }
+    }
+    if AppState.dialog == "credits": DialogBox {
+        width: min(420px, root.width - 48px); height: min(ch.preferred-height + cb.preferred-height, root.height - 96px);
+        clip: true;
+        ch := VerticalLayout {
+            x: 0px; y: 0px; width: parent.width; height: self.preferred-height;
+            padding: 24px;
+            padding-bottom: 8px;
+            spacing: 4px;
+            HorizontalLayout {
+                Title { text: "Katkıda bulunanlar"; font-size: 24px; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
+                IconBtn {
+                    round-hover: true;
+                    clicked => { AppState.dialog = ""; }
+                    IcX { color: parent.fg; }
+                }
+            }
+            Text { text: AppState.credits-title; font-size: 16px; color: Theme.sub; overflow: elide; }
+        }
+        ScrollFrame {
+            x: 0px; y: ch.height; width: parent.width; height: parent.height - ch.height;
+            content-height: cb.preferred-height;
+            cb := VerticalLayout {
+                x: 0px; y: 0px; width: parent.width; height: self.preferred-height;
+                padding-left: 24px; padding-right: 24px; padding-bottom: 24px;
+                if AppState.credits-state != "ready": Text {
+                    height: 96px; vertical-alignment: center;
+                    text: AppState.credits-state == "loading" ? "Yükleniyor…" : "Bu şarkı için katkı bilgisi yok.";
+                    font-size: 14px; color: Theme.sub;
+                }
+                for c in AppState.credits: VerticalLayout {
+                    if c.head != "": Text {
+                        text: c.head; font-size: 14px; font-weight: 700; color: Theme.text;
+                        height: 44px; vertical-alignment: bottom;
+                    }
+                    Rectangle {
+                        height: 28px;
+                        if c.id != "": Link {
+                            x: 0px; width: min(self.preferred-width, parent.width); text: c.name; font-size: 14px;
+                            clicked => { AppState.dialog = ""; AppState.open-artist(c.id); }
+                        }
+                        if c.id == "": Text { x: 0px; width: parent.width; text: c.name; font-size: 14px; color: Theme.sub; overflow: elide; }
+                    }
+                }
+                if AppState.credits-source != "": Text {
+                    text: AppState.credits-source; font-size: 12px; color: Theme.sub; wrap: word-wrap;
+                    height: 36px; vertical-alignment: bottom;
+                }
+            }
+        }
+    }
+    if AppState.dialog == "episode": DialogBox {
+        width: min(640px, root.width - 48px); height: min(eh.preferred-height + eb.preferred-height, root.height - 96px);
+        clip: true;
+        eh := HorizontalLayout {
+            x: 0px; y: 0px; width: parent.width; height: self.preferred-height;
+            padding: 24px;
+            spacing: 24px;
+            Cover { width: 144px; height: 144px; source: AppState.episode.cover; radius: 6px; }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 16px;
+                    Title {
+                        text: AppState.episode.title; font-size: 24px; horizontal-stretch: 1;
+                        wrap: word-wrap; max-lines: 3; overflow: elide;
+                    }
+                    VerticalLayout {
+                        alignment: start;
+                        IconBtn {
+                            round-hover: true;
+                            clicked => { AppState.dialog = ""; }
+                            IcX { color: parent.fg; }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    Link {
+                        text: AppState.episode.show; font-size: 14px; font-weight: 700; color: Theme.text;
+                        clicked => { AppState.dialog = ""; AppState.open-artist("show:" + AppState.episode.show-id); }
+                    }
+                }
+                Text {
+                    text: AppState.episode.date + (AppState.episode.date != "" && AppState.episode.duration != "" ? " · " : "") + AppState.episode.duration;
+                    font-size: 14px; color: Theme.sub;
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 12px;
+                    PillButton {
+                        text: AppState.np-episode == AppState.episode.uri && AppState.playing ? "Duraklat" : "Çal"; green: true;
+                        clicked => {
+                            if AppState.np-episode == AppState.episode.uri { AppState.toggle-play(); } else { AppState.play-episode("dialog", 0); }
+                        }
+                    }
+                }
+            }
+        }
+        ScrollFrame {
+            x: 0px; y: eh.height; width: parent.width; height: parent.height - eh.height;
+            content-height: eb.preferred-height;
+            eb := VerticalLayout {
+                x: 0px; y: 0px; width: parent.width; height: self.preferred-height;
+                padding-left: 24px; padding-right: 24px; padding-bottom: 24px;
+                Text {
+                    text: AppState.episode.desc; font-size: 14px; color: Theme.sub;
+                    wrap: word-wrap; line-height-factor: 1.25;
+                }
+            }
+        }
+    }
+}

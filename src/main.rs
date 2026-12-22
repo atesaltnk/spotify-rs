@@ -3,7 +3,9 @@
 mod api;
 mod debug;
 mod demo;
+mod extras;
 mod features;
+mod home;
 mod meta;
 mod oauth;
 mod player;
@@ -16,7 +18,7 @@ mod web;
 mod winicon;
 
 use anyhow::{Context, Result, anyhow};
-use api::{Api, Card, Track};
+use api::{Api, Card, Episode, Track};
 use librespot_core::{SpotifyUri, authentication::Credentials, session::Session};
 use librespot_playback::{
     mixer::Mixer,
@@ -25,7 +27,7 @@ use librespot_playback::{
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
 use std::{
     cell::RefCell,
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{BTreeSet, HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
     rc::Rc,
     sync::{
@@ -35,6 +37,8 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::sync::{Notify, Semaphore};
+use features::page_uri;
+use home::Shelf;
 use util::{fmt_ms, log, tr_lower};
 
 slint::include_modules!();
@@ -54,6 +58,7 @@ enum WebCmd {
     Seek(u32),
 }
 const LIKED: &str = "liked";
+const PROFILE: &str = "user:me";
 const LOGIN_HINT: &str =
     "Kitaplığın, çalma listelerin ve müziğin için Spotify hesabınla giriş yap. Çalmak için Spotify Premium gerekir.";
 const WAIT_HINT: &str = "Tarayıcıda açılan Spotify sayfasında izin ver; uygulama kendiliğinden devam eder. \
@@ -132,12 +137,32 @@ struct PageData {
     saved: Option<bool>,
     /// Artist biography.
     bio: String,
+    /// Artist: discography by kind (popular releases, albums, singles, compilations).
+    disco: Vec<(String, Vec<Card>)>,
+    /// Podcast: the episodes that have arrived.
+    episodes: Vec<Episode>,
+    /// Genre page: the category colour.
+    color: Option<(u8, u8, u8)>,
+    /// Own playlist: visible to everyone or not.
+    public: Option<bool>,
+    /// "Recommended" below an own playlist: the ones shown and the ones that come after them.
+    recs: Vec<Track>,
+    rec_pool: Vec<Track>,
+    /// "" | "loading" | "ready"
+    rec_state: &'static str,
 }
 
 impl PageData {
     fn meta(&self) -> String {
-        if self.id.starts_with("artist:") {
+        if self.id.starts_with("artist:") || self.id.starts_with("genre:") {
             return String::new();
+        }
+        if self.id.starts_with("show:") {
+            return if self.total > 0 { format!("{} bölüm", util::num(self.total as u64)) } else { String::new() };
+        }
+        if self.id == PROFILE {
+            // The page's own meta line (followers, followed artists) is kept in `year`.
+            return self.year.clone();
         }
         let n = self.total.max(self.tracks.len() as u32);
         if n == 0 {
@@ -164,6 +189,8 @@ enum Nav {
     Grid(String, Vec<Card>),
     Lyrics,
     Settings,
+    /// "news" | "recents"
+    Feed(String),
 }
 
 #[derive(Default)]
@@ -172,12 +199,25 @@ struct State {
     playlists: Vec<Card>,
     albums: Vec<Card>,
     artists: Vec<Card>,
+    shows: Vec<Card>,
+    /// Items the user pinned to the top of the library.
+    pins: Vec<String>,
     liked_total: u32,
     lib_loaded: bool,
     recents: HashMap<String, i64>,
     recent_tracks: Vec<(Track, String, i64)>,
     known: HashMap<String, Card>,
-    home: Vec<(String, Vec<Card>)>,
+    /// Home sections for music and for podcasts, and what is on screen now (the chosen chip).
+    home: Vec<Shelf>,
+    home_pod: Vec<Shelf>,
+    home_view: Vec<Shelf>,
+    /// What the home page is built from (kept on disk) and when it was last brought up to date.
+    hd: home::HomeData,
+    home_checked: i64,
+    /// The user's top songs: of the last four weeks, and of the year without those.
+    top_tracks: Vec<Track>,
+    old_tracks: Vec<Track>,
+    pod_loaded: bool,
     shortcuts: Vec<Card>,
     track_lists: HashMap<String, (String, Arc<Vec<Track>>)>,
     liked: HashSet<String>,
@@ -190,6 +230,38 @@ struct State {
     pages: HashMap<String, PageData>,
     page_order: VecDeque<String>,
     loading: HashSet<String>,
+    /// The open page's rows after search and sort: positions in the page's `tracks`.
+    view: Vec<usize>,
+    page_query: String,
+    page_sort: String,
+    page_desc: bool,
+    /// Sort order chosen on each page (kept while the app is open).
+    sorts: HashMap<String, (String, bool)>,
+    /// Selected rows (positions in `view`) and the row Shift+click starts from.
+    sel: BTreeSet<usize>,
+    sel_anchor: usize,
+    /// What the open menu and dialog act on.
+    menu_tracks: Vec<Track>,
+    menu_card: Option<Card>,
+    menu_ep: Option<Episode>,
+    dialog_id: String,
+    /// Radio playlists already made: seed address → playlist id.
+    radios: HashMap<String, String>,
+    /// Episodes in the podcast rows of the home page.
+    pod_episodes: Vec<Episode>,
+    /// Browse tiles whose picture is still to be fetched.
+    tile_queue: Vec<usize>,
+    tile_busy: bool,
+    /// "What's new" (newest first), when it was fetched, and the newest one the user has seen.
+    news: Vec<extras::News>,
+    news_at: i64,
+    news_seen: i64,
+    news_busy: bool,
+    /// The rows of the open feed, in order.
+    feed: Vec<extras::FeedRow>,
+    recent_searches: Vec<Card>,
+    /// Profile page: "short_term" | "medium_term" | "long_term"
+    profile_range: String,
     search_q: String,
     search_gen: u64,
     search: api::SearchRes,
@@ -288,7 +360,7 @@ impl State {
         self.pages.insert(id.clone(), p);
         self.page_order.retain(|x| x != &id);
         self.page_order.push_back(id);
-        while self.page_order.len() > 30 {
+        while self.page_order.len() > 60 {
             let Some(i) = self.page_order.iter().position(|x| x != &self.page_id && x != &self.ctx_id) else { break };
             if let Some(old) = self.page_order.remove(i) {
                 self.pages.remove(&old);
@@ -301,6 +373,7 @@ impl State {
             ("Sanatçılar".into(), self.search.artists.clone()),
             ("Albümler".into(), self.search.albums.clone()),
             ("Çalma listeleri".into(), self.search.playlists.clone()),
+            ("Podcast'ler ve Programlar".into(), self.search.shows.clone()),
         ]
     }
 
@@ -312,7 +385,8 @@ impl State {
             .iter()
             .find(|t| t.uri == uri)
             .or_else(|| self.search.tracks.iter().find(|t| t.uri == uri))
-            .or_else(|| self.pages.values().flat_map(|p| p.tracks.iter()).find(|t| t.uri == uri))
+            .or_else(|| self.pages.values().flat_map(|p| p.tracks.iter().chain(&p.recs)).find(|t| t.uri == uri))
+            .or_else(|| self.track_lists.values().flat_map(|l| l.1.iter()).find(|t| t.uri == uri))
             .cloned()
     }
 }
@@ -333,6 +407,7 @@ fn ctx_card_id(uri: &str) -> Option<String> {
         ["spotify", "playlist", id] => Some(format!("playlist:{id}")),
         ["spotify", "album", id] => Some(format!("album:{id}")),
         ["spotify", "artist", id] => Some(format!("artist:{id}")),
+        ["spotify", "show", id] => Some(format!("show:{id}")),
         ["spotify", "collection", ..] | ["spotify", "user", _, "collection", ..] => Some(LIKED.into()),
         _ => None,
     }
@@ -429,7 +504,7 @@ impl CardList {
             if card_url(c, size) == url {
                 if let Some(mut it) = self.model.row_data(i) {
                     it.cover = image.clone();
-                    if let (Some(col), false) = (color, c.liked) {
+                    if let (Some(col), false) = (color, c.liked || c.bare) {
                         it.color = col;
                     }
                     self.model.set_row_data(i, it);
@@ -500,9 +575,45 @@ impl SectionList {
 
 #[derive(Clone, Copy)]
 enum Secs {
-    Home,
     Page,
     Search,
+    Disco,
+}
+
+struct EpisodeList {
+    model: Rc<VecModel<EpisodeItem>>,
+    list: Vec<Episode>,
+}
+
+impl EpisodeList {
+    fn new() -> Self {
+        EpisodeList { model: Rc::new(VecModel::default()), list: Vec::new() }
+    }
+
+    fn clear(&mut self) {
+        self.model.set_vec(Vec::new());
+        self.list.clear();
+    }
+
+    fn refresh(&self, url: &str, image: &Image) {
+        for (i, e) in self.list.iter().enumerate().filter(|(_, e)| e.img_l == url) {
+            if let Some(mut it) = self.model.row_data(i) {
+                it.cover = image.clone();
+                self.model.set_row_data(i, it);
+            }
+            let _ = e;
+        }
+    }
+
+    fn refresh_liked(&self, liked: &HashSet<String>) {
+        for (i, e) in self.list.iter().enumerate() {
+            let want = liked.contains(&e.uri);
+            if let Some(mut it) = self.model.row_data(i).filter(|it| it.liked != want) {
+                it.liked = want;
+                self.model.set_row_data(i, it);
+            }
+        }
+    }
 }
 
 struct UiState {
@@ -511,6 +622,10 @@ struct UiState {
     lib_visible: (usize, usize),
     shortcuts: CardList,
     sections: SectionList,
+    /// The rows of the home page as they are in `sections`, and the pictures of the big card on it.
+    home_rows: Vec<Shelf>,
+    feature_cover: String,
+    feature_pic: String,
     page_id: String,
     page_tracks: TrackList,
     page_visible: (usize, usize),
@@ -520,6 +635,17 @@ struct UiState {
     grid: CardList,
     queue: TrackList,
     recent: TrackList,
+    disco: SectionList,
+    recs: TrackList,
+    page_eps: EpisodeList,
+    search_eps: EpisodeList,
+    recent_cards: CardList,
+    feed: Rc<VecModel<FeedItem>>,
+    feed_urls: Vec<String>,
+    tiles: Rc<VecModel<TileItem>>,
+    tile_urls: Vec<String>,
+    /// Cover of the episode dialog.
+    dialog_cover: String,
     top: Option<Card>,
     page_cover: String,
     page_owner_img: String,
@@ -590,7 +716,10 @@ fn card_items(u: &mut UiState, cards: &[Card], size: u32, request_first: usize) 
                 cover,
                 round: c.round,
                 liked: c.liked,
-                color,
+                color: if c.bare { extras::radio_color(&c.id) } else { color },
+                pinned: false,
+                art: c.art as i32,
+                bare: c.bare,
             }
         })
         .collect()
@@ -622,24 +751,18 @@ fn track_items(
                 cover,
                 explicit: t.explicit,
                 liked: flags.get(i).copied().unwrap_or(false),
+                sel: false,
             }
         })
         .collect()
 }
 
 fn set_sections(u: &mut UiState, which: Secs, secs: &[(String, Vec<Card>)]) {
-    let mut rows = Vec::with_capacity(secs.len());
-    let mut lists = Vec::with_capacity(secs.len());
-    for (title, cards) in secs {
-        let items = card_items(u, cards, IMG_L, 10);
-        let model = Rc::new(VecModel::from(items));
-        rows.push(Section { title: title.as_str().into(), items: ModelRc::from(model.clone()) });
-        lists.push(CardList { model, cards: cards.clone(), size: IMG_L });
-    }
+    let (rows, lists): (Vec<Section>, Vec<CardList>) = home::plain(secs).iter().map(|s| home::section_row(u, s)).unzip();
     let target = match which {
-        Secs::Home => &mut u.sections,
         Secs::Page => &mut u.page_sections,
         Secs::Search => &mut u.search_sections,
+        Secs::Disco => &mut u.disco,
     };
     target.model.set_vec(rows);
     target.lists = lists;
@@ -666,15 +789,26 @@ fn apply_image(key: String, url: String, size: u32, img: Option<api::Rgba>, colo
         u.library.refresh(&url, size, &image, col);
         u.shortcuts.refresh(&url, size, &image, col);
         u.grid.refresh(&url, size, &image, col);
-        for l in u.sections.lists.iter().chain(&u.page_sections.lists).chain(&u.search_sections.lists) {
+        u.recent_cards.refresh(&url, size, &image, col);
+        for l in u.sections.lists.iter().chain(&u.page_sections.lists).chain(&u.search_sections.lists).chain(&u.disco.lists) {
             l.refresh(&url, size, &image, col);
         }
+        u.recs.refresh(&url, size, &image);
+        extras::refresh_feed_images(u, &url, size, &image);
+        home::refresh_pics(u, &ui.global::<AppState>(), &url, size, &image);
         u.page_tracks.refresh(&url, size, &image);
         u.search_tracks.refresh(&url, size, &image);
         u.queue.refresh(&url, size, &image);
         u.recent.refresh(&url, size, &image);
         let g = ui.global::<AppState>();
         if size == IMG_L {
+            u.page_eps.refresh(&url, &image);
+            u.search_eps.refresh(&url, &image);
+            if u.dialog_cover == url {
+                let mut e = g.get_episode();
+                e.cover = image.clone();
+                g.set_episode(e);
+            }
             if u.top.as_ref().is_some_and(|t| t.img_l == url) {
                 let mut it = g.get_top_result();
                 it.cover = image.clone();
@@ -690,6 +824,7 @@ fn apply_image(key: String, url: String, size: u32, img: Option<api::Rgba>, colo
             }
             if u.np_cover == url {
                 g.set_np_cover(image.clone());
+                g.set_np_color(col.unwrap_or_else(grey));
             }
             if u.artist_img == url {
                 g.set_np_artist_img(image.clone());
@@ -742,6 +877,8 @@ struct App {
     debug: Option<PathBuf>,
     /// A newer version than this one, found on GitHub (update.rs).
     update: Mutex<Option<update::Release>>,
+    /// The window's size, position and maximized state before it became the mini player.
+    mini_from: Mutex<Option<extras::Geometry>>,
 }
 
 impl App {
@@ -1177,6 +1314,7 @@ impl App {
         {
             let mut st = self.st();
             let (v, s, r, ap, npp) = (st.volume, st.shuffle, st.repeat, st.autoplay, st.np_on_play);
+            extras::forget_files();
             *st = State::default();
             st.volume = v;
             st.shuffle = s;
@@ -1189,11 +1327,20 @@ impl App {
             u.shortcuts.clear();
             u.grid.clear();
             u.sections.clear();
+            u.home_rows.clear();
+            u.feature_cover.clear();
+            u.feature_pic.clear();
             u.page_sections.clear();
             u.search_sections.clear();
             u.page_tracks.clear();
             u.search_tracks.clear();
             u.queue.clear();
+            u.disco.clear();
+            u.recs.clear();
+            u.page_eps.clear();
+            u.search_eps.clear();
+            u.recent_cards.clear();
+            u.feed.set_vec(Vec::new());
             u.top = None;
             u.page_id.clear();
             u.page_cover.clear();
@@ -1971,10 +2118,11 @@ impl App {
 
     async fn load_library(self: &Arc<Self>) {
         let Some(api) = self.api() else { return };
-        let (pl, al, ar, lt, rp) = tokio::join!(
+        let (pl, al, ar, sh, lt, rp) = tokio::join!(
             api.my_playlists(),
             api.saved_albums(),
             api.followed_artists(),
+            api.saved_shows(),
             api.liked_total(),
             api.recently_played()
         );
@@ -1989,6 +2137,7 @@ impl App {
             st.playlists = ok("playlists", pl);
             st.albums = ok("albums", al);
             st.artists = ok("followed artists", ar);
+            st.shows = ok("followed podcasts", sh);
             st.liked_total = lt.unwrap_or_else(|e| {
                 log(format!("could not get the liked songs count: {e:#}"));
                 0
@@ -2006,7 +2155,7 @@ impl App {
                 }
             }
             st.recents = recents;
-            let all: Vec<Card> = st.playlists.iter().chain(&st.albums).chain(&st.artists).cloned().collect();
+            let all: Vec<Card> = st.playlists.iter().chain(&st.albums).chain(&st.artists).chain(&st.shows).cloned().collect();
             st.remember(&all);
             let lc = liked_card(st.liked_total);
             st.remember(&[lc]);
@@ -2014,6 +2163,7 @@ impl App {
         }
         self.ui_do(|app, ui| app.render_library(ui));
         self.restore_last();
+        self.spawn_playlist_dates();
     }
 
     /// As on Spotify: at startup the last played song waits in the bottom bar, paused.
@@ -2091,151 +2241,41 @@ impl App {
         });
     }
 
-    async fn load_home(self: &Arc<Self>) {
-        let Some(api) = self.api() else { return };
-        let (ta, tt) = tokio::join!(api.top_artists(), api.top_tracks());
-        let top_artists = ta.unwrap_or_else(|e| {
-            log(format!("could not get top artists: {e:#}"));
-            Vec::new()
-        });
-        let top_tracks = tt.unwrap_or_else(|e| {
-            log(format!("could not get top tracks: {e:#}"));
-            Vec::new()
-        });
-        {
-            let mut guard = self.st();
-            let st = &mut *guard;
-            let mut seen = HashSet::new();
-            let mut recent_cards: Vec<Card> = Vec::new();
-            for (t, ctx, _) in st.recent_tracks.iter() {
-                let id = ctx_card_id(ctx).unwrap_or_default();
-                let mut card = if id == LIKED { Some(liked_card(st.liked_total)) } else { st.known.get(&id).cloned() };
-                if card.is_none() && !t.album_id.is_empty() {
-                    let aid = format!("album:{}", t.album_id);
-                    card = Some(st.known.get(&aid).cloned().unwrap_or_else(|| Card {
-                        id: aid,
-                        title: t.album.clone(),
-                        subtitle: t.artist_line(),
-                        img_s: t.img_s.clone(),
-                        img_l: t.img_l.clone(),
-                        ..Default::default()
-                    }));
-                }
-                let Some(card) = card else { continue };
-                if seen.insert(card.id.clone()) {
-                    recent_cards.push(card);
-                }
-                if recent_cards.len() >= 20 {
-                    break;
-                }
-            }
-            let mut shortcuts: Vec<Card> = Vec::new();
-            if st.liked_total > 0 {
-                shortcuts.push(liked_card(st.liked_total));
-            }
-            for c in recent_cards.iter().chain(st.playlists.iter()).chain(st.albums.iter()) {
-                if shortcuts.len() >= 8 {
-                    break;
-                }
-                if !shortcuts.iter().any(|s| s.id == c.id) {
-                    shortcuts.push(c.clone());
-                }
-            }
-            let mut home: Vec<(String, Vec<Card>)> = Vec::new();
-            if !recent_cards.is_empty() {
-                home.push(("Son çalınanlar".into(), recent_cards));
-            }
-            if !top_artists.is_empty() {
-                home.push(("En sevdiğin sanatçılar".into(), top_artists));
-            }
-            if !top_tracks.is_empty() {
-                let name = "Bu aralar en çok dinlediklerin".to_string();
-                let cards: Vec<Card> = top_tracks.iter().map(api::track_card).collect();
-                let list = Arc::new(top_tracks);
-                for c in &cards {
-                    st.track_lists.insert(c.id.clone(), (name.clone(), list.clone()));
-                }
-                home.push((name, cards));
-            }
-            if !st.playlists.is_empty() {
-                home.push(("Çalma listelerin".into(), st.playlists.clone()));
-            }
-            if !st.albums.is_empty() {
-                home.push(("Kaydettiğin albümler".into(), st.albums.clone()));
-            }
-            if !st.artists.is_empty() {
-                home.push(("Takip ettiğin sanatçılar".into(), st.artists.clone()));
-            }
-            let all: Vec<Card> = home.iter().flat_map(|s| s.1.iter().cloned()).collect();
-            st.remember(&all);
-            st.home = home;
-            st.shortcuts = shortcuts;
-        }
-        self.ui_do(|app, ui| app.render_home(ui));
-    }
-
     fn render_library(self: &Arc<Self>, ui: &AppWindow) {
         let g = ui.global::<AppState>();
         let filter = g.get_lib_filter().to_string();
         let q = tr_lower(g.get_lib_query().trim());
-        let alpha = g.get_lib_alpha();
-        let (cards, hp, ha, har) = {
+        let sort = g.get_lib_sort().to_string();
+        let mode = if g.get_lib_collapsed() { 1 } else { g.get_lib_view() };
+        let (mut cards, pins) = {
             let st = self.st();
-            let mut rest: Vec<Card> = st
-                .playlists
-                .iter()
-                .chain(&st.albums)
-                .chain(&st.artists)
-                .filter(|c| match filter.as_str() {
-                    "playlist" => c.id.starts_with("playlist:"),
-                    "album" => c.id.starts_with("album:"),
-                    "artist" => c.id.starts_with("artist:"),
-                    _ => true,
-                })
-                .filter(|c| q.is_empty() || tr_lower(&c.title).contains(&q) || tr_lower(&c.subtitle).contains(&q))
-                .cloned()
-                .collect();
-            if alpha {
-                rest.sort_by_cached_key(|c| tr_lower(&c.title));
-            } else {
-                rest.sort_by_key(|c| std::cmp::Reverse(st.recents.get(&c.id).copied().unwrap_or(0)));
-            }
-            let mut out = Vec::with_capacity(rest.len() + 1);
-            let lc = liked_card(st.liked_total);
-            if st.lib_loaded
-                && (filter.is_empty() || filter == "playlist")
-                && (q.is_empty() || tr_lower(&lc.title).contains(&q))
-            {
-                out.push(lc);
-            }
-            out.extend(rest);
-            (out, !st.playlists.is_empty() || st.liked_total > 0, !st.albums.is_empty(), !st.artists.is_empty())
+            g.set_has_playlists(!st.playlists.is_empty() || st.liked_total > 0);
+            g.set_has_albums(!st.albums.is_empty());
+            g.set_has_artists(!st.artists.is_empty());
+            g.set_has_shows(!st.shows.is_empty());
+            (extras::library_cards(&st, &filter, &q, &sort), st.pins.clone())
         };
+        if mode == 0 {
+            // "title • kind": without covers only the kind is shown, as on Spotify.
+            for c in &mut cards {
+                if let Some((kind, _)) = c.subtitle.split_once(" • ") {
+                    c.subtitle = kind.to_string();
+                }
+            }
+        }
         with_ui(|u| {
-            let first = u.lib_visible.1.max(40);
-            let items = card_items(u, &cards, IMG_S, first);
+            u.library.size = if mode >= 2 { IMG_L } else { IMG_S };
+            let first = if mode == 0 { 0 } else { u.lib_visible.1.max(40) };
+            let mut items = card_items(u, &cards, u.library.size, first);
+            for it in &mut items {
+                it.pinned = it.liked || pins.iter().any(|p| p == it.id.as_str());
+            }
             u.library.model.set_vec(items);
             u.library.cards = cards;
         });
-        g.set_has_playlists(hp);
-        g.set_has_albums(ha);
-        g.set_has_artists(har);
     }
 
-    fn render_home(self: &Arc<Self>, _ui: &AppWindow) {
-        let (shortcuts, home) = {
-            let st = self.st();
-            (st.shortcuts.clone(), st.home.clone())
-        };
-        with_ui(|u| {
-            let items = card_items(u, &shortcuts, IMG_S, usize::MAX);
-            u.shortcuts.model.set_vec(items);
-            u.shortcuts.cards = shortcuts;
-            set_sections(u, Secs::Home, &home);
-        });
-    }
-
-    fn rows_visible(&self, kind: &str, first: i32, count: i32) {
+    fn rows_visible(self: &Arc<Self>, kind: &str, first: i32, count: i32) {
         let first = first.max(0) as usize;
         let lo = first.saturating_sub(10);
         let hi = first + count.max(0) as usize + 20;
@@ -2252,13 +2292,27 @@ impl App {
             }
             "library" => {
                 u.lib_visible = (lo, hi);
-                let urls: Vec<String> = u.library.cards.iter().skip(lo).take(hi - lo).map(|c| c.img_s.clone()).collect();
+                let size = u.library.size;
+                let urls: Vec<String> =
+                    u.library.cards.iter().skip(lo).take(hi - lo).map(|c| card_url(c, size).to_string()).collect();
                 for url in urls {
-                    u.request(&url, IMG_S);
+                    u.request(&url, size);
                 }
             }
-            _ => {}
+            _ => {
+                // "home:3": a row of the home page was moved sideways.
+                if let Some(i) = kind.strip_prefix("home:").and_then(|i| i.parse::<usize>().ok()) {
+                    let urls: Vec<String> =
+                        u.sections.lists.get(i).map_or(Vec::new(), |l| l.cards.iter().take(hi).map(|c| c.img_l.clone()).collect());
+                    for url in urls {
+                        u.request(&url, IMG_L);
+                    }
+                }
+            }
         });
+        if kind == "tiles" {
+            self.tiles_visible(first, count.max(0) as usize);
+        }
     }
 
     // ------------------------------------------------------------ navigation
@@ -2300,9 +2354,13 @@ impl App {
             g.set_search_text(SharedString::new());
         }
         match nav {
-            Nav::Home => g.set_view("home".into()),
+            Nav::Home => {
+                g.set_view("home".into());
+                self.home_opened();
+            }
             Nav::Lyrics => self.show_lyrics(ui),
             Nav::Settings => g.set_view("settings".into()),
+            Nav::Feed(kind) => self.show_feed(ui, &kind),
             Nav::Page(id) => self.open_page(ui, id),
             Nav::Search(q) => {
                 g.set_view("search".into());
@@ -2350,6 +2408,14 @@ impl App {
             }
             return;
         }
+        if let Some(ep) = id.strip_prefix("episode:") {
+            self.open_episode_id(ui, ep);
+            return;
+        }
+        if let Some(seed) = id.strip_prefix("radio:") {
+            self.open_radio(format!("spotify:{seed}"), id.to_string(), false);
+            return;
+        }
         self.navigate(ui, Nav::Page(id.to_string()));
     }
 
@@ -2357,7 +2423,8 @@ impl App {
         let sec = {
             let st = self.st();
             match origin {
-                "home" => st.home.get(idx).cloned(),
+                "home" => st.home_view.get(idx).map(|s| (s.title.clone(), s.cards.clone())),
+                "disco" => st.pages.get(&st.page_id).and_then(|p| p.disco.get(idx).cloned()),
                 "page" => st.pages.get(&st.page_id).and_then(|p| p.sections.get(idx).cloned()),
                 "search" => st.search_sections().into_iter().nth(idx),
                 _ => None,
@@ -2404,6 +2471,7 @@ impl App {
         if q.is_empty() {
             g.set_search_loading(false);
             self.render_search(ui, seq);
+            self.render_browse(ui);
             return;
         }
         g.set_search_loading(true);
@@ -2431,7 +2499,8 @@ impl App {
                 }
                 match r {
                     Ok(res) => {
-                        let cards: Vec<Card> = res.artists.iter().chain(&res.albums).chain(&res.playlists).cloned().collect();
+                        let cards: Vec<Card> =
+                            res.artists.iter().chain(&res.albums).chain(&res.playlists).chain(&res.shows).cloned().collect();
                         st.remember(&cards);
                         st.search = res;
                         None
@@ -2454,15 +2523,16 @@ impl App {
 
     fn render_search(self: &Arc<Self>, ui: &AppWindow, seq: u64) {
         let g = ui.global::<AppState>();
-        let (tracks, flags, secs, top) = {
+        let (tracks, flags, secs, top, episodes) = {
             let st = self.st();
             if st.search_gen != seq {
                 return;
             }
             let flags: Vec<bool> = st.search.tracks.iter().map(|t| st.is_liked(&t.uri)).collect();
-            (st.search.tracks.clone(), flags, st.search_sections(), pick_top(&st.search, &st.search_q))
+            (st.search.tracks.clone(), flags, st.search_sections(), pick_top(&st.search, &st.search_q), st.search.episodes.clone())
         };
         g.set_search_loading(false);
+        self.set_episodes(false, episodes);
         let uris: Vec<String> = tracks.iter().map(|t| t.uri.clone()).collect();
         with_ui(|u| {
             let items = track_items(u, &tracks, &flags, true, 0..usize::MAX, 0);
@@ -2497,10 +2567,20 @@ impl App {
             id: id.to_string(),
             label: match kind {
                 "playlist" | "liked" => "Çalma listesi".into(),
+                "mix" => "Senin için derlendi".into(),
                 "album" => "Albüm".into(),
+                "show" => "Podcast".into(),
+                "user" => "Profil".into(),
                 _ => String::new(),
             },
-            title: if id == LIKED { "Beğenilen Şarkılar".into() } else { card.title.clone() },
+            title: match kind {
+                "liked" => "Beğenilen Şarkılar".into(),
+                "user" => st.user.name.clone(),
+                "genre" => extras::genre(id).map(|g| g.0.to_string()).unwrap_or_default(),
+                _ => card.title.clone(),
+            },
+            color: extras::genre(id).map(|g| g.1),
+            public: card.public,
             desc: card.desc.clone(),
             owner: card.owner_name.clone(),
             owner_id: card.owner_id.clone(),
@@ -2509,11 +2589,11 @@ impl App {
             } else {
                 String::new()
             },
-            cover: card.img_l.clone(),
-            round: card.round || kind == "artist",
+            cover: if kind == "user" { st.user.img_l.clone() } else { card.img_l.clone() },
+            round: card.round || kind == "artist" || kind == "user",
             liked: id == LIKED,
             has_dates: kind == "playlist" || id == LIKED,
-            has_album: kind == "playlist" || id == LIKED,
+            has_album: matches!(kind, "playlist" | "mix") || id == LIKED,
             has_cover: kind != "album",
             busy: true,
             ..Default::default()
@@ -2565,13 +2645,27 @@ impl App {
 
     fn show_page(self: &Arc<Self>, ui: &AppWindow, p: &PageData, reset: bool) {
         let g = ui.global::<AppState>();
-        let flags: Vec<bool> = {
-            let st = self.st();
-            p.tracks.iter().map(|t| st.is_liked(&t.uri)).collect()
-        };
+        if reset {
+            let (sort, desc) = {
+                let mut st = self.st();
+                let (sort, desc) = st.sorts.get(&p.id).cloned().unwrap_or_default();
+                st.page_query.clear();
+                st.page_sort = sort.clone();
+                st.page_desc = desc;
+                (sort, desc)
+            };
+            g.set_page_query("".into());
+            g.set_page_sort(sort.as_str().into());
+            g.set_page_desc_order(desc);
+            g.set_disco_tab(0);
+        }
         g.set_page_id(p.id.as_str().into());
-        let kind = if p.id == LIKED { "liked" } else { p.id.split(':').next().unwrap_or("") };
+        let kind = match p.id.split(':').next().unwrap_or("") {
+            "user" => "profile",
+            k => k,
+        };
         g.set_page_kind(kind.into());
+        g.set_page_can_sort(matches!(kind, "liked" | "playlist"));
         g.set_page_label(p.label.as_str().into());
         g.set_page_title(p.title.as_str().into());
         g.set_page_desc(p.desc.as_str().into());
@@ -2582,16 +2676,16 @@ impl App {
         g.set_page_round(p.round);
         g.set_page_liked(p.liked);
         g.set_page_verified(false);
-        g.set_page_loading(p.busy && p.tracks.is_empty());
+        g.set_page_loading(p.busy && p.tracks.is_empty() && p.episodes.is_empty());
         g.set_page_note(p.note.as_str().into());
         g.set_page_has_dates(p.has_dates);
         g.set_page_has_album(p.has_album);
         g.set_page_has_cover(p.has_cover);
         self.page_flags(ui, p);
-        if p.ready && p.saved.is_none() && p.id != LIKED && !self.is_own(&self.st(), p) {
+        if p.ready && p.saved.is_none() && page_uri(&p.id).is_some() && !self.is_own(&self.st(), p) {
             self.spawn_check_saved(&p.id);
         }
-        let fixed = p.liked.then(liked_color);
+        let fixed = if p.liked { Some(liked_color()) } else { p.color.map(|(r, g, b)| Color::from_rgb_u8(r, g, b)) };
         with_ui(|u| {
             if reset || u.page_id != p.id {
                 u.page_visible = (0, 40);
@@ -2604,28 +2698,67 @@ impl App {
             let cover = u.image(&p.cover, IMG_L, true);
             g.set_page_cover(cover);
             g.set_page_color(fixed.or_else(|| u.colors.get(&p.cover).copied()).unwrap_or_else(grey));
-            let vis = u.page_visible;
-            let items = track_items(u, &p.tracks, &flags, p.has_cover, vis.0..vis.1, 0);
-            u.page_tracks.model.set_vec(items);
-            u.page_tracks.tracks = p.tracks.clone();
-            u.page_tracks.covers = p.has_cover;
             set_sections(u, Secs::Page, &p.sections);
+            set_sections(u, Secs::Disco, &p.disco);
         });
+        self.render_rows(ui, p);
+        self.render_recs(ui, p);
+        self.set_episodes(true, p.episodes.clone());
+        g.set_page_episodes_more((p.episodes.len() as u32) < p.total && p.id.starts_with("show:"));
         if reset {
             g.set_page_key(g.get_page_key() + 1);
-            g.set_page_selected(-1);
+        }
+        self.maybe_recommend(p);
+    }
+
+    /// Draws the page's rows in the chosen order (search and sort included); clears the selection.
+    fn render_rows(self: &Arc<Self>, ui: &AppWindow, p: &PageData) {
+        let (tracks, flags) = {
+            let mut st = self.st();
+            let view = extras::view_order(&p.tracks, &st.page_query, &st.page_sort, st.page_desc);
+            let tracks: Vec<Track> = view.iter().map(|&i| p.tracks[i].clone()).collect();
+            let flags: Vec<bool> = tracks.iter().map(|t| st.is_liked(&t.uri)).collect();
+            st.view = view;
+            st.sel.clear();
+            (tracks, flags)
+        };
+        ui.global::<AppState>().set_page_sel_count(0);
+        with_ui(|u| {
+            let vis = u.page_visible;
+            let items = track_items(u, &tracks, &flags, p.has_cover, vis.0..vis.1, 0);
+            u.page_tracks.model.set_vec(items);
+            u.page_tracks.tracks = tracks;
+            u.page_tracks.covers = p.has_cover;
+        });
+    }
+
+    /// Redraws the open page's rows from the stored page (after a search, sort or removal).
+    fn redraw_rows(self: &Arc<Self>, ui: &AppWindow) {
+        let page = {
+            let st = self.st();
+            st.pages.get(&st.page_id).cloned()
+        };
+        if let Some(p) = page {
+            self.render_rows(ui, &p);
         }
     }
 
     /// If this page is the one shown, adds its header info and newly arrived tracks to the UI.
     fn sync_page(self: &Arc<Self>, ui: &AppWindow, id: &str) {
         let Some(have) = with_ui(|u| (u.page_id == id).then(|| u.page_tracks.tracks.len())).flatten() else { return };
-        let (p, meta, new, flags) = {
-            let st = self.st();
+        let (p, meta, new, flags, redraw, total) = {
+            let mut guard = self.st();
+            let st = &mut *guard;
             let Some(p) = st.pages.get(id) else { return };
-            let new: Vec<Track> = p.tracks.get(have..).map(|s| s.to_vec()).unwrap_or_default();
+            // Rows only grow at the end unless the page is searched, sorted or lost a track.
+            let plain = st.page_query.is_empty() && st.page_sort.is_empty();
+            let redraw = if plain { p.tracks.len() < have } else { p.tracks.len() != st.view.len() || have == 0 };
+            let new: Vec<Track> = if plain { p.tracks.get(have..).map(|s| s.to_vec()).unwrap_or_default() } else { Vec::new() };
             let flags: Vec<bool> = new.iter().map(|t| st.is_liked(&t.uri)).collect();
-            (p.clone_head(), p.meta(), new, flags)
+            if plain {
+                st.view = (0..p.tracks.len()).collect();
+            }
+            (p.clone_head(), p.meta(), new, flags, redraw, p.tracks.len())
         };
         let g = ui.global::<AppState>();
         g.set_page_title(p.title.as_str().into());
@@ -2635,7 +2768,10 @@ impl App {
         g.set_page_copy(p.copy.as_str().into());
         g.set_page_meta(meta.into());
         self.page_flags(ui, &p);
-        g.set_page_loading(p.busy && have + new.len() == 0);
+        g.set_page_loading(p.busy && total == 0);
+        if redraw {
+            self.redraw_rows(ui);
+        }
         g.set_page_note(p.note.as_str().into());
         with_ui(|u| {
             if u.page_owner_img != p.owner_img {
@@ -2757,6 +2893,18 @@ impl App {
         if let Some(arid) = id.strip_prefix("artist:") {
             return self.fetch_artist(&api, id, arid).await;
         }
+        if let Some(sid) = id.strip_prefix("show:") {
+            return self.fetch_show(&api, id, sid).await;
+        }
+        if id.starts_with("genre:") {
+            return self.fetch_genre(&api, id).await;
+        }
+        if id == PROFILE {
+            return self.fetch_profile(&api).await;
+        }
+        if id.starts_with("mix:") {
+            return self.fetch_made(&api, id).await;
+        }
         Err(anyhow!("bilinmeyen sayfa"))
     }
 
@@ -2839,6 +2987,7 @@ impl App {
                     owner_id: card.owner_id.clone(),
                     owner_img: if mine { own_img } else { String::new() },
                     cover: card.img_l.clone(),
+                    public: card.public,
                     tracks,
                     total,
                     has_dates: true,
@@ -2875,6 +3024,7 @@ impl App {
                         }
                         app.page_update(&id, |p| p.busy = false);
                         app.spawn_check_liked(&id);
+                        app.recommend_later(&id);
                     });
                 } else {
                     self.spawn_check_liked(id);
@@ -2916,7 +3066,7 @@ impl App {
                             p.title = info.name.clone();
                         }
                         if p.desc.is_empty() {
-                            p.desc = info.desc.clone();
+                            p.desc = home::localized(&info.desc);
                         }
                         p.total = total;
                     });
@@ -2980,7 +3130,7 @@ impl App {
             let (app, api, id, own) = (self.clone(), api.clone(), id.to_string(), id.to_string());
             self.rt.spawn(async move {
                 let need_img = !app.st().artist_info.contains_key(&arid);
-                let (albums, info) = tokio::join!(api.artist_albums(&arid, "album,single"), async {
+                let (albums, info) = tokio::join!(api.artist_albums(&arid, "album,single", 1), async {
                     if need_img { api.artist(&arid).await.ok() } else { None }
                 });
                 if let Some(info) = info {
@@ -3051,6 +3201,7 @@ impl App {
                             p.total = n;
                         });
                         app.spawn_check_liked(&id);
+                        app.popular_releases(&id);
                     }
                     Err(e) => {
                         log(format!("could not get popular songs: {e:#}"));
@@ -3065,20 +3216,34 @@ impl App {
         {
             let (app, api, id, arid) = (self.clone(), api.clone(), id.to_string(), arid.to_string());
             self.rt.spawn(async move {
-                let (albums, singles) = tokio::join!(api.artist_albums(&arid, "album"), api.artist_albums(&arid, "single"));
-                let mut secs = Vec::new();
-                match albums {
-                    Ok(a) if !a.is_empty() => secs.push(("Albümler".to_string(), a)),
-                    Ok(_) => {}
-                    Err(e) => log(format!("could not get the artist's albums: {e:#}")),
+                let (albums, singles, comps, appears) = tokio::join!(
+                    api.artist_albums(&arid, "album", 3),
+                    api.artist_albums(&arid, "single", 3),
+                    api.artist_albums(&arid, "compilation", 1),
+                    api.artist_albums(&arid, "appears_on", 1)
+                );
+                let list = |name: &str, r: Result<Vec<Card>>| {
+                    r.unwrap_or_else(|e| {
+                        log(format!("could not get the artist's {name}: {e:#}"));
+                        Vec::new()
+                    })
+                };
+                let disco: Vec<(String, Vec<Card>)> = [
+                    ("Albümler", list("albums", albums)),
+                    ("Single'lar ve EP'ler", list("singles", singles)),
+                    ("Derlemeler", list("compilations", comps)),
+                ]
+                .into_iter()
+                .filter(|(_, c)| !c.is_empty())
+                .map(|(t, c)| (t.to_string(), c))
+                .collect();
+                if !disco.is_empty() {
+                    app.set_disco(&id, disco);
+                    app.popular_releases(&id);
                 }
-                match singles {
-                    Ok(s) if !s.is_empty() => secs.push(("Single'lar ve EP'ler".to_string(), s)),
-                    Ok(_) => {}
-                    Err(e) => log(format!("could not get the artist's singles: {e:#}")),
-                }
-                if !secs.is_empty() {
-                    app.set_page_sections(&id, secs);
+                let appears = list("guest appearances", appears);
+                if !appears.is_empty() {
+                    app.set_page_sections(&id, vec![("Yer aldığı albümler".to_string(), appears)]);
                 }
                 // After the sections: the biography and "Fans also like" (after the sections).
                 app.spawn_artist_extras(&id, &arid);
@@ -3144,6 +3309,8 @@ impl App {
                 u.page_tracks.refresh_liked(&st.liked);
                 u.search_tracks.refresh_liked(&st.liked);
                 u.queue.refresh_liked(&st.liked);
+                u.page_eps.refresh_liked(&st.liked);
+                u.search_eps.refresh_liked(&st.liked);
             });
             st.cur.as_ref().is_some_and(|t| st.liked.contains(&t.uri))
         };
@@ -3151,50 +3318,25 @@ impl App {
     }
 
     fn like(self: &Arc<Self>, ui: &AppWindow, uri: String, v: bool) {
-        if uri.is_empty() {
+        self.like_many(ui, vec![uri], v);
+    }
+
+    /// Likes or unlikes songs (episodes go to "Your Episodes"): shown at once, undone if Spotify refuses.
+    fn like_many(self: &Arc<Self>, ui: &AppWindow, uris: Vec<String>, v: bool) {
+        let uris: Vec<String> = {
+            let st = self.st();
+            uris.into_iter().filter(|u| !u.is_empty() && st.liked.contains(u) != v).collect()
+        };
+        if uris.is_empty() {
             return;
         }
         let on_liked_page = {
             let mut guard = self.st();
             let st = &mut *guard;
-            let was = st.liked.contains(&uri);
-            if v {
-                st.liked.insert(uri.clone());
-                st.not_liked.remove(&uri);
-                if !was {
-                    st.liked_total += 1;
-                }
-            } else {
-                st.liked.remove(&uri);
-                st.not_liked.insert(uri.clone());
-                if was {
-                    st.liked_total = st.liked_total.saturating_sub(1);
-                }
+            for uri in uris.iter().rev() {
+                Self::like_state(st, uri, v);
             }
-            let track = if v { st.find_track(&uri) } else { None };
-            let total = st.liked_total;
-            let current = st.page_id == LIKED;
-            let mut drop_page = false;
-            if let Some(p) = st.pages.get_mut(LIKED) {
-                if v {
-                    match track {
-                        Some(mut t) => {
-                            if !p.tracks.iter().any(|x| x.uri == uri) {
-                                t.added = util::now_secs();
-                                p.tracks.insert(0, t);
-                            }
-                        }
-                        None => drop_page = !current,
-                    }
-                } else {
-                    p.tracks.retain(|x| x.uri != uri);
-                }
-                p.total = total;
-            }
-            if drop_page {
-                st.pages.remove(LIKED);
-            }
-            current
+            st.page_id == LIKED
         };
         self.refresh_liked(ui);
         if on_liked_page {
@@ -3204,18 +3346,29 @@ impl App {
             }
         }
         self.render_library(ui);
-        self.toast(ui, if v { "Beğenilen Şarkılar'a eklendi" } else { "Beğenilen Şarkılar'dan kaldırıldı" });
+        let episode = uris.iter().all(|u| u.starts_with("spotify:episode:"));
+        let msg = match (episode, uris.len(), v) {
+            (true, _, true) => "Bölümlerine kaydedildi".to_string(),
+            (true, _, false) => "Bölümlerinden kaldırıldı".to_string(),
+            (_, 1, true) => "Beğenilen Şarkılar'a eklendi".to_string(),
+            (_, 1, false) => "Beğenilen Şarkılar'dan kaldırıldı".to_string(),
+            (_, n, true) => format!("{n} şarkı Beğenilen Şarkılar'a eklendi"),
+            (_, n, false) => format!("{n} şarkı Beğenilen Şarkılar'dan kaldırıldı"),
+        };
+        self.toast(ui, &msg);
         let app = self.clone();
         self.rt.spawn(async move {
             let Some(api) = app.api() else { return };
-            if let Err(e) = api.set_saved(&uri, v).await {
+            if let Err(e) = api.set_saved_many(&uris, v).await {
                 log(format!("could not save the like: {e:#}"));
                 {
                     let mut st = app.st();
-                    if v {
-                        st.liked.remove(&uri);
-                    } else {
-                        st.liked.insert(uri.clone());
+                    for uri in &uris {
+                        if v {
+                            st.liked.remove(uri);
+                        } else {
+                            st.liked.insert(uri.clone());
+                        }
                     }
                 }
                 app.ui_do(move |app, ui| {
@@ -3226,13 +3379,50 @@ impl App {
         });
     }
 
+    fn like_state(st: &mut State, uri: &str, v: bool) {
+        if v {
+            st.liked.insert(uri.to_string());
+            st.not_liked.remove(uri);
+        } else {
+            st.liked.remove(uri);
+            st.not_liked.insert(uri.to_string());
+        }
+        if !uri.starts_with("spotify:track:") {
+            return;
+        }
+        st.liked_total = if v { st.liked_total + 1 } else { st.liked_total.saturating_sub(1) };
+        let track = if v { st.find_track(uri) } else { None };
+        let total = st.liked_total;
+        let current = st.page_id == LIKED;
+        let mut drop_page = false;
+        if let Some(p) = st.pages.get_mut(LIKED) {
+            if v {
+                match track {
+                    Some(mut t) => {
+                        if !p.tracks.iter().any(|x| x.uri == uri) {
+                            t.added = util::now_secs();
+                            p.tracks.insert(0, t);
+                        }
+                    }
+                    None => drop_page = !current,
+                }
+            } else {
+                p.tracks.retain(|x| x.uri != uri);
+            }
+            p.total = total;
+        }
+        if drop_page {
+            st.pages.remove(LIKED);
+        }
+    }
+
     // ------------------------------------------------------------ playback
 
     fn play_context(self: &Arc<Self>, ctx_id: String, ctx_name: String, tracks: Vec<Track>, start: usize) {
         if tracks.is_empty() {
             return;
         }
-        let np_on_play = {
+        let (np_on_play, ctx) = {
             let mut guard = self.st();
             let st = &mut *guard;
             // As on Spotify: tracks added with "Add to queue" also play after the current track in a new context.
@@ -3259,8 +3449,10 @@ impl App {
             st.auto_fail_at = None;
             st.fails = 0;
             st.restored = false;
-            st.np_on_play
+            let ctx = st.ctx_id.clone();
+            (st.np_on_play, ctx)
         };
+        self.note_context(&ctx);
         if np_on_play {
             self.ui_do(|_, ui| ui.global::<AppState>().set_right_mode("np".into()));
         }
@@ -3347,7 +3539,8 @@ impl App {
     fn after_track_change(self: &Arc<Self>) {
         self.check_autoplay();
         self.ui_do(|app, ui| {
-            if ui.global::<AppState>().get_view().as_str() == "lyrics" {
+            let g = ui.global::<AppState>();
+            if g.get_view().as_str() == "lyrics" || (g.get_fullscreen() && g.get_fs_lyrics()) {
                 app.load_lyrics();
             }
         });
@@ -3390,7 +3583,8 @@ impl App {
 
     fn track_extras(self: &Arc<Self>, t: &Track) {
         let arid = t.artist_id();
-        let need_artist = !arid.is_empty() && !self.st().artist_info.contains_key(&arid);
+        // An episode's "artist" is its podcast (`show:ID`).
+        let need_artist = !arid.is_empty() && !arid.contains(':') && !self.st().artist_info.contains_key(&arid);
         let uri = t.uri.clone();
         let app = self.clone();
         self.rt.spawn(async move {
@@ -3701,10 +3895,19 @@ impl App {
     }
 
     fn play_page(self: &Arc<Self>, idx: i32) {
-        let (id, title, tracks, same, shuffle) = {
+        let (id, title, tracks, same, shuffle, idx) = {
             let st = self.st();
             let Some(p) = st.pages.get(&st.page_id) else { return };
-            (p.id.clone(), p.title.clone(), p.tracks.clone(), st.ctx_id == p.id, st.shuffle)
+            // The whole list plays in the chosen order; a search only narrows what is shown.
+            let order = extras::view_order(&p.tracks, "", &st.page_sort, st.page_desc);
+            let idx = if idx < 0 {
+                -1
+            } else {
+                let Some(row) = st.view.get(idx as usize) else { return };
+                order.iter().position(|i| i == row).unwrap_or(0) as i32
+            };
+            let tracks: Vec<Track> = order.iter().map(|&i| p.tracks[i].clone()).collect();
+            (p.id.clone(), p.title.clone(), tracks, st.ctx_id == p.id, st.shuffle, idx)
         };
         if tracks.is_empty() {
             return;
@@ -3756,6 +3959,14 @@ impl App {
             self.toggle_play();
             return;
         }
+        if let Some(seed) = id.strip_prefix("radio:") {
+            self.open_radio(format!("spotify:{seed}"), id.clone(), true);
+            return;
+        }
+        if let Some(ep) = id.strip_prefix("episode:") {
+            self.play_episode_id(ep.to_string());
+            return;
+        }
         if let Some(rest) = id.strip_prefix("track:") {
             let tid = rest.split(':').next().unwrap_or("").to_string();
             let found = {
@@ -3772,8 +3983,10 @@ impl App {
                             .map(|t| (format!("\"{}\" araması", st.search_q), vec![t.clone()], 0))
                     })
             };
-            if let Some((name, list, i)) = found {
-                self.play_context(id, name, list, i);
+            match found {
+                Some((name, list, i)) => self.play_context(id, name, list, i),
+                // A song that is in none of the lists (e.g. in "Recent searches").
+                None => self.play_track_id(id, tid),
             }
             return;
         }
@@ -3786,7 +3999,11 @@ impl App {
             for _ in 0..150 {
                 let snapshot = {
                     let st = app.st();
-                    st.pages.get(&id).map(|p| (p.tracks.clone(), p.title.clone(), p.busy, st.shuffle))
+                    st.pages.get(&id).map(|p| {
+                        // A podcast starts with its newest episode.
+                        let list = if p.episodes.is_empty() { p.tracks.clone() } else { p.episodes.iter().map(Episode::to_track).collect() };
+                        (list, p.title.clone(), p.busy, st.shuffle && p.episodes.is_empty())
+                    })
                 };
                 let Some((tracks, title, busy, shuffle)) = snapshot else { return };
                 if !tracks.is_empty() {
@@ -3795,7 +4012,7 @@ impl App {
                     return;
                 }
                 if !busy {
-                    app.toast_any("Burada çalınacak şarkı yok");
+                    app.toast_any("Burada çalınacak bir şey yok");
                     return;
                 }
                 tokio::time::sleep(Duration::from_millis(200)).await;
@@ -3830,6 +4047,7 @@ impl App {
         g.set_np_liked(liked);
         let Some(t) = cur else { return };
         g.set_np_uri(t.uri.as_str().into());
+        g.set_np_episode(if t.uri.starts_with("spotify:episode:") { t.uri.as_str().into() } else { "".into() });
         g.set_np_title(t.title.as_str().into());
         g.set_np_artist(t.artist_line().into());
         g.set_np_artist_id(t.artist_id().into());
@@ -3841,6 +4059,7 @@ impl App {
             u.np_cover = t.img_l.clone();
             let c = u.image(&t.img_l, IMG_L, true);
             g.set_np_cover(c);
+            g.set_np_color(u.colors.get(&t.img_l).copied().unwrap_or_else(grey));
             u.artist_img = aimg.clone();
             let a = u.image(&aimg, IMG_L, true);
             g.set_np_artist_img(a);
@@ -3916,6 +4135,13 @@ impl PageData {
             copy: self.copy.clone(),
             tracks: Vec::new(),
             sections: Vec::new(),
+            disco: Vec::new(),
+            episodes: Vec::new(),
+            recs: Vec::new(),
+            rec_pool: Vec::new(),
+            rec_state: self.rec_state,
+            color: self.color,
+            public: self.public,
             has_dates: self.has_dates,
             has_album: self.has_album,
             has_cover: self.has_cover,
@@ -3973,9 +4199,18 @@ fn apply_settings(app: &App, ui: &AppWindow) {
     if let Some(c) = v["lib_collapsed"].as_bool() {
         g.set_lib_collapsed(c);
     }
-    if let Some(a) = v["lib_alpha"].as_bool() {
-        g.set_lib_alpha(a);
-    }
+    let sort = match (v["lib_sort"].as_str(), v["lib_alpha"].as_bool()) {
+        (Some(s @ ("recent" | "added" | "alpha" | "creator")), _) => s,
+        (None, Some(true)) => "alpha", // setting of versions before the sort menu
+        _ => "recent",
+    };
+    g.set_lib_sort(sort.into());
+    g.set_lib_view(v["lib_view"].as_i64().unwrap_or(1).clamp(0, 3) as i32);
+    g.set_page_compact(v["page_compact"].as_bool().unwrap_or(false));
+    lock(&app.st).pins =
+        v["pins"].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(String::from)).collect();
+    // In test mode the user's own registry is left alone.
+    g.set_start_win(app.debug.is_none() && setupkit::autostart());
     if let Some(w) = v["lib_width"].as_f64() {
         ui.set_lib_width(w as f32);
     }
@@ -3983,9 +4218,9 @@ fn apply_settings(app: &App, ui: &AppWindow) {
 
 fn settings_json(app: &App, ui: &AppWindow) -> String {
     let g = ui.global::<AppState>();
-    let (volume, shuffle, repeat, autoplay, np_on_play) = {
+    let (volume, shuffle, repeat, autoplay, np_on_play, pins) = {
         let st = lock(&app.st);
-        (st.volume, st.shuffle, st.repeat, st.autoplay, st.np_on_play)
+        (st.volume, st.shuffle, st.repeat, st.autoplay, st.np_on_play, st.pins.clone())
     };
     let engine = lock(&app.engine_pref).clone();
     serde_json::json!({
@@ -3997,7 +4232,10 @@ fn settings_json(app: &App, ui: &AppWindow) -> String {
         "np_on_play": np_on_play,
         "right_mode": g.get_right_mode().as_str(),
         "lib_collapsed": g.get_lib_collapsed(),
-        "lib_alpha": g.get_lib_alpha(),
+        "lib_sort": g.get_lib_sort().as_str(),
+        "lib_view": g.get_lib_view(),
+        "page_compact": g.get_page_compact(),
+        "pins": pins,
         "lib_width": ui.get_lib_width(),
     })
     .to_string()
@@ -4012,6 +4250,9 @@ fn init_ui(ui: &AppWindow, app: Arc<App>) {
         lib_visible: (0, 40),
         shortcuts: CardList::new(IMG_S),
         sections: SectionList::new(),
+        home_rows: Vec::new(),
+        feature_cover: String::new(),
+        feature_pic: String::new(),
         page_id: String::new(),
         page_tracks: TrackList::new(),
         page_visible: (0, 40),
@@ -4021,6 +4262,16 @@ fn init_ui(ui: &AppWindow, app: Arc<App>) {
         grid: CardList::new(IMG_L),
         queue: TrackList::new(),
         recent: TrackList::new(),
+        disco: SectionList::new(),
+        recs: TrackList::new(),
+        page_eps: EpisodeList::new(),
+        search_eps: EpisodeList::new(),
+        recent_cards: CardList::new(IMG_L),
+        feed: Rc::new(VecModel::default()),
+        feed_urls: Vec::new(),
+        tiles: Rc::new(VecModel::from(extras::tile_items())),
+        tile_urls: extras::load_tile_urls(),
+        dialog_cover: String::new(),
         top: None,
         page_cover: String::new(),
         page_owner_img: String::new(),
@@ -4044,6 +4295,13 @@ fn init_ui(ui: &AppWindow, app: Arc<App>) {
     g.set_grid_items(ModelRc::from(u.grid.model.clone()));
     g.set_queue_next(ModelRc::from(u.queue.model.clone()));
     g.set_recent_tracks(ModelRc::from(u.recent.model.clone()));
+    g.set_page_disco(ModelRc::from(u.disco.model.clone()));
+    g.set_page_recs(ModelRc::from(u.recs.model.clone()));
+    g.set_page_episodes(ModelRc::from(u.page_eps.model.clone()));
+    g.set_search_episodes(ModelRc::from(u.search_eps.model.clone()));
+    g.set_recent_searches(ModelRc::from(u.recent_cards.model.clone()));
+    g.set_feed_items(ModelRc::from(u.feed.clone()));
+    g.set_browse_tiles(ModelRc::from(u.tiles.clone()));
     UI.with(|c| *c.borrow_mut() = Some(u));
 }
 
@@ -4086,9 +4344,13 @@ fn wire(ui: &AppWindow, app: &Arc<App>) {
     on!(on_nav_home, |ui, app| { app.navigate(ui, Nav::Home) });
     on!(on_nav_back, |ui, app| { app.nav_step(ui, -1) });
     on!(on_nav_forward, |ui, app| { app.nav_step(ui, 1) });
-    on!(on_open_item, |ui, app, item| { app.open_item(ui, item.id.as_str()) });
+    on!(on_open_item, |ui, app, item| {
+        app.note_search(ui, item.id.as_str());
+        app.open_item(ui, item.id.as_str())
+    });
     on!(on_play_item, |ui, app, item| {
         let id = item.id.to_string();
+        app.note_search(ui, &id);
         // On the search page a song card is the top result: it plays on its own, like the songs listed
         // below it, even if the same song is also in a list on the home page.
         if !(ui.global::<AppState>().get_view().as_str() == "search" && app.play_search_card(&id)) {
@@ -4096,7 +4358,10 @@ fn wire(ui: &AppWindow, app: &Arc<App>) {
         }
     });
     on!(on_open_artist, |ui, app, id| {
-        if !id.is_empty() {
+        if id.contains(':') {
+            // `show:ID`: the podcast of an episode.
+            app.navigate(ui, Nav::Page(id.to_string()));
+        } else if !id.is_empty() {
             app.navigate(ui, Nav::Page(format!("artist:{id}")));
         }
     });
@@ -4113,7 +4378,7 @@ fn wire(ui: &AppWindow, app: &Arc<App>) {
         app.play_page(idx)
     });
     on!(on_play_search, |ui, app, idx| {
-        let _ = ui;
+        app.note_search_track(ui, idx.max(0) as usize);
         app.play_search(idx.max(0) as usize)
     });
     on!(on_play_queue, |ui, app, idx| {
@@ -4187,6 +4452,88 @@ fn wire(ui: &AppWindow, app: &Arc<App>) {
         app.rows_visible(kind.as_str(), first, count)
     });
     on!(on_update_clicked, |ui, app| { app.update_clicked(ui) });
+
+    // extras.rs
+    on!(on_card_menu, |ui, app, item| { app.open_card_menu(ui, item.id.as_str()) });
+    on!(on_home_chip_changed, |ui, app| { app.home_chip_changed(ui) });
+    on!(on_feature_save, |ui, app| { app.feature_save(ui) });
+    on!(on_page_select, |ui, app, row, ctrl, shift| { app.page_select(ui, row, ctrl, shift) });
+    on!(on_page_view_changed, |ui, app| { app.page_query_changed(ui) });
+    on!(on_page_sort_by, |ui, app, key| { app.page_sort_by(ui, &key) });
+    on!(on_rec_add, |ui, app, i| {
+        let _ = ui;
+        app.rec_add(i.max(0) as usize)
+    });
+    on!(on_rec_play, |ui, app, i| {
+        let _ = ui;
+        app.rec_play(i.max(0) as usize)
+    });
+    on!(on_rec_refresh, |ui, app| {
+        let _ = ui;
+        app.rec_refresh()
+    });
+    on!(on_play_episode, |ui, app, origin, i| { app.play_episode(ui, &origin, i.max(0) as usize) });
+    on!(on_open_episode, |ui, app, origin, i| { app.open_episode(ui, &origin, i.max(0) as usize) });
+    on!(on_episode_menu, |ui, app, origin, i| { app.episode_menu(ui, &origin, i.max(0) as usize) });
+    on!(on_more_episodes, |ui, app| {
+        let _ = ui;
+        app.more_episodes()
+    });
+    on!(on_set_profile_range, |ui, app, range| { app.set_profile_range(ui, &range) });
+    on!(on_open_profile, |ui, app| { app.navigate(ui, Nav::Page(PROFILE.into())) });
+    on!(on_open_browse, |ui, app| { app.open_browse(ui) });
+    on!(on_open_tile, |ui, app, i| { app.open_tile(ui, i.max(0) as usize) });
+    on!(on_clear_recent_searches, |ui, app| { app.remove_recent_search(ui, None) });
+    on!(on_remove_recent_search, |ui, app, i| { app.remove_recent_search(ui, Some(i.max(0) as usize)) });
+    on!(on_open_feed, |ui, app, kind| { app.navigate(ui, Nav::Feed(kind.to_string())) });
+    on!(on_feed_changed, |ui, app| { app.render_feed(ui) });
+    on!(on_feed_open, |ui, app, i| { app.feed_open(ui, i.max(0) as usize) });
+    on!(on_feed_play, |ui, app, i| {
+        let _ = ui;
+        app.feed_play(i.max(0) as usize)
+    });
+    on!(on_feed_menu, |ui, app, i| { app.feed_menu(ui, i.max(0) as usize) });
+    on!(on_set_fullscreen, |ui, app, on| { app.set_fullscreen(ui, on) });
+    on!(on_set_mini, |ui, app, on| { app.set_mini(ui, on) });
+    on!(on_fs_lyrics_toggled, |ui, app| {
+        if ui.global::<AppState>().get_fs_lyrics() {
+            app.load_lyrics();
+        }
+    });
+    on!(on_set_start_win, |ui, app, on| { app.set_start_win(ui, on) });
+}
+
+/// Tells the text fields where the mouse was pressed, before the press itself is handled: a field with the
+/// focus gives it up when that was outside its box (FocusKeeper in parts.slint).
+fn note_press(ui: &AppWindow, x: f32, y: f32) {
+    let g = ui.global::<AppState>();
+    g.set_press_x(x);
+    g.set_press_y(y);
+    g.set_press_tick(g.get_press_tick().wrapping_add(1));
+}
+
+/// Mouse presses are seen by the window before they reach the element under the pointer. Slint gives
+/// the focus only to what was clicked; an empty area takes the click without taking the focus.
+fn watch_presses(ui: &AppWindow) {
+    use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
+    let at = std::cell::Cell::new((0.0f32, 0.0f32));
+    let weak = ui.as_weak();
+    ui.window().on_winit_window_event(move |w, e| {
+        match e {
+            winit::event::WindowEvent::CursorMoved { position, .. } => {
+                let k = w.scale_factor();
+                at.set((position.x as f32 / k, position.y as f32 / k));
+            }
+            winit::event::WindowEvent::MouseInput { state: winit::event::ElementState::Pressed, .. } => {
+                if let Some(ui) = weak.upgrade() {
+                    let (x, y) = at.get();
+                    note_press(&ui, x, y);
+                }
+            }
+            _ => {}
+        }
+        EventResult::Propagate
+    });
 }
 
 fn main() -> Result<()> {
@@ -4206,6 +4553,7 @@ fn main() -> Result<()> {
         .thread_name("spotify-rs")
         .build()?;
     let ui = AppWindow::new()?;
+    watch_presses(&ui);
     let app = Arc::new(App {
         rt: rt.handle().clone(),
         ui: ui.as_weak(),
@@ -4231,8 +4579,10 @@ fn main() -> Result<()> {
         player_starting: AtomicBool::new(false),
         debug: debug::dir(),
         update: Mutex::new(None),
+        mini_from: Mutex::new(None),
     });
     init_ui(&ui, app.clone());
+    app.load_extras();
     ui.global::<AppState>().set_app_version(update::VERSION.into());
     apply_settings(&app, &ui);
     wire(&ui, &app);

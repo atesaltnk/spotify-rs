@@ -1,0 +1,1422 @@
+// Building blocks shared by all views: text, buttons, bars, scrolling, cards and list rows.
+
+import {
+    Theme, IcPlay, IcPause, IcPlusCircle, IcCheckCircle, IcSearchSmall, IcClock, IcMore, IcHeart,
+    IcNote, IcUser, IcSpeaker, IcVerified, IcX, IcChevronLeft, IcChevronRight, Equalizer, IcLine, Ico, IcSort
+} from "icons.slint";
+import { AppState, CardItem, TrackItem, Section, EpisodeItem } from "state.slint";
+
+// ---------------------------------------------------------------- building blocks
+
+// Spotify's title cut (SpotifyMixUITitle: 24 and 32 px at 700, page title 800) is narrower than
+// Figtree: letter spacing is tightened to match the width (ratios from widths measured in Spotify).
+export component Title inherits Text {
+    font-weight: 700;
+    color: Theme.text;
+    letter-spacing: self.font-size * (self.font-weight >= 800 ? -0.023 : -0.029);
+}
+
+export component Link {
+    in property <string> text;
+    in property <length> font-size: 14px;
+    in property <int> font-weight: 400;
+    // For links in the title cut (section header, now playing): the ratio in Title × size.
+    in property <length> letter-spacing: 0px;
+    in property <brush> color: Theme.sub;
+    in property <brush> hover-color: Theme.text;
+    callback clicked;
+    preferred-width: t.preferred-width;
+    min-width: 0px;
+    height: t.preferred-height;
+    t := Text {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        text: root.text;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        letter-spacing: root.letter-spacing;
+        color: ta.has-hover ? root.hover-color : root.color;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if ta.has-hover: Rectangle {
+        x: 0px; y: root.height * 0.82;
+        width: min(t.preferred-width, root.width); height: 1px;
+        background: root.hover-color;
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component IconBtn inherits Rectangle {
+    in property <bool> active;
+    in property <bool> enabled: true;
+    in property <bool> dot;
+    in property <bool> round-hover;
+    out property <bool> hovered: ta.has-hover;
+    out property <brush> fg: !root.enabled ? Theme.dim : root.active ? (ta.has-hover ? Theme.green-hi : Theme.green) : ta.has-hover ? Theme.text : Theme.sub;
+    callback clicked;
+    width: 32px;
+    height: 32px;
+    border-radius: self.height / 2;
+    background: root.round-hover && ta.has-hover ? Theme.elevated-hi : transparent;
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+    @children
+    if root.dot: Rectangle {
+        y: root.height - 5px; width: 4px; height: 4px; border-radius: 2px;
+        background: root.fg;
+    }
+}
+
+export component Cover inherits Rectangle {
+    in property <image> source;
+    in property <bool> round;
+    in property <bool> liked;
+    in property <length> radius: 4px;
+    // Drawn covers (CardItem.art): 1 artist radio, the artist's round picture on a tinted square with
+    // the name under it; 2 mix, the picture with the name on a tinted band.
+    in property <int> art;
+    // The real cover carries the name: until it arrives (or if it can't be fetched) the name is written here.
+    in property <bool> named;
+    in property <color> tint;
+    in property <string> label;
+    border-radius: root.round ? self.width / 2 : root.radius;
+    clip: true;
+    property <bool> radio: root.art == 1;
+    property <bool> missing: root.source.width == 0;
+    background: root.radio || (root.named && root.missing) ? root.tint : root.liked ? @linear-gradient(135deg, #450af5 0%, #8e8ee5 55%, #c4efd9 100%) : Theme.placeholder;
+    if root.liked: IcHeart { width: root.width * 0.42; height: self.width; color: #ffffff; }
+    if !root.radio && !root.named && !root.liked && root.missing && !root.round: IcNote {
+        width: root.width * 0.42; height: self.width; thickness: max(1.5px, root.width / 26);
+    }
+    if !root.liked && root.missing && root.round: IcUser {
+        width: root.width * 0.42; height: self.width; thickness: max(1.5px, root.width / 26);
+    }
+    if !root.radio && !root.liked && root.source.width > 0: Image {
+        width: 100%; height: 100%;
+        source: root.source;
+        image-fit: cover;
+    }
+    if root.radio: Rectangle {
+        x: (root.width - self.width) / 2; y: root.height * 0.16;
+        width: root.width * 0.52; height: self.width; border-radius: self.width / 2;
+        clip: true;
+        background: #00000033;
+        if root.source.width > 0: Image { width: 100%; height: 100%; source: root.source; image-fit: cover; }
+        if root.source.width == 0: IcUser { width: root.width * 0.2; height: self.width; }
+    }
+    if root.radio && root.width >= 80px: Text {
+        x: root.width * 0.07; y: root.height * 0.73; width: root.width * 0.86;
+        text: root.label; font-size: max(11px, root.width * 0.095); font-weight: 800; color: #ffffff;
+        horizontal-alignment: center; overflow: elide;
+    }
+    if root.radio && root.width >= 80px: Text {
+        x: root.width * 0.07; y: root.height * 0.85; width: root.width * 0.86;
+        text: "RADYO"; font-size: max(8px, root.width * 0.05); font-weight: 700; color: #ffffffcc;
+        letter-spacing: 1.5px; horizontal-alignment: center;
+    }
+    if root.art == 2 && root.width >= 80px: Rectangle {
+        x: 0px; y: root.height * 0.82; width: 100%; height: root.height * 0.13;
+        Rectangle { x: 0px; width: parent.width * 0.04; height: 100%; background: root.tint; }
+        Rectangle {
+            x: parent.width * 0.08; width: parent.width * 0.92; height: 100%; background: root.tint;
+            Text {
+                x: parent.width * 0.03; width: parent.width * 0.94; height: 100%;
+                text: root.label; font-size: max(10px, root.width * 0.09); font-weight: 700; color: #000000;
+                letter-spacing: -0.3px; vertical-alignment: center; overflow: elide;
+            }
+        }
+    }
+    if root.art == 0 && root.named && root.missing && root.width >= 80px: Text {
+        x: root.width * 0.07; y: root.height * 0.07; width: root.width * 0.86; height: root.height * 0.86;
+        text: root.label; font-size: max(12px, root.width * 0.12); font-weight: 800; color: #000000;
+        wrap: word-wrap; overflow: elide; vertical-alignment: bottom;
+    }
+}
+
+// Put in a text field's box: when the mouse is pressed outside the box while the field has the focus,
+// the focus goes back to the window (otherwise the caret would go on blinking after a click on an
+// empty area).
+export component FocusKeeper inherits Rectangle {
+    in property <bool> focused;
+    property <int> tick: AppState.press-tick;
+    changed tick => {
+        if root.focused && (AppState.press-x < root.absolute-position.x || AppState.press-y < root.absolute-position.y
+            || AppState.press-x > root.absolute-position.x + root.width || AppState.press-y > root.absolute-position.y + root.height) {
+            AppState.focus-tick += 1;
+        }
+    }
+}
+
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked;
+    height: 32px;
+    width: t.preferred-width + 24px;
+    border-radius: 16px;
+    background: root.selected ? (ta.has-hover ? #f0f0f0 : #ffffff) : (ta.has-hover ? Theme.chip-hi : Theme.chip);
+    t := Text { text: root.text; color: root.selected ? #000000 : #ffffff; font-size: 14px; }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+// A row of chips that may be wider than its place: the rest fades out at the edge behind a round
+// arrow button, as in Spotify's library.
+export component ChipRow inherits Rectangle {
+    // Width of the chips, and the free space kept at the right edge.
+    in property <length> content;
+    in property <length> inset: 16px;
+    in property <color> base: Theme.panel;
+    // The mouse wheel moves the chips (off where the wheel should scroll the page).
+    in property <bool> wheel;
+    property <length> off;
+    property <length> max-off: max(0px, root.content + root.inset - root.width);
+    property <length> pos: clamp(root.off, 0px, root.max-off);
+    property <length> step: max(80px, root.width - root.inset - 96px);
+    height: 32px;
+    clip: true;
+    changed max-off => {
+        if root.max-off == 0px { root.off = 0px; }
+    }
+    public function to-start() { root.off = 0px; }
+    public function to-end() { root.off = root.max-off; }
+    TouchArea {
+        scroll-event(e) => {
+            if root.wheel && root.max-off > 0px {
+                root.off = clamp(root.pos - e.delta-y - e.delta-x, 0px, root.max-off);
+                return accept;
+            }
+            return reject;
+        }
+        Rectangle {
+            x: -root.pos; width: max(root.content, root.width); height: 100%;
+            animate x { duration: 200ms; easing: ease-out; }
+            @children
+        }
+    }
+    if root.pos > 0.5px: Rectangle {
+        x: 0px; width: 64px;
+        background: @linear-gradient(90deg, root.base 0%, root.base 50%, root.base.transparentize(1) 100%);
+        Rectangle {
+            x: 0px; width: 32px; height: 32px; border-radius: 16px;
+            background: lt.has-hover ? #333333 : Theme.elevated-hi;
+            IcChevronLeft { x: 7px; color: lt.has-hover ? Theme.text : Theme.sub; }
+            lt := TouchArea { clicked => { root.off = max(0px, root.pos - root.step); } }
+        }
+    }
+    if root.pos < root.max-off - 0.5px: Rectangle {
+        x: root.width - self.width; width: 64px + root.inset;
+        background: @linear-gradient(90deg, root.base.transparentize(1) 0%, root.base 40%, root.base 100%);
+        Rectangle {
+            x: 32px; width: 32px; height: 32px; border-radius: 16px;
+            background: rt.has-hover ? #333333 : Theme.elevated-hi;
+            IcChevronRight { x: 9px; color: rt.has-hover ? Theme.text : Theme.sub; }
+            rt := TouchArea { clicked => { root.off = min(root.max-off, root.pos + root.step); } }
+        }
+    }
+}
+
+export component GreenPlay inherits Rectangle {
+    in property <bool> playing;
+    in property <length> size: 56px;
+    in property <bool> enabled: true;
+    callback clicked;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    background: ta.has-hover ? Theme.green-hi : Theme.green;
+    drop-shadow-blur: 8px;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-color: #0000004d;
+    if !root.playing: IcPlay {
+        width: root.size * 0.42; height: self.width; color: #000000;
+        x: (root.width - self.width) / 2 + root.size * 0.02;
+    }
+    if root.playing: IcPause { width: root.size * 0.42; height: self.width; color: #000000; }
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// ---------------------------------------------------------------- buttons
+
+export component PillButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> green;
+    callback clicked;
+    height: 32px;
+    width: pt.preferred-width + 32px;
+    border-radius: 16px;
+    background: root.green ? (pta.has-hover ? Theme.green-hi : Theme.green)
+        : root.primary ? (pta.has-hover ? #f0f0f0 : #ffffff) : #ffffff00;
+    border-width: root.primary || root.green ? 0px : 1px;
+    border-color: pta.has-hover ? #ffffff : #7c7c7c;
+    pt := Text {
+        text: root.text; font-size: 14px; font-weight: 700;
+        color: root.primary || root.green ? #000000 : #ffffff;
+    }
+    pta := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component Toggle inherits Rectangle {
+    in property <bool> checked;
+    callback toggled(bool);
+    width: 34px;
+    height: 20px;
+    border-radius: 10px;
+    background: root.checked ? (tga.has-hover ? Theme.green-hi : Theme.green) : (tga.has-hover ? #a7a7a7 : #878787);
+    Rectangle {
+        x: root.checked ? root.width - 18px : 2px; y: 2px; width: 16px; height: 16px; border-radius: 8px;
+        background: #000000;
+        animate x { duration: 120ms; }
+    }
+    tga := TouchArea { clicked => { root.toggled(!root.checked); } }
+}
+
+// Progress and volume bar: turns green on hover and shows a handle.
+export component Bar inherits Rectangle {
+    in property <float> value;
+    in property <bool> live;
+    in property <bool> enabled: true;
+    callback picked(float);
+    out property <bool> active: root.enabled && (ta.has-hover || ta.pressed);
+    property <float> shown: root.active && ta.pressed ? clamp(ta.mouse-x / max(1px, self.width), 0, 1) : clamp(root.value, 0, 1);
+    height: 16px;
+    ta := TouchArea {
+        enabled: root.enabled;
+        Rectangle {
+            x: 0px; y: (parent.height - 4px) / 2; width: parent.width; height: 4px;
+            border-radius: 2px;
+            background: Theme.bar-bg;
+            clip: true;
+            Rectangle {
+                x: 0px; y: 0px; height: 100%; width: parent.width * root.shown;
+                border-radius: 2px;
+                background: root.active ? Theme.green : #ffffff;
+            }
+        }
+        if root.active: Rectangle {
+            x: root.width * root.shown - 6px; y: (root.height - 12px) / 2;
+            width: 12px; height: 12px; border-radius: 6px;
+            background: #ffffff;
+            drop-shadow-blur: 4px;
+            drop-shadow-offset-y: 2px;
+            drop-shadow-color: #00000080;
+        }
+        moved => {
+            if root.live && self.pressed {
+                root.picked(clamp(self.mouse-x / max(1px, root.width), 0, 1));
+            }
+        }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                root.picked(clamp(self.mouse-x / max(1px, root.width), 0, 1));
+            }
+        }
+    }
+}
+
+// Thin scrollbar that fades out on its own.
+export component VScroll inherits Rectangle {
+    in property <length> content-y;
+    in property <length> content-h;
+    in property <length> view-h;
+    in property <bool> show;
+    callback scrolled(length);
+    property <length> max-scroll: max(1px, root.content-h - root.view-h);
+    property <length> thumb-h: max(32px, root.height * root.view-h / max(1px, root.content-h));
+    property <length> track: max(1px, root.height - root.thumb-h);
+    property <length> thumb-y: root.track * clamp(-root.content-y / root.max-scroll, 0, 1);
+    property <length> grab-y;
+    width: 12px;
+    visible: root.content-h > root.view-h + 1px;
+    Rectangle {
+        x: 0px; y: root.thumb-y; width: 100%; height: root.thumb-h;
+        background: ta.pressed ? #ffffff80 : ta.has-hover ? #ffffff66 : root.show ? #ffffff4d : #ffffff00;
+        animate background { duration: 300ms; }
+    }
+    ta := TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.grab-y = root.thumb-y;
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.scrolled(-clamp((root.grab-y + self.mouse-y - self.pressed-y) / root.track, 0, 1) * root.max-scroll);
+            }
+        }
+    }
+}
+
+export component ScrollFrame inherits Rectangle {
+    in property <length> content-height;
+    in-out property <length> content-y <=> flick.content-y;
+    out property <length> scroll-y: -flick.content-y;
+    out property <length> view-height: flick.height;
+    property <bool> recent;
+    // Smooth wheel scrolling: each notch only moves the target, and every frame the content approaches
+    // the target with exponential easing (half-life 45 ms; settles in ~0.2 s). Slint's own smooth wheel
+    // and `animate` are disabled on Windows when "Show animations" is off (as on this computer), so the
+    // frames are driven by animation-tick(); other animations are not affected.
+    property <length> max-scroll: max(0px, flick.content-height - flick.height);
+    property <bool> wheel-on;
+    property <length> wheel-target;
+    // The position we last wrote: if something else (a page change, the scrollbar, the lyrics following
+    // themselves) changed content-y, smoothing stops right there.
+    property <length> wheel-set;
+    property <duration> wheel-last;
+    property <duration> wheel-tick: root.wheel-on ? animation-tick() : 0ms;
+    changed wheel-tick => {
+        if !root.wheel-on {
+            return;
+        }
+        if abs(flick.content-y - root.wheel-set) > 0.01px {
+            root.wheel-on = false;
+            return;
+        }
+        let dt = clamp(root.wheel-tick - root.wheel-last, 0ms, 100ms);
+        root.wheel-last = root.wheel-tick;
+        let to = clamp(root.wheel-target, -root.max-scroll, 0px);
+        let d = to - flick.content-y;
+        if abs(d) < 0.5px {
+            flick.content-y = to;
+            root.wheel-on = false;
+        } else {
+            flick.content-y += d * (1 - pow(0.5, dt / 45ms));
+        }
+        root.wheel-set = flick.content-y;
+    }
+    flick := Flickable {
+        x: 0px; y: 0px; width: 100%; height: 100%;
+        mouse-drag-pan-enabled: false;
+        content-width: self.width;
+        content-height: max(self.height, root.content-height);
+        // Below the content: wheel events land here when the items on top don't want them.
+        TouchArea {
+            x: 0px; y: 0px; width: flick.content-width; height: flick.content-height;
+            // A click on empty space used to fall through to the outermost FocusScope and give it focus
+            // (leaving the search box so Space plays/pauses); this area catches the click, so it does the same here.
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down {
+                    AppState.focus-tick += 1;
+                }
+            }
+            scroll-event(e) => {
+                if root.max-scroll <= 0px || e.delta-y == 0px {
+                    return reject;
+                }
+                let from = root.wheel-on ? root.wheel-target : flick.content-y;
+                root.wheel-target = clamp(from + e.delta-y, -root.max-scroll, 0px);
+                if !root.wheel-on {
+                    root.wheel-last = animation-tick();
+                    root.wheel-set = flick.content-y;
+                    root.wheel-on = true;
+                }
+                accept
+            }
+        }
+        @children
+    }
+    changed scroll-y => {
+        root.recent = true;
+        hide.restart();
+    }
+    hide := Timer {
+        interval: 1200ms;
+        running: false;
+        triggered => {
+            root.recent = false;
+            self.stop();
+        }
+    }
+    VScroll {
+        x: root.width - self.width; y: 0px; height: root.height;
+        content-y: flick.content-y;
+        content-h: max(flick.height, root.content-height);
+        view-h: flick.height;
+        show: root.recent;
+        scrolled(v) => { flick.content-y = v; }
+    }
+}
+
+// Home / search / discography card. Radios, mixes and "This Is" lists have their name on the cover, so
+// only the line about them is shown below it.
+export component Card inherits Rectangle {
+    in property <CardItem> item;
+    in property <int> lines: 2;
+    in property <bool> playing;
+    out property <bool> hovered: ta.has-hover;
+    callback open();
+    callback play();
+    // On Spotify the button stays visible only while the context is actually playing; when paused, on hover.
+    property <bool> show-play: ta.has-hover || (root.playing && AppState.playing);
+    border-radius: 6px;
+    background: ta.has-hover ? #ffffff14 : #ffffff00;
+    animate background { duration: 250ms; }
+    ta := TouchArea {
+        clicked => { root.open(); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                AppState.menu-at(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, false, false);
+                AppState.card-menu(root.item);
+            }
+        }
+        cv := Cover {
+            x: 12px; y: 12px; width: root.width - 24px; height: self.width;
+            source: root.item.cover; round: root.item.round; liked: root.item.liked; radius: 6px;
+            art: root.item.art; named: root.item.bare; tint: root.item.color; label: root.item.title;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: #00000080;
+        }
+        if !root.item.bare: Text {
+            x: 12px; y: cv.y + cv.height + 8px; width: root.width - 24px;
+            text: root.item.title; font-size: 16px; font-weight: 700; color: Theme.text; overflow: elide;
+        }
+        Text {
+            x: 12px; y: cv.y + cv.height + (root.item.bare ? 12px : 33px); width: root.width - 24px;
+            text: root.item.subtitle; font-size: 14px; color: Theme.sub;
+            wrap: root.lines > 1 ? TextWrap.word-wrap : TextWrap.no-wrap; max-lines: root.lines; overflow: elide;
+            line-height-factor: Theme.leading;
+        }
+        GreenPlay {
+            size: 48px;
+            x: cv.x + cv.width - 56px;
+            y: cv.y + cv.height - 56px + (root.show-play ? 0px : 8px);
+            opacity: root.show-play ? 1 : 0;
+            enabled: root.show-play;
+            playing: root.playing && AppState.playing;
+            animate y, opacity { duration: 250ms; easing: ease-out; }
+            clicked => { root.play(); }
+        }
+    }
+}
+
+export component CardGrid inherits Rectangle {
+    in property <[CardItem]> items;
+    // As on Spotify: cards are at least ~176 px wide, with as many columns as fit.
+    property <int> cols: max(2, floor((root.width + 24px) / 176px));
+    property <length> cw: (root.width + 24px) / root.cols;
+    property <length> ch: root.cw + 72px;
+    height: ceil(root.items.length / root.cols) * root.ch;
+    for it[i] in root.items: Card {
+        x: -12px + Math.mod(i, root.cols) * root.cw;
+        y: floor(i / root.cols) * root.ch;
+        width: root.cw;
+        height: root.ch;
+        item: it;
+        playing: AppState.np-context == it.id;
+        open => { AppState.open-item(it); }
+        play => { AppState.play-item(it); }
+    }
+}
+
+export component SectionRow inherits Rectangle {
+    in property <Section> section;
+    in property <int> sec-index;
+    in property <string> origin;
+    property <int> cols: max(2, floor((root.width + 24px) / 176px));
+    property <length> cw: (root.width + 24px) / root.cols;
+    property <int> shown: min(root.cols, root.section.items.length);
+    height: root.section.items.length == 0 ? 0px : 44px + root.cw + 72px;
+    visible: root.section.items.length > 0;
+    Link {
+        x: 0px; y: 0px; width: min(self.preferred-width, root.width - 140px);
+        text: root.section.title; font-size: 24px; font-weight: 700; letter-spacing: -0.7px;
+        color: Theme.text; hover-color: Theme.text;
+        clicked => { AppState.show-all(root.origin, root.sec-index); }
+    }
+    if root.section.items.length > root.cols: Link {
+        x: root.width - self.width; y: 8px; width: self.preferred-width;
+        text: "Tümünü göster"; font-size: 14px; font-weight: 700;
+        clicked => { AppState.show-all(root.origin, root.sec-index); }
+    }
+    for i in root.shown: Card {
+        x: -12px + i * root.cw; y: 44px; width: root.cw; height: root.cw + 72px;
+        item: root.section.items[i];
+        playing: AppState.np-context == self.item.id;
+        open => { AppState.open-item(self.item); }
+        play => { AppState.play-item(self.item); }
+    }
+}
+
+component ShelfArrow inherits Rectangle {
+    out property <color> fg: ta.has-hover ? Theme.text : Theme.sub;
+    callback clicked();
+    width: 32px; height: 32px; border-radius: 16px;
+    background: ta.has-hover ? #333333 : Theme.elevated;
+    drop-shadow-blur: 12px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-color: #00000080;
+    ta := TouchArea { clicked => { root.clicked(); } }
+    @children
+}
+
+// A row of the home page: cards of a fixed size that run on to the panel's edge, with arrow buttons on
+// hover. Eyebrow, title and picture sit in a 48 px block; measures taken from Spotify's home page.
+export component Shelf inherits Rectangle {
+    in property <Section> section;
+    in property <int> sec-index;
+    in property <string> origin;
+    // Distance between two cards (cover + 24 px), and how far the row may run past its own edges.
+    in property <length> pitch: 178px;
+    in property <length> bleed-l: 12px;
+    in property <length> bleed-r: 0px;
+    in property <color> base: Theme.panel;
+    property <int> n: root.section.items.length;
+    property <bool> bare: root.n > 0 && root.section.items[0].bare;
+    property <length> card-h: root.pitch + (root.bare ? 52px : 57px);
+    property <length> title-x: root.section.has-pic ? 60px : 0px;
+    property <length> max-off: max(0px, root.n * root.pitch - 24px - root.width);
+    property <length> off;
+    property <length> pos: clamp(root.off, 0px, root.max-off);
+    // Same frame-driven easing as in ScrollFrame, so it also moves smoothly when Windows' animations are off.
+    property <length> to;
+    property <bool> gliding;
+    property <duration> last;
+    property <duration> tick: root.gliding ? animation-tick() : 0ms;
+    changed tick => {
+        if !root.gliding {
+            return;
+        }
+        let dt = clamp(root.tick - root.last, 0ms, 100ms);
+        root.last = root.tick;
+        let to = clamp(root.to, 0px, root.max-off);
+        let d = to - root.pos;
+        if abs(d) < 0.5px {
+            root.off = to;
+            root.gliding = false;
+        } else {
+            root.off = root.pos + d * (1 - pow(0.5, dt / 60ms));
+        }
+    }
+    function glide(d: length) {
+        root.to = clamp((root.gliding ? root.to : root.pos) + d, 0px, root.max-off);
+        if !root.gliding {
+            root.last = animation-tick();
+            root.gliding = true;
+        }
+    }
+    property <length> page: max(1, floor((root.width + 24px) / root.pitch)) * root.pitch;
+    // Covers past the first ten are fetched when the row is moved.
+    property <int> reach: ceil((root.pos + root.width + root.bleed-r) / root.pitch) + 2;
+    changed reach => {
+        if root.reach > 10 {
+            AppState.rows-visible(root.origin + ":" + root.sec-index, 0, root.reach);
+        }
+    }
+    height: 56px + root.card-h;
+
+    if root.section.has-pic: Cover {
+        x: 0px; y: 0px; width: 48px; height: 48px;
+        source: root.section.pic; round: root.section.pic-round;
+    }
+    if root.section.eyebrow != "": Text {
+        x: root.title-x; y: 0px; width: root.width - root.title-x;
+        text: root.section.eyebrow; font-size: 12px; color: Theme.sub; overflow: elide;
+    }
+    Link {
+        x: root.title-x; y: 19px; width: min(self.preferred-width, root.width - root.title-x - 124px);
+        text: root.section.title; font-size: 24px; font-weight: 700; letter-spacing: -0.7px;
+        color: Theme.text; hover-color: Theme.text;
+        clicked => { AppState.show-all(root.origin, root.sec-index); }
+    }
+    if root.max-off > 0px: Link {
+        x: root.width - self.width; y: 27px; width: self.preferred-width;
+        text: "Tümünü göster"; font-size: 14px; font-weight: 700;
+        clicked => { AppState.show-all(root.origin, root.sec-index); }
+    }
+
+    ha := TouchArea {
+        x: -root.bleed-l; y: 56px; width: root.width + root.bleed-l + root.bleed-r; height: root.card-h;
+        // Sideways wheel, touchpad or Shift + wheel moves the row; the plain wheel scrolls the page.
+        scroll-event(e) => {
+            let d = e.modifiers.shift && e.delta-x == 0px ? e.delta-y : e.delta-x;
+            if d == 0px || root.max-off == 0px {
+                return reject;
+            }
+            root.gliding = false;
+            root.off = clamp(root.pos - d, 0px, root.max-off);
+            return accept;
+        }
+        Rectangle {
+            x: 0px; y: 0px; width: 100%; height: 100%;
+            clip: true;
+            for it[i] in root.section.items: Card {
+                x: root.bleed-l - 12px + i * root.pitch - root.pos; y: 0px;
+                width: root.pitch; height: root.card-h;
+                visible: self.x > -root.pitch && self.x < ha.width;
+                item: it;
+                lines: root.bare ? 2 : 1;
+                playing: AppState.np-context == it.id;
+                open => { AppState.open-item(it); }
+                play => { AppState.play-item(it); }
+            }
+            // The card cut off at an edge fades out.
+            if root.pos < root.max-off - 0.5px: Rectangle {
+                x: parent.width - self.width; width: 72px; height: 100%;
+                background: @linear-gradient(90deg, root.base.transparentize(1) 0%, root.base.with-alpha(0.85) 100%);
+            }
+            if root.pos > 0.5px: Rectangle {
+                x: 0px; width: 72px; height: 100%;
+                background: @linear-gradient(90deg, root.base.with-alpha(0.85) 0%, root.base.transparentize(1) 100%);
+            }
+        }
+        if ha.has-hover && root.pos > 0.5px: ShelfArrow {
+            x: min(18px, root.bleed-l + 6px); y: (parent.height - 32px) / 2;
+            clicked => { root.glide(-root.page); }
+            IcChevronLeft { x: 7px; color: parent.fg; }
+        }
+        if ha.has-hover && root.pos < root.max-off - 0.5px: ShelfArrow {
+            x: parent.width - 50px; y: (parent.height - 32px) / 2;
+            clicked => { root.glide(root.page); }
+            IcChevronRight { x: 9px; color: parent.fg; }
+        }
+    }
+}
+
+// "New releases" of the home page: the artist above, the newest album or single in a box below.
+export component FeatureCard inherits Rectangle {
+    property <bool> playing: AppState.np-context == AppState.feature.id && AppState.playing;
+    height: 274px;
+    pic := Cover {
+        x: 0px; y: 0px; width: 48px; height: 48px;
+        source: AppState.feature-pic; round: true;
+        TouchArea { clicked => { AppState.open-artist(AppState.feature-artist-id); } }
+    }
+    Text { x: 60px; y: 0px; text: "Yeni çıkanlar:"; font-size: 12px; color: Theme.sub; }
+    Link {
+        x: 60px; y: 19px; width: min(self.preferred-width, root.width - 60px);
+        text: AppState.feature-artist; font-size: 24px; font-weight: 700; letter-spacing: -0.7px;
+        color: Theme.text; hover-color: Theme.text;
+        clicked => { AppState.open-artist(AppState.feature-artist-id); }
+    }
+    Rectangle {
+        x: 0px; y: 56px; width: 100%; height: 218px; border-radius: 8px;
+        background: ta.has-hover ? Theme.elevated-hi : Theme.elevated;
+        animate background { duration: 200ms; }
+        ta := TouchArea {
+            clicked => { AppState.open-item(AppState.feature); }
+            pointer-event(e) => {
+                if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                    AppState.menu-at(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, false, false);
+                    AppState.card-menu(AppState.feature);
+                }
+            }
+            Cover {
+                x: 12px; y: 12px; width: 194px; height: 194px; radius: 6px;
+                source: AppState.feature.cover;
+            }
+            Text {
+                x: 222px; y: 16px; width: max(0px, root.width - 222px - 16px);
+                text: AppState.feature.subtitle; font-size: 14px; color: Theme.sub;
+                wrap: word-wrap; max-lines: 2; overflow: elide; line-height-factor: Theme.leading;
+            }
+            Title {
+                x: 222px; y: 60px; width: max(0px, root.width - 222px - 16px);
+                text: AppState.feature.title; font-size: 24px;
+                wrap: word-wrap; max-lines: 3; overflow: elide;
+            }
+            IconBtn {
+                x: 218px; y: 170px;
+                active: AppState.feature-saved;
+                clicked => { AppState.feature-save(); }
+                if !AppState.feature-saved: IcPlusCircle { color: parent.fg; }
+                if AppState.feature-saved: IcCheckCircle { color: parent.fg; }
+            }
+            Rectangle {
+                x: root.width - 48px; y: 170px; width: 32px; height: 32px; border-radius: 16px;
+                background: pta.has-hover ? #f0f0f0 : #ffffff;
+                if !root.playing: IcPlay { x: 9px; width: 15px; height: 15px; color: #000000; }
+                if root.playing: IcPause { width: 14px; height: 14px; color: #000000; }
+                pta := TouchArea { clicked => { AppState.play-item(AppState.feature); } }
+            }
+        }
+    }
+}
+
+export component Shortcut inherits Rectangle {
+    in property <CardItem> item;
+    in property <bool> playing;
+    out property <bool> hovered: ta.has-hover;
+    callback open();
+    callback play();
+    height: 48px;
+    border-radius: 4px;
+    clip: true;
+    background: ta.has-hover ? #ffffff33 : #ffffff1a;
+    animate background { duration: 200ms; }
+    ta := TouchArea {
+        clicked => { root.open(); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                AppState.menu-at(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, false, false);
+                AppState.card-menu(root.item);
+            }
+        }
+        Cover {
+            x: 0px; y: 0px; width: root.height; height: root.height;
+            source: root.item.cover; liked: root.item.liked; radius: 0px;
+        }
+        Text {
+            x: root.height + 8px; y: 0px; height: root.height;
+            width: max(0px, root.width - root.height - 8px - (ta.has-hover || (root.playing && AppState.playing) ? 52px : 8px));
+            text: root.item.title; font-size: 14px; font-weight: 700; color: Theme.text;
+            vertical-alignment: center; overflow: elide;
+        }
+        if root.playing && AppState.playing && !ta.has-hover: Equalizer {
+            x: root.width - 30px; phase: AppState.eq; active: AppState.playing;
+        }
+        GreenPlay {
+            size: 32px; x: root.width - 40px;
+            opacity: ta.has-hover ? 1 : 0;
+            enabled: ta.has-hover;
+            playing: root.playing && AppState.playing;
+            animate opacity { duration: 200ms; }
+            clicked => { root.play(); }
+        }
+    }
+}
+
+// Library row: 64 px with a cover, or 32 px without one ("compact").
+export component LibRow inherits Rectangle {
+    in property <CardItem> item;
+    in property <bool> active;
+    in property <bool> playing-ctx;
+    in property <bool> collapsed;
+    in property <bool> compact;
+    property <bool> running: root.playing-ctx && AppState.playing;
+    property <length> text-end: root.width - (root.playing-ctx ? 40px : 8px);
+    height: root.compact ? 32px : 64px;
+    border-radius: 6px;
+    background: root.active ? (ta.has-hover ? #ffffff24 : #ffffff1a) : (ta.has-hover ? Theme.card-hover : #ffffff00);
+    ta := TouchArea {
+        clicked => { AppState.open-item(root.item); }
+        double-clicked => { AppState.play-item(root.item); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                AppState.menu-at(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, false, false);
+                AppState.card-menu(root.item);
+            }
+        }
+        if !root.compact: cv := Cover {
+            x: root.collapsed ? (root.width - 48px) / 2 : 8px; y: 8px; width: 48px; height: 48px;
+            source: root.item.cover; round: root.item.round; liked: root.item.liked; radius: 4px;
+            if ta.has-hover: Rectangle {
+                background: #00000099;
+                if root.running: IcPause { width: 20px; height: 20px; color: #ffffff; }
+                if !root.running: IcPlay { width: 20px; height: 20px; color: #ffffff; }
+                TouchArea {
+                    clicked => {
+                        if root.playing-ctx { AppState.toggle-play(); } else { AppState.play-item(root.item); }
+                    }
+                }
+            }
+        }
+        if !root.collapsed && !root.compact: Text {
+            x: 68px; y: 11px; width: max(0px, root.text-end - 68px);
+            text: root.item.title; font-size: 16px; font-weight: 700;
+            color: root.playing-ctx ? Theme.green : Theme.text;
+            overflow: elide;
+        }
+        if !root.collapsed && !root.compact && root.item.pinned: IcLine {
+            x: 68px; y: 37px; d: Ico.pin; color: Theme.green; thickness: 1.6px;
+        }
+        if !root.collapsed && !root.compact: Text {
+            x: 68px + (root.item.pinned ? 20px : 0px); y: 35px; width: max(0px, root.text-end - self.x);
+            text: root.item.subtitle; font-size: 14px; color: Theme.sub; overflow: elide;
+        }
+        // Compact: "title • type" on one line; the title gives way first.
+        if !root.collapsed && root.compact: ct := Text {
+            x: 8px + (root.item.pinned ? 20px : 0px); y: 0px; height: 32px;
+            width: min(self.preferred-width, max(0px, root.text-end - self.x));
+            text: root.item.title; font-size: 16px; font-weight: 700;
+            color: root.playing-ctx ? Theme.green : Theme.text;
+            vertical-alignment: center; overflow: elide;
+            Text {
+                x: parent.width + 4px; y: 0px; height: 32px; width: max(0px, root.text-end - parent.x - self.x);
+                visible: self.width >= 32px;
+                text: "• " + root.item.subtitle; font-size: 14px; color: Theme.sub;
+                vertical-alignment: center; overflow: elide;
+            }
+        }
+        if !root.collapsed && root.compact && root.item.pinned: IcLine {
+            x: 8px; d: Ico.pin; color: Theme.green; thickness: 1.6px;
+        }
+        if !root.collapsed && root.playing-ctx: IcSpeaker { x: root.width - 28px; }
+    }
+}
+
+// Library grid cell: only the cover ("compact"), or cover, title and type.
+export component LibCell inherits Rectangle {
+    in property <CardItem> item;
+    in property <bool> active;
+    in property <bool> playing-ctx;
+    in property <bool> compact;
+    property <length> inset: root.compact ? 8px : 12px;
+    property <length> size: root.width - 2 * root.inset;
+    border-radius: 6px;
+    background: root.compact ? #ffffff00 : root.active ? (ta.has-hover ? #ffffff24 : #ffffff1a) : (ta.has-hover ? Theme.card-hover : #ffffff00);
+    ta := TouchArea {
+        clicked => { AppState.open-item(root.item); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                AppState.menu-at(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, false, false);
+                AppState.card-menu(root.item);
+            }
+        }
+        Cover {
+            x: root.inset; y: root.inset; width: root.size; height: root.size;
+            source: root.item.cover; round: root.item.round; liked: root.item.liked; radius: 6px;
+        }
+        if root.compact && (root.active || root.playing-ctx): Rectangle {
+            x: root.inset; y: root.inset; width: root.size; height: root.size;
+            border-radius: root.item.round ? self.width / 2 : 6px;
+            border-width: 2px; border-color: root.playing-ctx ? Theme.green : #ffffff;
+        }
+        GreenPlay {
+            size: 40px;
+            property <bool> on: ta.has-hover || (root.playing-ctx && AppState.playing);
+            x: root.inset + root.size - 48px; y: root.inset + root.size - 48px;
+            opacity: self.on ? 1 : 0;
+            enabled: self.on;
+            playing: root.playing-ctx && AppState.playing;
+            animate opacity { duration: 200ms; }
+            clicked => { AppState.play-item(root.item); }
+        }
+        if !root.compact: Text {
+            x: 12px; y: root.inset + root.size + 8px; width: root.size;
+            text: root.item.title; font-size: 16px; font-weight: 700;
+            color: root.playing-ctx ? Theme.green : Theme.text; overflow: elide;
+        }
+        if !root.compact && root.item.pinned: IcLine {
+            x: 12px; y: root.inset + root.size + 33px; d: Ico.pin; color: Theme.green; thickness: 1.6px;
+        }
+        if !root.compact: Text {
+            x: 12px + (root.item.pinned ? 20px : 0px); y: root.inset + root.size + 31px;
+            width: max(0px, root.inset + root.size - self.x);
+            text: root.item.subtitle; font-size: 14px; color: Theme.sub; overflow: elide;
+        }
+    }
+}
+
+// ---------------------------------------------------------------- song table
+
+// Column positions of the song table, shared by the header and the rows so they always line up.
+export struct Cols {
+    title: length, title-w: length,
+    artist: length, artist-w: length,
+    album: length, album-w: length,
+    date: length, date-w: length,
+    last: length,
+}
+
+export global Table {
+    // Title takes 4 parts, every other column 2; 16 px padding and gaps, 120 px at the end.
+    public pure function cols(w: length, lead: length, artist: bool, album: bool, date: bool) -> Cols {
+        let n = (artist ? 1 : 0) + (album ? 1 : 0) + (date ? 1 : 0);
+        let fr = max(0px, (w - 32px - lead - 120px - 16px * (n + 1)) / (4 + 2 * n));
+        let title = 16px + lead;
+        let artist-x = title + 4 * fr + 16px;
+        let album-x = artist-x + (artist ? 2 * fr + 16px : 0px);
+        let date-x = album-x + (album ? 2 * fr + 16px : 0px);
+        return {
+            title: title, title-w: 4 * fr,
+            artist: artist-x, artist-w: 2 * fr,
+            album: album-x, album-w: 2 * fr,
+            date: date-x, date-w: 2 * fr,
+            last: w - 16px - 120px,
+        };
+    }
+}
+
+component HeadCell inherits Rectangle {
+    in property <string> text;
+    in property <bool> sortable;
+    in property <bool> on;
+    in property <bool> desc;
+    callback clicked;
+    height: 36px;
+    ht := Text {
+        x: 0px; width: max(0px, min(self.preferred-width, root.width - (root.on ? 20px : 0px))); height: 100%;
+        text: root.text; font-size: 14px; vertical-alignment: center; overflow: elide;
+        color: root.sortable && hta.has-hover ? Theme.text : Theme.sub;
+    }
+    if root.on: IcSort { x: ht.width + 4px; desc: root.desc; }
+    hta := TouchArea { enabled: root.sortable; clicked => { root.clicked(); } }
+}
+
+export component TableHead inherits Rectangle {
+    in property <bool> show-artist;
+    in property <bool> show-album;
+    in property <bool> show-date;
+    in property <bool> show-index: true;
+    in property <length> idx-w: 18px;
+    in property <bool> sortable;
+    in property <string> sort;
+    in property <bool> desc;
+    callback sort-by(string);
+    property <Cols> c: Table.cols(root.width, root.show-index ? root.idx-w + 16px : 0px, root.show-artist, root.show-album, root.show-date);
+    height: 36px;
+    if root.show-index: Text {
+        x: 16px; width: root.idx-w; height: 100%;
+        text: "#"; color: Theme.sub; font-size: 16px;
+        horizontal-alignment: right; vertical-alignment: center;
+    }
+    HeadCell {
+        x: root.c.title; width: root.c.title-w; text: "Başlık";
+        sortable: root.sortable; on: root.sort == "title"; desc: root.desc;
+        clicked => { root.sort-by("title"); }
+    }
+    if root.show-artist: HeadCell {
+        x: root.c.artist; width: root.c.artist-w; text: "Sanatçı";
+        sortable: root.sortable; on: root.sort == "artist"; desc: root.desc;
+        clicked => { root.sort-by("artist"); }
+    }
+    if root.show-album: HeadCell {
+        x: root.c.album; width: root.c.album-w; text: "Albüm";
+        sortable: root.sortable; on: root.sort == "album"; desc: root.desc;
+        clicked => { root.sort-by("album"); }
+    }
+    if root.show-date: HeadCell {
+        x: root.c.date; width: root.c.date-w; text: "Eklenme tarihi";
+        sortable: root.sortable; on: root.sort == "added"; desc: root.desc;
+        clicked => { root.sort-by("added"); }
+    }
+    if root.sort == "duration": IcSort { x: root.c.last + 88px - 40px; desc: root.desc; }
+    IcClock { x: root.c.last + 88px - 16px; color: root.sortable && dta.has-hover ? Theme.text : Theme.sub; }
+    dta := TouchArea {
+        x: root.c.last + 40px; width: 56px; height: 36px;
+        enabled: root.sortable;
+        clicked => { root.sort-by("duration"); }
+    }
+    Rectangle { x: 0px; y: root.height - 1px; width: 100%; height: 1px; background: Theme.line; }
+}
+
+export component TrackRow inherits Rectangle {
+    in property <TrackItem> item;
+    in property <int> index;
+    in property <bool> current;
+    in property <bool> selected;
+    in property <bool> show-cover: true;
+    in property <bool> show-album: true;
+    in property <bool> show-date: true;
+    in property <bool> show-index: true;
+    in property <bool> show-artist: true;
+    in property <length> idx-w: 18px;
+    in property <string> origin: "page";
+    // Compact: 32 px without a cover, the artist in a column of its own.
+    in property <bool> compact;
+    callback play();
+    callback select(bool, bool); // Ctrl, Shift
+
+    property <bool> hov: ta.has-hover;
+    property <bool> active: root.current && AppState.playing;
+    property <length> lead: root.show-index ? root.idx-w + 16px : 0px;
+    property <Cols> c: Table.cols(root.width, root.lead, root.compact, root.show-album, root.show-date);
+    property <length> title-end: root.c.title + root.c.title-w;
+    property <bool> cover-on: root.show-cover && !root.compact;
+    property <length> tx: root.cover-on ? root.c.title + 52px : root.c.title;
+    property <length> ry: (root.height - 32px) / 2;
+    property <bool> ctrl;
+    property <bool> shift;
+
+    height: root.compact ? 32px : 56px;
+    border-radius: 4px;
+    background: root.selected ? #ffffff4d : root.hov ? Theme.hover : #ffffff00;
+
+    ta := TouchArea {
+        clicked => { root.select(root.ctrl, root.shift); }
+        double-clicked => { root.play(); }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.ctrl = e.modifiers.control;
+                root.shift = e.modifiers.shift;
+            }
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                AppState.menu-at(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, false, false);
+                AppState.track-menu(root.item, root.origin, root.index);
+            }
+        }
+
+        if root.show-index && !root.hov && !root.active: Text {
+            x: 16px; width: root.idx-w; height: 100%;
+            text: "\{root.index + 1}";
+            color: root.current ? Theme.green : Theme.sub;
+            font-size: 16px;
+            horizontal-alignment: right; vertical-alignment: center;
+        }
+        if root.show-index && !root.hov && root.active: Equalizer {
+            x: 16px + root.idx-w - self.width;
+            phase: AppState.eq;
+        }
+        if root.show-index && root.hov: Rectangle {
+            x: 16px + root.idx-w - 16px; width: 16px; height: 16px;
+            if root.active: IcPause { width: 14px; height: 14px; color: #ffffff; }
+            if !root.active: IcPlay { width: 14px; height: 14px; color: #ffffff; }
+            TouchArea {
+                clicked => {
+                    if root.current { AppState.toggle-play(); } else { root.play(); }
+                }
+            }
+        }
+        if root.cover-on: Cover {
+            x: root.c.title; y: 8px; width: 40px; height: 40px;
+            source: root.item.cover; radius: 4px;
+        }
+        if root.cover-on && !root.show-index && root.hov: Rectangle {
+            x: root.c.title; y: 8px; width: 40px; height: 40px; border-radius: 4px;
+            background: #00000080;
+            if root.active: IcPause { width: 14px; height: 14px; color: #ffffff; }
+            if !root.active: IcPlay { width: 14px; height: 14px; color: #ffffff; }
+            TouchArea {
+                clicked => {
+                    if root.current { AppState.toggle-play(); } else { root.play(); }
+                }
+            }
+        }
+        Text {
+            x: root.tx; width: max(0px, root.title-end - root.tx - (root.compact && root.item.explicit ? 21px : 0px));
+            // Without an artist row (artist page) the title is centred vertically.
+            y: !root.compact && (root.show-artist || root.item.explicit) ? 8px : (root.height - self.preferred-height) / 2;
+            text: root.item.title; font-size: 16px; font-weight: 700;
+            color: root.current ? Theme.green : Theme.text;
+            overflow: elide;
+        }
+        if root.item.explicit: Rectangle {
+            x: root.compact ? root.title-end - 15px : root.tx; y: root.compact ? 8.5px : 33px; width: 15px; height: 15px; border-radius: 2px;
+            background: root.hov ? #ffffffcc : #ffffff99;
+            Text { text: "E"; color: #121212; font-size: 9px; font-weight: 700; }
+        }
+        if root.compact: Link {
+            x: root.c.artist; y: (root.height - self.height) / 2;
+            width: max(0px, min(self.preferred-width, root.c.artist-w));
+            text: root.item.artist;
+            color: root.hov ? Theme.text : Theme.sub;
+            clicked => { AppState.open-artist(root.item.artist-id); }
+        }
+        if root.show-artist && !root.compact: Link {
+            x: root.tx + (root.item.explicit ? 21px : 0px); y: 31px;
+            width: max(0px, min(self.preferred-width, root.title-end - self.x));
+            text: root.item.artist;
+            color: root.hov ? Theme.text : Theme.sub;
+            clicked => { AppState.open-artist(root.item.artist-id); }
+        }
+        if root.show-album: Link {
+            x: root.c.album; y: (root.height - self.height) / 2;
+            width: max(0px, min(self.preferred-width, root.c.album-w));
+            text: root.item.album;
+            color: root.hov ? Theme.text : Theme.sub;
+            clicked => { AppState.open-album(root.item.album-id); }
+        }
+        if root.show-date: Text {
+            x: root.c.date; width: root.c.date-w; height: 100%;
+            text: root.item.added; color: Theme.sub; font-size: 14px;
+            vertical-alignment: center; overflow: elide;
+        }
+        if root.item.liked || root.hov: Rectangle {
+            x: root.c.last + 4px; y: root.ry; width: 32px; height: 32px;
+            if root.item.liked: IcCheckCircle { }
+            if !root.item.liked: IcPlusCircle { color: lt.has-hover ? Theme.text : Theme.sub; }
+            lt := TouchArea { clicked => { AppState.like(root.item.uri, !root.item.liked); } }
+        }
+        Text {
+            x: root.c.last + 40px; width: 48px; height: 100%;
+            text: root.item.duration; color: Theme.sub; font-size: 14px;
+            horizontal-alignment: right; vertical-alignment: center;
+        }
+        if root.hov: Rectangle {
+            x: root.c.last + 88px; y: root.ry; width: 32px; height: 32px;
+            IcMore { color: rmt.has-hover ? Theme.text : Theme.sub; }
+            rmt := TouchArea {
+                clicked => {
+                    AppState.menu-at(self.absolute-position.x + 32px, self.absolute-position.y + 32px, true, false);
+                    AppState.track-menu(root.item, root.origin, root.index);
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- page parts
+
+// Search inside a page: a magnifier that opens into a field, growing to the left.
+export component FindBox inherits Rectangle {
+    in property <string> placeholder;
+    in-out property <string> text;
+    in property <length> open-width: 200px;
+    callback edited;
+    out property <bool> open: root.text != "" || fi.has-focus;
+    public function focus-field() { fi.focus(); }
+    width: root.open ? root.open-width : 32px;
+    height: 32px;
+    border-radius: 4px;
+    clip: true;
+    background: root.open ? #ffffff1a : (fta.has-hover ? #ffffff1a : #ffffff00);
+    animate width { duration: 150ms; easing: ease-out; }
+    FocusKeeper { focused: fi.has-focus; }
+    fta := TouchArea { clicked => { fi.focus(); } }
+    IcSearchSmall { x: 8px; color: fta.has-hover || root.open ? Theme.text : Theme.sub; }
+    fi := TextInput {
+        x: 32px; width: max(0px, root.width - 32px - 28px); height: 100%;
+        text <=> root.text;
+        font-size: 14px; color: Theme.text; vertical-alignment: center;
+        edited => { root.edited(); }
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.text = "";
+                root.edited();
+                AppState.focus-tick += 1;
+                return accept;
+            }
+            return reject;
+        }
+    }
+    if root.open && root.text == "": Text {
+        x: 32px; width: max(0px, root.width - 40px); height: 100%;
+        text: root.placeholder; color: Theme.sub; font-size: 14px;
+        vertical-alignment: center; overflow: elide;
+    }
+    if root.text != "": Rectangle {
+        x: root.width - 28px; width: 24px; height: 32px;
+        IcX { width: 12px; height: 12px; color: cx.has-hover ? Theme.text : Theme.sub; }
+        cx := TouchArea {
+            clicked => {
+                root.text = "";
+                root.edited();
+                fi.focus();
+            }
+        }
+    }
+}
+
+// "List ≡" button: text and icon, opens a menu whose right edge lines up with its own.
+export component ViewButton inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> bold;
+    callback opened(length, length);
+    width: vt.preferred-width + 40px;
+    height: 32px;
+    border-radius: 4px;
+    vt := Text {
+        x: 8px; height: 100%; text: root.text; font-size: 14px; font-weight: root.bold ? 700 : 400;
+        color: vta.has-hover ? Theme.text : Theme.sub; vertical-alignment: center;
+    }
+    IcLine { x: root.width - 24px; d: root.icon; color: vta.has-hover ? Theme.text : Theme.sub; }
+    vta := TouchArea {
+        clicked => { root.opened(self.absolute-position.x + root.width, self.absolute-position.y + 40px); }
+    }
+}
+
+// Coloured page header: cover, label, title, description and the owner line. Used by playlists,
+// albums, artists, podcasts and the profile.
+export component PageHero inherits Rectangle {
+    in property <length> pad;
+    // The action row and the start of the list are drawn over the lower gradient.
+    in property <length> fade: 232px;
+    property <length> cover-size: root.width < 760px ? 192px : 232px;
+    property <length> text-x: root.pad + root.cover-size + 24px;
+    property <length> text-w: max(100px, root.width - root.text-x - root.pad);
+    // As on Spotify, the title is drawn at the largest step that fits (96/72/48/32 px): the width is
+    // scaled from an invisible 100 px measuring text.
+    probe := Title { text: AppState.page-title; font-size: 100px; font-weight: 800; visible: false; }
+    property <float> per-px: probe.preferred-width / 100px;
+    property <length> title-size: root.text-w >= root.per-px * 96px ? 96px
+        : root.text-w >= root.per-px * 72px ? 72px
+        : root.text-w >= root.per-px * 48px ? 48px : 32px;
+    property <bool> alone: AppState.page-label == "" && AppState.page-desc == "" && AppState.page-owner == ""
+        && AppState.page-meta == "" && !AppState.page-verified;
+    height: 340px;
+    Rectangle {
+        x: 0px; y: 0px; width: root.width; height: root.height;
+        background: AppState.page-color;
+        Rectangle { background: @linear-gradient(180deg, #00000000 0%, #00000080 100%); }
+    }
+    Rectangle {
+        x: 0px; y: root.height; width: root.width; height: root.fade;
+        background: AppState.page-color;
+        Rectangle { background: @linear-gradient(180deg, #00000099 0%, #121212 100%); }
+    }
+    Cover {
+        x: root.pad; y: root.height - root.pad - root.cover-size;
+        width: root.cover-size; height: root.cover-size;
+        source: AppState.page-cover; round: AppState.page-round; liked: AppState.page-liked;
+        radius: 4px;
+        drop-shadow-blur: 60px;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-color: #00000080;
+    }
+    VerticalLayout {
+        x: root.text-x; width: root.text-w;
+        // A title on its own (an artist without numbers) sits level with the middle of the picture.
+        y: root.height - root.pad - self.preferred-height
+            - (root.alone ? (root.cover-size - self.preferred-height) / 2 : 0px);
+        height: self.preferred-height;
+        spacing: 8px;
+        if AppState.page-verified: HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            IcVerified { }
+            Text { text: "Doğrulanmış Sanatçı"; font-size: 14px; color: Theme.text; vertical-alignment: center; }
+        }
+        if AppState.page-label != "": Text { text: AppState.page-label; font-size: 14px; color: Theme.text; }
+        Title {
+            text: AppState.page-title;
+            font-size: root.title-size; font-weight: 800;
+            wrap: word-wrap; max-lines: 3; overflow: elide;
+        }
+        if AppState.page-desc != "" && AppState.page-kind != "show": Text {
+            text: AppState.page-desc; font-size: 14px; color: #ffffffb3;
+            wrap: word-wrap; max-lines: 2; overflow: elide;
+            line-height-factor: Theme.leading;
+        }
+        if AppState.page-owner != "" || AppState.page-meta != "": HorizontalLayout {
+            spacing: 0px;
+            alignment: start;
+            if AppState.page-owner != "" && AppState.page-owner-img.width > 0: Rectangle {
+                width: 24px; height: 24px; border-radius: 12px; clip: true;
+                Image { width: 24px; height: 24px; source: AppState.page-owner-img; image-fit: cover; }
+            }
+            if AppState.page-owner != "" && AppState.page-owner-img.width > 0: Rectangle { width: 6px; }
+            if AppState.page-owner != "": Text {
+                text: AppState.page-owner; font-size: 14px; font-weight: 700; color: Theme.text;
+                vertical-alignment: center;
+            }
+            if AppState.page-owner != "" && AppState.page-meta != "": Text {
+                text: "  •  "; font-size: 14px; color: Theme.text; vertical-alignment: center;
+            }
+            Text { text: AppState.page-meta; font-size: 14px; color: #ffffffb3; overflow: elide; vertical-alignment: center; }
+        }
+    }
+}
+
+// Strip with the page's name that fades in at the top once the header has scrolled away.
+export component PageStrip inherits Rectangle {
+    in property <length> pad;
+    in property <length> scroll;
+    in property <length> hero-height: 340px;
+    in property <bool> has-play;
+    in property <bool> playing;
+    in property <bool> play-enabled: true;
+    callback play();
+    property <length> text-x: root.pad + (root.has-play ? 60px : 0px);
+    height: 64px;
+    opacity: clamp((root.scroll - root.hero-height + 72px) / 48px, 0, 1);
+    visible: self.opacity > 0.01;
+    background: AppState.page-color.darker(0.45);
+    if root.has-play: GreenPlay {
+        x: root.pad; y: 8px; size: 48px;
+        playing: root.playing;
+        enabled: root.play-enabled;
+        clicked => { root.play(); }
+    }
+    Title {
+        x: root.text-x; y: 0px; height: 64px; width: root.width - root.text-x - root.pad;
+        text: AppState.page-title; font-size: 24px;
+        vertical-alignment: center; overflow: elide;
+    }
+}
+
+// "…" button of a page: opens the page menu under it.
+export component MoreButton inherits Rectangle {
+    width: 32px;
+    height: 32px;
+    IcMore { width: 24px; height: 24px; color: pmt.has-hover ? Theme.text : Theme.sub; }
+    pmt := TouchArea {
+        clicked => {
+            AppState.menu-at(self.absolute-position.x, self.absolute-position.y + 40px, false, false);
+            AppState.page-menu();
+        }
+    }
+}
+
+// Podcast episode: picture, title, show, two lines of description, date and length, buttons.
+export component EpisodeRow inherits Rectangle {
+    in property <EpisodeItem> item;
+    in property <int> index;
+    in property <string> origin: "page";
+    property <bool> current: AppState.np-episode == root.item.uri && root.item.uri != "";
+    property <length> tw: max(0px, root.width - 152px - 16px);
+    height: 222px;
+    border-radius: 6px;
+    background: ta.has-hover ? Theme.hover : #ffffff00;
+    ta := TouchArea {
+        clicked => { AppState.open-episode(root.origin, root.index); }
+        double-clicked => { AppState.play-episode(root.origin, root.index); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                AppState.menu-at(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, false, false);
+                AppState.episode-menu(root.origin, root.index);
+            }
+        }
+        Cover { x: 16px; y: 16px; width: 112px; height: 112px; source: root.item.cover; radius: 6px; }
+        Text {
+            x: 152px; y: 16px; width: root.tw;
+            text: root.item.title; font-size: 16px; font-weight: 700; overflow: elide;
+            color: root.current ? Theme.green : Theme.text;
+        }
+        if root.item.explicit: Rectangle {
+            x: 152px; y: 43px; width: 15px; height: 15px; border-radius: 2px;
+            background: #ffffff99;
+            Text { text: "E"; color: #121212; font-size: 9px; font-weight: 700; }
+        }
+        Link {
+            x: 152px + (root.item.explicit ? 21px : 0px); y: 42px;
+            width: min(self.preferred-width, root.tw - (root.item.explicit ? 21px : 0px));
+            text: root.item.show; font-size: 14px;
+            clicked => { AppState.open-artist("show:" + root.item.show-id); }
+        }
+        Text {
+            x: 152px; y: 78px; width: root.tw; height: 40px;
+            text: root.item.desc; font-size: 14px; color: Theme.sub;
+            wrap: word-wrap; max-lines: 2; overflow: elide; line-height-factor: Theme.leading;
+        }
+        HorizontalLayout {
+            x: 152px; y: 130px; width: root.tw; height: 20px;
+            alignment: start;
+            Text { text: root.item.date; font-size: 14px; color: Theme.text; vertical-alignment: center; }
+            if root.item.date != "" && root.item.duration != "": Text {
+                text: "  ·  "; font-size: 14px; color: Theme.sub; vertical-alignment: center;
+            }
+            Text { text: root.item.duration; font-size: 14px; color: Theme.text; vertical-alignment: center; }
+        }
+        // 32 px hit areas around 24 px icons; the first icon lines up with the text.
+        HorizontalLayout {
+            x: 148px; y: 166px; height: 32px; width: 144px;
+            spacing: 24px;
+            alignment: start;
+            Rectangle {
+                width: 32px;
+                if root.item.liked: IcCheckCircle { width: 24px; height: 24px; }
+                if !root.item.liked: IcPlusCircle { width: 24px; height: 24px; color: el.has-hover ? Theme.text : Theme.sub; }
+                el := TouchArea { clicked => { AppState.like(root.item.uri, !root.item.liked); } }
+            }
+            Rectangle {
+                width: 32px;
+                IcMore { width: 24px; height: 24px; color: em.has-hover ? Theme.text : Theme.sub; }
+                em := TouchArea {
+                    clicked => {
+                        AppState.menu-at(self.absolute-position.x, self.absolute-position.y + 40px, false, false);
+                        AppState.episode-menu(root.origin, root.index);
+                    }
+                }
+            }
+        }
+        Rectangle {
+            x: root.width - 48px; y: 166px; width: 32px; height: 32px; border-radius: 16px;
+            background: ep.has-hover ? #f0f0f0 : #ffffff;
+            if root.current && AppState.playing: IcPause { color: #000000; }
+            if !(root.current && AppState.playing): IcPlay { x: 9px; color: #000000; }
+            ep := TouchArea {
+                clicked => {
+                    if root.current { AppState.toggle-play(); } else { AppState.play-episode(root.origin, root.index); }
+                }
+            }
+        }
+    }
+}

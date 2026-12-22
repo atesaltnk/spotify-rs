@@ -4,8 +4,10 @@
 //! All names are made up.
 
 use crate::{
-    AppState, AppWindow, IMG_S, LIKED, Nav, PageData,
-    api::{self, Card, Rgba, Track},
+    App, AppState, AppWindow, IMG_S, LIKED, Nav, PageData,
+    api::{self, Card, Episode, Rgba, Track},
+    extras::{self, News},
+    home::{self, Shelf},
     liked_card, util, with_ui,
 };
 use slint::ComponentHandle;
@@ -42,6 +44,31 @@ const PLAYLISTS: [(&str, &str, &str); 12] = [
     ("Mutfakta Dans", "Demo Kullanıcı", ""),
     ("Uyku Öncesi", "Bora", "Yavaş ve yumuşak."),
     ("Hafta Sonu Karışık", "Demo Kullanıcı", ""),
+];
+
+/// (name, publisher, description)
+const SHOWS: [(&str, &str, &str); 6] = [
+    ("Gece Vardiyası", "Kıyı Medya", "Geceleri çalışanlarla uykusuz sohbetler. Her hafta farklı bir meslek, farklı bir şehir ve sabaha kadar süren bir hikâye. Konuklarımız arasında fırıncılar, hemşireler, kaptanlar ve radyocular var. Bölümler her salı ve cuma yayınlanıyor; sorularını ve hikâyelerini bize yazabilirsin."),
+    ("Eski Haritalar", "Ece Tunç", "Unutulmuş yollar, değişen sınırlar ve haritaların anlatmadıkları."),
+    ("Beş Dakikada Bilim", "Merak Ofisi", "Tek soru, beş dakika, anlaşılır bir yanıt."),
+    ("Sahne Arkası", "Bora Kaya", "Konserlerin görünmeyen yüzü: ses, ışık, yol ve kahve."),
+    ("Kısa Film Kulübü", "Kıyı Medya", "Her hafta bir kısa film, iki farklı görüş."),
+    ("Mutfak Notları", "Lale Demir", "Tarif değil, hikâye."),
+];
+
+const EPISODES: [&str; 12] = [
+    "Limandaki ilk gece",
+    "Fırıncının saati",
+    "Kayıp sınır taşı",
+    "Neden gökyüzü siyah?",
+    "Turne otobüsünde bir hafta",
+    "Sessiz film, yüksek ses",
+    "Annemin defteri",
+    "Kuzeye giden tren ve yolda unutulan bavulun hikâyesi: ikinci ve son bölüm",
+    "Işıkları kim kapattı?",
+    "Bir dakikada deprem",
+    "Şehrin altındaki şehir",
+    "Yılın son bölümü",
 ];
 
 const TITLES: [&str; 40] = [
@@ -170,7 +197,55 @@ fn artist_card(i: usize) -> Card {
 
 fn album_card(i: usize, subtitle: String) -> Card {
     let (s, l) = img(&format!("album{i}"));
-    Card { id: format!("album:dA{i}"), title: ALBUMS[i].0.into(), subtitle, img_s: s, img_l: l, total: 10, ..Default::default() }
+    Card {
+        id: format!("album:dA{i}"),
+        title: ALBUMS[i].0.into(),
+        subtitle,
+        img_s: s,
+        img_l: l,
+        total: 10,
+        owner_name: ARTISTS[ALBUMS[i].1].into(),
+        added: util::now_secs() - 86_400 * (9 + 7 * i as i64),
+        ..Default::default()
+    }
+}
+
+fn show_card(i: usize) -> Card {
+    let (name, publisher, desc) = SHOWS[i];
+    let (s, l) = img(&format!("show{i}"));
+    Card {
+        id: format!("show:dS{i}"),
+        title: name.into(),
+        subtitle: format!("Podcast • {publisher}"),
+        img_s: s,
+        img_l: l,
+        owner_name: publisher.into(),
+        desc: desc.into(),
+        total: 64,
+        added: util::now_secs() - 86_400 * (20 + i as i64),
+        ..Default::default()
+    }
+}
+
+fn episode(show: usize, k: usize, now: i64) -> Episode {
+    let (s, l) = img(&if k % 3 == 1 { format!("episode{show}-{k}") } else { format!("show{show}") });
+    let h = hash(&format!("e{show}-{k}"));
+    Episode {
+        uri: format!("spotify:episode:dE{show}x{k}"),
+        id: format!("dE{show}x{k}"),
+        title: format!("{}. {}", 64 - k, EPISODES[(k + show * 5) % EPISODES.len()]),
+        show_id: format!("dS{show}"),
+        show: SHOWS[show].0.into(),
+        desc: format!(
+            "{} programının bu bölümünde bir soruyla başlıyor, konuğumuzla uzun bir yolculuğa çıkıyoruz. Yol boyunca duyduğun sesler gerçek kayıtlardan; bölümün sonunda dinleyici mektuplarını okuyoruz.",
+            SHOWS[show].0
+        ),
+        at: now - 86_400 * (show as i64 + 4 * k as i64),
+        duration_ms: 600_000 + (h % 5_000_000) as u32,
+        img_s: s,
+        img_l: l,
+        explicit: k % 5 == 2,
+    }
 }
 
 fn playlist_card(i: usize) -> Card {
@@ -187,6 +262,8 @@ fn playlist_card(i: usize) -> Card {
         owner_name: owner.into(),
         desc: desc.into(),
         total: 24,
+        added: util::now_secs() - 86_400 * (3 + 11 * ((i as i64 * 5) % 12)),
+        public: Some(i % 3 == 0),
         ..Default::default()
     }
 }
@@ -240,7 +317,20 @@ pub fn search(st: &crate::State, q: &str) -> api::SearchRes {
         v.truncate(10);
         v
     };
-    api::SearchRes { tracks, artists: pick("artist:"), albums: pick("album:"), playlists: pick("playlist:") }
+    let now = util::now_secs();
+    let episodes = (0..SHOWS.len())
+        .flat_map(|s| (0..4).map(move |k| episode(s, k, now)))
+        .filter(|e| hit(&e.title) || hit(&e.show))
+        .take(10)
+        .collect();
+    api::SearchRes {
+        tracks,
+        artists: pick("artist:"),
+        albums: pick("album:"),
+        playlists: pick("playlist:"),
+        shows: pick("show:"),
+        episodes,
+    }
 }
 
 impl crate::App {
@@ -282,6 +372,10 @@ impl crate::App {
                 cover: c.img_l.clone(),
                 total: tracks.len() as u32,
                 tracks,
+                public: c.public,
+                recs: (0..10).map(|k| track(i * 3 + 101 + k * 3, now)).collect(),
+                rec_pool: (0..15).map(|k| track(i * 3 + 201 + k * 3, now)).collect(),
+                rec_state: "ready",
                 has_dates: true,
                 has_album: true,
                 has_cover: true,
@@ -342,9 +436,53 @@ impl crate::App {
                 total: top.len() as u32,
                 tracks: top,
                 has_cover: true,
-                sections: vec![("Albümler".into(), own(false)), ("Single'lar ve EP'ler".into(), own(true))],
+                disco: vec![
+                    ("Popüler yayınlar".into(), own(true).into_iter().chain(own(false)).collect()),
+                    ("Albümler".into(), own(false)),
+                    ("Single'lar ve EP'ler".into(), own(true)),
+                ],
+                sections: vec![
+                    (
+                        "Hayranların beğendikleri".into(),
+                        (0..ARTISTS.len()).filter(|&j| j != i).map(artist_card).collect(),
+                    ),
+                    ("Yer aldığı albümler".into(), own(false)),
+                ],
                 saved: Some(i % 3 == 0),
                 bio: format!("{name}, bu demo kitaplığındaki uydurma bir sanatçıdır. Gerçek hesapla girişte burada Spotify'daki biyografi görünür."),
+                ready: true,
+                ..Default::default()
+            });
+        }
+
+        let shows: Vec<Card> = (0..SHOWS.len()).map(show_card).collect();
+        for (i, c) in shows.iter().enumerate() {
+            pages.push(PageData {
+                id: c.id.clone(),
+                label: "Podcast".into(),
+                title: c.title.clone(),
+                desc: c.desc.clone(),
+                owner: c.owner_name.clone(),
+                cover: c.img_l.clone(),
+                total: 64,
+                episodes: (0..14).map(|k| episode(i, k, now)).collect(),
+                saved: Some(i < 3),
+                ready: true,
+                ..Default::default()
+            });
+        }
+        for g in [5usize, 8] {
+            let id = format!("genre:{g}");
+            let (name, rgb) = extras::genre(&id).unwrap_or_default();
+            pages.push(PageData {
+                id,
+                title: name.into(),
+                color: Some(rgb),
+                sections: vec![
+                    ("Popüler çalma listeleri".into(), playlists.clone()),
+                    ("Sanatçılar".into(), artists.clone()),
+                    ("Albümler".into(), albums.clone()),
+                ],
                 ready: true,
                 ..Default::default()
             });
@@ -362,16 +500,51 @@ impl crate::App {
             albums[3].clone(),
             playlists[4].clone(),
         ];
-        let mut shortcuts = vec![liked_card(liked_total)];
-        shortcuts.extend(recent.iter().filter(|c| !c.id.starts_with("artist:")).take(7).cloned());
-        let home = vec![
-            ("Son çalınanlar".to_string(), recent.clone()),
-            ("En sevdiğin sanatçılar".to_string(), artists.clone()),
-            ("Bu aralar en çok dinlediklerin".to_string(), top_cards.clone()),
-            ("Çalma listelerin".to_string(), playlists.clone()),
-            ("Kaydettiğin albümler".to_string(), albums.clone()),
-            ("Takip ettiğin sanatçılar".to_string(), artists.clone()),
-        ];
+        // Rows as they come from Spotify, with drawn covers.
+        let names = |from: usize| -> Vec<(String, String)> {
+            (1..4).map(|k| (from + k) % ARTISTS.len()).map(|k| (format!("dR{k}"), ARTISTS[k].to_string())).collect()
+        };
+        let line = |i: usize| format!("{} ve daha fazlası ile", names(i).iter().map(|n| n.1.as_str()).collect::<Vec<_>>().join(", "));
+        let radio = |i: usize| home::artist_radio(&artists[i], &line(i));
+        let list = |i: usize, title: String, art: u8| Card {
+            id: format!("playlist:dP{}", i % playlists.len()),
+            title,
+            subtitle: line(i),
+            img_s: format!("demo:artist{i}"),
+            img_l: format!("demo:artist{i}"),
+            art,
+            bare: true,
+            ..Default::default()
+        };
+        let mixes = ["Hip Hop Mix", "Türkçe Pop Mix", "2020'ler Mix", "Hype Mix", "Sakin Mix", "Rock Mix", "2010'lar Mix"];
+        let fans = |i: usize| {
+            let cards = (i..i + 4).flat_map(|k| {
+                let k = k % artists.len();
+                [list(k, format!("This Is {}", ARTISTS[k]), 0), radio(k)]
+            });
+            let mut s = Shelf::new("fans", format!("{} hayranları için", ARTISTS[i]), cards.collect());
+            s.pic = artists[i].img_s.clone();
+            s
+        };
+        let mut listeners = Shelf::new("listeners", ARTISTS[3], artists.iter().filter(|a| a.id != artists[3].id).cloned().collect());
+        listeners.eyebrow = "Dinleyicileri arasında popüler:".into();
+        listeners.pic = artists[3].img_s.clone();
+        let hd = home::HomeData {
+            user: String::new(),
+            top: artists.clone(),
+            stations: (0..artists.len()).map(radio).collect(),
+            mixes: mixes.iter().enumerate().map(|(i, m)| list(i, m.to_string(), 2)).collect(),
+            radios: (0..artists.len()).rev().map(radio).collect(),
+            fans: vec![fans(0), fans(1), fans(2), listeners],
+            best: (0..artists.len()).map(|i| list(i, format!("This Is {}", ARTISTS[i]), 0)).collect(),
+            blends: (0..6)
+                .map(|i| home::Blend { artists: names(i), img: format!("demo:artist{}", (i + 1) % ARTISTS.len()) })
+                .collect(),
+            played: recent.iter().enumerate().map(|(k, c)| (c.id.clone(), now - k as i64 * 3600)).collect(),
+            top_img: "demo:album2".into(),
+            old_img: "demo:album5".into(),
+            ..Default::default()
+        };
 
         let queue = pages.iter().find(|p| p.id == "playlist:dP0").map(|p| p.tracks.clone()).unwrap_or_default();
         let qpos = 3usize;
@@ -379,7 +552,66 @@ impl crate::App {
         {
             let mut guard = self.st();
             let st = &mut *guard;
-            st.user = api::User { id: "demo".into(), name: "Demo Kullanıcı".into(), img: "demo:avatar".into() };
+            st.user = api::User {
+                id: "demo".into(),
+                name: "Demo Kullanıcı".into(),
+                img: "demo:avatar".into(),
+                img_l: "demo:avatar".into(),
+                followers: 18,
+            };
+            st.shows = shows[..3].to_vec();
+            st.pins = vec!["playlist:dP6".into(), "artist:dR2".into()];
+            st.pod_loaded = true;
+            st.pod_episodes = (0..10).map(|k| episode(k % 3, k / 3, now)).collect();
+            st.home_pod = vec![
+                Shelf::new("podcasts", "Podcast'lerinden yeni bölümler", st.pod_episodes.iter().map(api::episode_card).collect()),
+                Shelf::new("podcasts", "Takip ettiğin podcast'ler", st.shows.clone()),
+                Shelf::new("podcasts", "Popüler podcast'ler", shows.clone()),
+            ];
+            st.news = (0..9)
+                .map(|k| News {
+                    id: format!("album:dA{k}"),
+                    title: ALBUMS[k].0.into(),
+                    sub: ARTISTS[ALBUMS[k].1].into(),
+                    kind: ALBUMS[k].3.into(),
+                    img_s: format!("demo:album{k}"),
+                    img_l: format!("demo:album{k}"),
+                    at: now - 86_400 * (k * k) as i64,
+                    episode: None,
+                    artist: ARTISTS[ALBUMS[k].1].into(),
+                    artist_id: format!("dR{}", ALBUMS[k].1),
+                    artist_img: format!("demo:artist{}", ALBUMS[k].1),
+                })
+                .chain((0..5).map(|k| {
+                    let e = episode(k % 3, k, now);
+                    News {
+                        id: format!("episode:{}", e.id),
+                        title: e.title.clone(),
+                        sub: e.show.clone(),
+                        kind: "Podcast".into(),
+                        img_s: e.img_s.clone(),
+                        img_l: e.img_l.clone(),
+                        at: e.at,
+                        episode: Some(e),
+                        ..Default::default()
+                    }
+                }))
+                .collect();
+            st.news.sort_by_key(|n| std::cmp::Reverse(n.at));
+            // 5 songs from a playlist, then single songs, 5 from an album, liked songs…
+            st.recent_tracks = (0..24usize)
+                .map(|k| {
+                    let ctx = match k {
+                        0..=4 => "spotify:playlist:dP0",
+                        8..=12 => "spotify:album:dA1",
+                        16..=20 => "spotify:user:demo:collection",
+                        _ => "",
+                    };
+                    (track(k * 2 + 1, now), ctx.to_string(), now - 5_400 * k as i64 - 600)
+                })
+                .collect();
+            st.recent_searches =
+                vec![artists[4].clone(), albums[2].clone(), playlists[3].clone(), artists[6].clone(), shows[1].clone(), albums[0].clone()];
             st.playlists = playlists.clone();
             st.albums = albums.clone();
             st.artists = artists.clone();
@@ -390,7 +622,14 @@ impl crate::App {
                 recents.insert(c.id.clone(), now - k as i64 * 3600);
             }
             st.recents = recents;
-            let all: Vec<Card> = playlists.iter().chain(&albums).chain(&artists).chain(&top_cards).cloned().collect();
+            let all: Vec<Card> = playlists
+                .iter()
+                .chain(&albums)
+                .chain(&artists)
+                .chain(&shows)
+                .chain(&top_cards)
+                .cloned()
+                .collect();
             st.remember(&all);
             st.remember(&[liked_card(liked_total)]);
             for t in &liked_tracks {
@@ -401,14 +640,26 @@ impl crate::App {
             for c in &top_cards {
                 st.track_lists.insert(c.id.clone(), (name.clone(), list.clone()));
             }
-            st.home = home;
-            st.shortcuts = shortcuts;
+            st.hd = hd;
+            st.top_tracks = top_tracks.clone();
+            st.old_tracks = (0..10).map(|n| track(n * 3 + 1, now)).collect();
+            st.rebuild_home();
+            // The lists the app makes itself.
+            let made = st.home.iter().find(|s| s.kind == "made").map(|s| s.cards.clone()).unwrap_or_default();
+            for (i, c) in made.into_iter().enumerate() {
+                let tracks: Vec<Track> = (0..30).map(|n| track(n * 5 + i, now)).collect();
+                pages.push(home::made_page(&c, tracks));
+            }
             // The page cache holds 30 pages; the most important ones (liked songs, the first playlists) are
             // added last, so if it overflows the artist pages drop out first.
             pages.reverse();
             for p in pages {
                 st.put_page(p);
             }
+            let (public, private): (Vec<Card>, Vec<Card>) =
+                playlists.iter().filter(|c| c.owner_id == "demo").cloned().partition(|c| c.public == Some(true));
+            let profile = App::profile_page(st, top_tracks.clone(), artists.clone(), public, private, artists.clone());
+            st.put_page(profile);
             for (i, a) in ARTISTS.iter().enumerate() {
                 st.artist_info.insert(format!("dR{i}"), (a.to_string(), format!("demo:artist{i}")));
             }
@@ -420,6 +671,24 @@ impl crate::App {
             st.qpos = qpos;
             st.ctx_id = "playlist:dP0".into();
             st.ctx_name = PLAYLISTS[0].0.into();
+            // Made-up lines, only to look at the lyrics views.
+            st.lyrics = cur.as_ref().map(|t| {
+                let lines = (0..24)
+                    .map(|i| crate::spot::LyricLine {
+                        start_ms: i * 7000,
+                        text: if i % 8 == 7 { String::new() } else { format!("Deneme satırı {}: burada şarkının sözü yazar", i + 1) },
+                    })
+                    .collect();
+                let l = crate::spot::Lyrics {
+                    synced: true,
+                    lines,
+                    bg: 0xFF8C5A1E,
+                    text: 0xFF2A1A08,
+                    highlight: 0xFFFFFFFF,
+                    provider: "Demo".into(),
+                };
+                (t.uri.clone(), Some(l))
+            });
             st.cur = cur;
             st.playing = true;
             st.pos_ms = 83_000;
@@ -435,10 +704,18 @@ impl crate::App {
             g.set_user_avatar(i);
         }
         g.set_view("home".into());
+        g.set_news_dot(true);
+        // Pictures for the first Browse tiles (the rest stay without one, as before they are fetched).
+        with_ui(|u| {
+            for (i, url) in u.tile_urls.iter_mut().enumerate().take(24) {
+                *url = format!("demo:tile{i}");
+            }
+        });
         g.set_login_state("ready".into());
         self.update_nav(ui);
         self.render_library(ui);
         self.render_home(ui);
+        self.render_browse(ui);
         self.render_np(ui);
         self.render_queue(ui);
         "demo verisi yüklendi".into()

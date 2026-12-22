@@ -289,6 +289,134 @@ pub fn tr_lower(s: &str) -> String {
         .collect()
 }
 
+/// Sort key in Turkish alphabetical order (a b c ç d … ı i … s ş … z), with digits and signs first.
+pub fn tr_key(s: &str) -> Vec<u32> {
+    const ABC: &str = "abcçdefgğhıijklmnoöpqrsştuüvwxyz";
+    tr_lower(s.trim())
+        .chars()
+        .map(|c| match ABC.chars().position(|x| x == c) {
+            Some(i) => 0x1000 + i as u32,
+            None if c.is_ascii() => c as u32,
+            // Letters of other alphabets come after the Turkish ones.
+            None => 0x2000 + c as u32,
+        })
+        .collect()
+}
+
+/// For search: lowercase without accents, so "sarki" finds "Şarkı" and "imagine" finds "Imagine".
+pub fn fold(s: &str) -> String {
+    s.chars()
+        .flat_map(|c| c.to_lowercase())
+        .filter_map(|c| {
+            Some(match c {
+                'ı' => 'i',
+                'ç' | 'ć' | 'č' => 'c',
+                'ğ' => 'g',
+                'ö' | 'ó' | 'ò' | 'ô' | 'õ' | 'ø' => 'o',
+                'ş' | 'š' => 's',
+                'ü' | 'ú' | 'ù' | 'û' => 'u',
+                'â' | 'á' | 'à' | 'ä' | 'ã' | 'å' => 'a',
+                'é' | 'è' | 'ê' | 'ë' => 'e',
+                'î' | 'í' | 'ì' | 'ï' => 'i',
+                'ñ' => 'n',
+                '’' => '\'',
+                '\u{307}' => return None, // the dot left over from "İ"
+                c => c,
+            })
+        })
+        .collect()
+}
+
+pub fn year_now() -> i64 {
+    civil_from_days(now_secs().div_euclid(86400)).0
+}
+
+/// Release day: "Bugün", "Dün", "12 Ara" or, in another year, "12 Ara 2025".
+pub fn fmt_day(ts: i64, now: i64) -> String {
+    if ts <= 0 {
+        return String::new();
+    }
+    let (d, today) = (ts.div_euclid(86400), (now + local_offset()).div_euclid(86400));
+    match today - d {
+        i64::MIN..=0 => "Bugün".into(),
+        1 => "Dün".into(),
+        _ => {
+            let date = date_str(ts);
+            match date.rsplit_once(' ') {
+                Some((dm, y)) if date_str(now).ends_with(y) => dm.to_string(),
+                _ => date,
+            }
+        }
+    }
+}
+
+/// Day heading: "Bugün", "Dün" or "20 Ara Paz" (local time).
+pub fn day_label(ts: i64, now: i64, offset: i64) -> String {
+    let (d, today) = ((ts + offset).div_euclid(86400), (now + offset).div_euclid(86400));
+    match today - d {
+        0 => "Bugün".into(),
+        1 => "Dün".into(),
+        _ => {
+            const DAYS: [&str; 7] = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
+            let date = date_str(ts + offset);
+            // "20 Ara 2026" → "20 Ara" (the year only if it isn't this one)
+            let (dm, y) = date.rsplit_once(' ').unwrap_or((date.as_str(), ""));
+            let same_year = date_str(now + offset).ends_with(y);
+            // 1970-01-01 was a Thursday.
+            let wd = DAYS[(d + 3).rem_euclid(7) as usize];
+            if same_year { format!("{dm} {wd}") } else { format!("{date} {wd}") }
+        }
+    }
+}
+
+/// "14.05" in local time.
+pub fn clock(ts: i64, offset: i64) -> String {
+    let s = (ts + offset).rem_euclid(86400);
+    format!("{:02}.{:02}", s / 3600, s % 3600 / 60)
+}
+
+/// The computer's current offset from UTC in seconds.
+#[cfg(windows)]
+pub fn local_offset() -> i64 {
+    #[repr(C)]
+    struct TimeZoneInfo {
+        bias: i32,
+        standard_name: [u16; 32],
+        standard_date: [u16; 8],
+        standard_bias: i32,
+        daylight_name: [u16; 32],
+        daylight_date: [u16; 8],
+        daylight_bias: i32,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetTimeZoneInformation(info: *mut TimeZoneInfo) -> u32;
+    }
+    // SAFETY: a plain structure of integers with the layout of TIME_ZONE_INFORMATION, filled by the call.
+    let (r, tz) = unsafe {
+        let mut tz: TimeZoneInfo = std::mem::zeroed();
+        (GetTimeZoneInformation(&mut tz), tz)
+    };
+    let bias = match r {
+        1 => tz.bias + tz.standard_bias,
+        2 => tz.bias + tz.daylight_bias,
+        0 => tz.bias,
+        _ => 0,
+    };
+    -(bias as i64) * 60
+}
+
+#[cfg(not(windows))]
+pub fn local_offset() -> i64 {
+    0
+}
+
+/// Episode length: "48 dk", "1 sa. 12 dk".
+pub fn fmt_len(ms: u64) -> String {
+    let m = (ms + 30_000) / 60_000;
+    if m >= 60 { format!("{} sa. {} dk", m / 60, m % 60) } else { format!("{} dk", m.max(1)) }
+}
+
 /// Strips HTML tags and entities from Spotify descriptions.
 pub fn clean_desc(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -394,6 +522,12 @@ impl Rng {
         let _ = getrandom::fill(&mut seed);
         let s = u64::from_le_bytes(seed) ^ (now_secs() as u64).wrapping_mul(0x9E3779B97F4A7C15);
         Rng(if s == 0 { 0x2545F4914F6CDD1D } else { s })
+    }
+    /// The same order for the same seed.
+    pub fn seeded(seed: u64) -> Self {
+        let mut r = Rng(seed.wrapping_mul(0x9E3779B97F4A7C15) | 1);
+        r.next();
+        r
     }
     pub fn next(&mut self) -> u64 {
         let mut x = self.0;

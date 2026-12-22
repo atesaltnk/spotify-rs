@@ -1,0 +1,413 @@
+// Data types and the AppState global: everything the Rust side fills in and the events it listens to.
+
+export struct TrackItem {
+    uri: string,
+    title: string,
+    artist: string,
+    artist-id: string,
+    album: string,
+    album-id: string,
+    added: string,
+    duration: string,
+    cover: image,
+    explicit: bool,
+    liked: bool,
+    sel: bool, // selected in the page list (click, Ctrl+click, Shift+click)
+}
+
+export struct CardItem {
+    id: string,
+    title: string,
+    subtitle: string,
+    cover: image,
+    round: bool,
+    liked: bool,
+    color: color,
+    pinned: bool, // pinned to the top of the library
+    art: int,     // cover drawn from a picture: 1 artist radio, 2 mix (a band with the name)
+    bare: bool,   // the name is on the cover, so the card doesn't repeat it (radio, mix, This Is)
+}
+
+export struct Section {
+    title: string,
+    items: [CardItem],
+    // Rows of the home page: a small line above the title and a picture before it.
+    eyebrow: string,
+    pic: image,
+    has-pic: bool,
+    pic-round: bool,
+}
+
+export struct LyricItem {
+    text: string,
+    ms: int,
+}
+
+// A podcast episode.
+export struct EpisodeItem {
+    uri: string,
+    title: string,
+    show: string,
+    show-id: string,
+    desc: string,
+    date: string,
+    duration: string,
+    cover: image,
+    explicit: bool,
+    liked: bool,
+}
+
+// A row of "What's new" and "Recently played". `head` is set on the first row of a group.
+export struct FeedItem {
+    id: string,
+    uri: string,
+    title: string,
+    sub: string,
+    meta: string,
+    cover: image,
+    round: bool,
+    explicit: bool,
+    head: string,
+}
+
+// A category tile on the Browse page.
+export struct TileItem {
+    name: string,
+    color: color,
+    cover: image,
+}
+
+// A line of the credits dialog; `head` is set on the first person of a role.
+export struct CreditItem {
+    head: string,
+    name: string,
+    role: string,
+    id: string,
+}
+
+export struct DeviceItem {
+    id: string,
+    name: string,
+    kind: string,
+    active: bool,
+}
+
+export global AppState {
+    // sign-in
+    in-out property <string> login-state: "boot"; // boot | need-client | login | waiting | ready
+    in-out property <string> login-msg;
+    // First launch: the Client ID of the user's Spotify developer app.
+    in-out property <string> client-id-input;
+    in-out property <string> client-error;
+    in-out property <bool> has-client; // show "Cancel" while changing it
+    out property <string> redirect-uri: "http://127.0.0.1:8898/login";
+    callback save-client-id(string);
+    callback change-client-id();
+    callback client-back();
+    callback open-dashboard();
+    in-out property <string> toast;
+    in-out property <string> user-name;
+    in-out property <string> user-initial;
+    in-out property <image> user-avatar;
+
+    // navigation
+    in-out property <string> view: "home"; // home | page | search | grid | feed | lyrics | settings
+    in-out property <bool> can-back;
+    in-out property <bool> can-forward;
+    in-out property <int> focus-tick;
+    // Where the mouse was last pressed, set by the window before the press is handled (FocusKeeper).
+    in-out property <int> press-tick;
+    in-out property <length> press-x;
+    in-out property <length> press-y;
+    // Width of the window: the cards of the home page are larger in a wide one.
+    in-out property <length> win-w;
+
+    // library
+    in-out property <[CardItem]> library;
+    in-out property <string> lib-filter;
+    in-out property <string> lib-sort: "recent"; // recent | added | alpha | creator
+    in-out property <int> lib-view: 1; // 0 compact list, 1 list, 2 compact grid, 3 grid
+    in-out property <string> lib-query;
+    in-out property <bool> lib-collapsed;
+    in-out property <bool> has-playlists;
+    in-out property <bool> has-albums;
+    in-out property <bool> has-artists;
+    in-out property <bool> has-shows;
+
+    // home
+    in-out property <string> home-chip: "all"; // all | music | podcast
+    in-out property <bool> home-loading;
+    callback home-chip-changed();
+    // "New releases": the newest album or single of an artist the user follows or plays a lot.
+    in-out property <bool> feature-on;
+    in-out property <CardItem> feature;
+    in-out property <string> feature-artist;
+    in-out property <string> feature-artist-id;
+    in-out property <image> feature-pic;
+    in-out property <bool> feature-saved;
+    callback feature-save();
+    in-out property <[CardItem]> shortcuts;
+    in-out property <[Section]> sections;
+
+    // playlist / album / artist page
+    in-out property <string> page-id;
+    in-out property <string> page-label;
+    in-out property <string> page-title;
+    in-out property <string> page-desc;
+    in-out property <string> page-owner;
+    in-out property <image> page-owner-img; // small round picture of the owner / artist
+    in-out property <string> page-release; // below an album: "6 Ağustos 2021"
+    in-out property <string> page-copy;    // below an album: copyright lines
+    in-out property <string> page-meta;
+    in-out property <image> page-cover;
+    in-out property <bool> page-round;
+    in-out property <string> page-kind; // liked | playlist | mix | album | artist | show | genre | profile
+    in-out property <bool> page-liked;
+    in-out property <bool> page-verified;
+    in-out property <color> page-color: #535353;
+    in-out property <bool> page-loading;
+    in-out property <string> page-note;
+    in-out property <[TrackItem]> page-tracks;
+    in-out property <[Section]> page-sections;
+    in-out property <bool> page-has-dates;
+    in-out property <bool> page-has-album: true;
+    in-out property <bool> page-has-cover: true;
+    in-out property <int> page-key; // the page scrolls to the top when this changes
+    // Selected rows (Ctrl+click, Shift+click); the menu then acts on all of them.
+    in-out property <int> page-sel-count;
+    callback page-select(int, bool, bool);
+    // Search and sort inside a playlist; `page-compact` shows rows without covers.
+    in-out property <bool> page-can-sort;
+    in-out property <string> page-query;
+    in-out property <string> page-sort; // "" custom order | title | artist | album | added | duration
+    in-out property <bool> page-desc-order;
+    in-out property <bool> page-compact;
+    in-out property <int> page-find-tick; // Ctrl+F: focuses the search field
+    callback page-view-changed();
+    callback page-sort-by(string);
+    // "Recommended" below the user's own playlists: "" | loading | ready
+    in-out property <string> page-recs-state;
+    in-out property <[TrackItem]> page-recs;
+    callback rec-add(int);
+    callback rec-play(int);
+    callback rec-refresh();
+    // Artist page: discography tabs (title = tab name).
+    in-out property <[Section]> page-disco;
+    in-out property <int> disco-tab;
+    // Podcast page
+    in-out property <[EpisodeItem]> page-episodes;
+    in-out property <bool> page-episodes-more;
+    callback play-episode(string, int); // "page" | "search"
+    callback open-episode(string, int);
+    callback episode-menu(string, int);
+    callback more-episodes();
+    in-out property <EpisodeItem> episode; // shown in the "episode" dialog
+    in-out property <string> np-episode; // address of the playing episode ("" if a song is playing)
+    // Profile page: short_term | medium_term | long_term
+    in-out property <string> profile-range: "short_term";
+    callback set-profile-range(string);
+    callback open-profile();
+
+    // search
+    in-out property <string> search-text;
+    in-out property <bool> search-loading;
+    in-out property <string> search-filter: "all";
+    in-out property <bool> has-top;
+    in-out property <CardItem> top-result;
+    in-out property <string> top-kind;
+    in-out property <[TrackItem]> search-tracks;
+    in-out property <[Section]> search-sections;
+    in-out property <[EpisodeItem]> search-episodes;
+    // Browse page (empty search): recent searches and category tiles
+    in-out property <[CardItem]> recent-searches;
+    in-out property <[TileItem]> browse-tiles;
+    callback clear-recent-searches();
+    callback remove-recent-search(int);
+    callback open-tile(int);
+    callback open-browse();
+
+    // "What's new" and "Recently played" pages
+    in-out property <string> feed-kind; // news | recents
+    in-out property <string> feed-title;
+    in-out property <string> feed-sub;
+    in-out property <string> feed-filter; // "" | music | podcast
+    in-out property <[FeedItem]> feed-items;
+    in-out property <bool> feed-loading;
+    in-out property <string> feed-note;
+    in-out property <bool> news-dot; // there is something new since the page was last opened
+    callback open-feed(string);
+    callback feed-changed();
+    callback feed-open(int);
+    callback feed-play(int);
+    callback feed-menu(int);
+
+    // show all
+    in-out property <string> grid-title;
+    in-out property <[CardItem]> grid-items;
+
+    // playing track
+    in-out property <bool> np-has;
+    in-out property <string> np-uri;
+    in-out property <string> np-title;
+    in-out property <string> np-artist;
+    in-out property <string> np-artist-id;
+    in-out property <string> np-album-id;
+    in-out property <image> np-cover;
+    in-out property <color> np-color: #535353;
+    in-out property <bool> np-liked;
+    in-out property <string> np-context;
+    in-out property <string> np-context-name;
+    in-out property <string> np-artist-name;
+    in-out property <image> np-artist-img;
+    in-out property <bool> playing;
+    in-out property <float> progress;
+    in-out property <string> pos-text: "-:--";
+    in-out property <string> dur-text: "-:--";
+    in-out property <bool> shuffle;
+    in-out property <int> repeat-mode; // 0 off, 1 playlist, 2 track
+    in-out property <float> volume: 0.6;
+    in-out property <bool> muted;
+    in-out property <int> eq;
+    in-out property <[TrackItem]> queue-next;
+    in-out property <string> right-mode: "np"; // "" | np | queue
+
+    // version and update
+    in-out property <string> app-version;
+    in-out property <string> update-state; // "" | available | downloading | installing | error
+    in-out property <string> update-version;
+    in-out property <float> update-progress;
+    callback update-clicked();
+
+    // queue sections, autoplay, recently played
+    in-out property <bool> autoplay: true;
+    in-out property <bool> np-on-play;
+    in-out property <int> queue-uq;       // how many of the first queue-next items the user added
+    in-out property <int> queue-auto: -1; // where the autoplay items start (-1: none)
+    in-out property <bool> auto-loading;
+    in-out property <string> queue-tab: "queue"; // queue | recent
+    in-out property <[TrackItem]> recent-tracks;
+    callback set-autoplay(bool);
+    callback set-np-on-play(bool);
+    callback clear-queue();
+    callback queue-tab-changed();
+    callback play-recent(int);
+
+    // right-click / "…" menu
+    in-out property <bool> menu-open;
+    in-out property <string> menu-kind; // track | page | card | sleep | lib-sort | page-sort | user
+    in-out property <TrackItem> menu-item;
+    in-out property <string> menu-origin;
+    in-out property <int> menu-index;
+    in-out property <bool> menu-own-playlist;
+    in-out property <bool> menu-queued;
+    in-out property <bool> menu-liked;
+    in-out property <int> menu-count: 1; // how many songs the track menu acts on
+    in-out property <CardItem> menu-card;
+    in-out property <string> menu-card-kind; // liked | playlist | album | artist | show | radio
+    in-out property <bool> menu-pinned;
+    in-out property <int> menu-saved: -1;  // -1 unknown, 0 no, 1 yes
+    in-out property <int> menu-public: -1; // own playlist: -1 unknown, 0 private, 1 public
+    in-out property <[CardItem]> menu-playlists;
+    in-out property <length> menu-x;
+    in-out property <length> menu-y;
+    in-out property <bool> menu-end; // the menu's right edge sits at menu-x
+    in-out property <bool> menu-up;  // the menu opens above menu-y
+    in-out property <bool> menu-episode;
+    public function menu-at(x: length, y: length, end: bool, up: bool) {
+        root.menu-x = x;
+        root.menu-y = y;
+        root.menu-end = end;
+        root.menu-up = up;
+    }
+    callback track-menu(TrackItem, string, int);
+    callback page-menu();
+    callback card-menu(CardItem);
+    callback menu-action(string);
+
+    // page: add to library / follow, artist biography
+    in-out property <bool> page-can-save;
+    in-out property <bool> page-saved;
+    in-out property <bool> page-own;
+    in-out property <string> page-bio;
+    callback page-save();
+    callback new-playlist();
+
+    // full screen view and mini player
+    in-out property <bool> fullscreen;
+    in-out property <bool> fs-lyrics;
+    in-out property <bool> mini;
+    callback set-fullscreen(bool);
+    callback set-mini(bool);
+    callback fs-lyrics-toggled();
+
+    // credits dialog
+    in-out property <string> credits-title;
+    in-out property <string> credits-state; // loading | ready | none
+    in-out property <[CreditItem]> credits;
+    in-out property <string> credits-source;
+
+    // starts with Windows
+    in-out property <bool> start-win;
+    callback set-start-win(bool);
+
+    // dialogs: "" | edit | delete | keys | credits | episode
+    in-out property <string> dialog;
+    in-out property <string> dialog-name;
+    in-out property <string> dialog-desc;
+    callback dialog-ok();
+
+    // lyrics
+    in-out property <string> lyrics-state; // "" | loading | ready | none | error
+    in-out property <[LyricItem]> lyrics-lines;
+    in-out property <bool> lyrics-synced;
+    in-out property <color> lyrics-bg: #535353;
+    in-out property <color> lyrics-text: #000000;
+    in-out property <color> lyrics-hi: #ffffff;
+    in-out property <string> lyrics-provider;
+    in-out property <int> lyrics-current: -1;
+    callback toggle-lyrics();
+    callback lyrics-seek(int);
+
+    // sleep timer ("" off)
+    in-out property <string> sleep-label;
+
+    // Spotify Connect
+    in-out property <bool> devices-open;
+    in-out property <bool> devices-busy;
+    in-out property <[DeviceItem]> devices;
+    in-out property <string> remote-name;
+    callback open-devices();
+    callback pick-device(string, string);
+
+    // settings and shortcuts
+    callback open-settings();
+    callback key-action(string);
+
+    callback login();
+    callback login-cancel();
+    callback logout();
+    callback nav-home();
+    callback nav-back();
+    callback nav-forward();
+    callback open-item(CardItem);
+    callback play-item(CardItem);
+    callback open-artist(string);
+    callback open-album(string);
+    callback lib-changed();
+    callback search-changed(string);
+    callback show-all(string, int);
+    callback play-page(int);
+    callback play-search(int);
+    callback play-queue(int);
+    callback toggle-play();
+    callback next();
+    callback prev();
+    callback seek(float);
+    callback set-volume(float);
+    callback toggle-mute();
+    callback toggle-shuffle();
+    callback cycle-repeat();
+    callback like(string, bool);
+    // When the visible row range changes (images are downloaded only for visible rows).
+    callback rows-visible(string, int, int);
+}

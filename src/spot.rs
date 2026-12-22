@@ -44,7 +44,7 @@ pub async fn autoplay_more(session: &Session, next_url: &str) -> Result<(Vec<Str
     Ok((uris, v["next_page_url"].as_str().unwrap_or("").to_string()))
 }
 
-/// Song radio: Spotify gives it as a playlist; returns the playlist id.
+/// Radio of a song, artist, album or playlist: Spotify gives it as a playlist; returns the playlist id.
 pub async fn radio_playlist(session: &Session, track_uri: &str) -> Result<String> {
     let uri = SpotifyUri::from_uri(track_uri)?;
     let b = session.spclient().get_radio_for_track(&uri).await.map_err(|e| anyhow!("{e}"))?;
@@ -54,7 +54,60 @@ pub async fn radio_playlist(session: &Session, track_uri: &str) -> Result<String
         .and_then(|a| a.iter().find_map(|m| m["uri"].as_str()))
         .and_then(|u| u.strip_prefix("spotify:playlist:"))
         .map(String::from)
-        .ok_or_else(|| anyhow!("Spotify bu şarkı için radyo vermedi"))
+        .ok_or_else(|| anyhow!("Spotify bunun için radyo vermedi"))
+}
+
+/// When playlists were added to the library: `spotify:playlist:ID` → Unix seconds. The Web API doesn't
+/// give this; it is in the account's root list.
+pub async fn playlist_dates(session: &Session) -> Result<std::collections::HashMap<String, i64>> {
+    let user = session.username();
+    let path = format!("/playlist/v2/user/{user}/rootlist?decorate=attributes&from=0&length=500");
+    let b = session.spclient().request_as_json(&reqwest::Method::GET, &path, None, None).await.map_err(|e| anyhow!("{e}"))?;
+    let v: Value = serde_json::from_slice(&b)?;
+    let mut out = std::collections::HashMap::new();
+    for it in v["contents"]["items"].as_array().into_iter().flatten() {
+        let ts = &it["attributes"]["timestamp"];
+        let ms = ts.as_i64().or_else(|| ts.as_str().and_then(|s| s.parse().ok())).unwrap_or(0);
+        if let (Some(u), true) = (it["uri"].as_str(), ms > 0) {
+            out.insert(u.to_string(), ms / 1000);
+        }
+    }
+    Ok(out)
+}
+
+/// A name in the credits dialog: (role heading, name, artist id or "").
+pub type Credit = (String, String, String);
+
+/// Who worked on a song, and where the information comes from.
+pub async fn credits(session: &Session, track_id: &str) -> Result<(Vec<Credit>, String)> {
+    let path = format!("/track-credits-view/v0/experimental/{track_id}/credits");
+    let b = session.spclient().request_as_json(&reqwest::Method::GET, &path, None, None).await.map_err(|e| anyhow!("{e}"))?;
+    let v: Value = serde_json::from_slice(&b)?;
+    let mut out = Vec::new();
+    for role in v["roleCredits"].as_array().into_iter().flatten() {
+        let title = match role["roleTitle"].as_str().unwrap_or("") {
+            "Performers" => "Seslendirenler",
+            "Writers" | "Songwriters" | "Composition & Lyrics" => "Yazanlar",
+            "Producers" | "Production & Engineering" => "Prodüktörler",
+            other => other,
+        };
+        for a in role["artists"].as_array().into_iter().flatten() {
+            let name = a["name"].as_str().unwrap_or("");
+            let id = a["uri"].as_str().and_then(|u| u.strip_prefix("spotify:artist:")).unwrap_or("");
+            if !name.is_empty() {
+                out.push((title.to_string(), name.to_string(), id.to_string()));
+            }
+        }
+    }
+    let sources: Vec<&str> = v["sourceNames"].as_array().into_iter().flatten().filter_map(|s| s.as_str()).collect();
+    let source = if sources.is_empty() { String::new() } else { format!("Kaynak: {}", sources.join(", ")) };
+    Ok((out, source))
+}
+
+/// The podcast's publisher, which the Web API no longer gives.
+pub async fn show_publisher(session: &Session, id: &str) -> Result<String> {
+    let uri = SpotifyUri::from_uri(&format!("spotify:show:{id}"))?;
+    Ok(librespot_metadata::Show::get(session, &uri).await?.publisher)
 }
 
 #[derive(Clone, Debug, Default)]
@@ -154,19 +207,46 @@ pub async fn artist_extras(session: &Session, artist_id: &str) -> Result<ArtistE
             out.bio = strip_html(&b.text);
         }
     }
-    if let Ok(b) = session.spclient().get_apollo_station("stations", &uri_s, Some(1), vec![], false).await {
-        let v: Value = serde_json::from_slice(&b).unwrap_or_default();
-        if let Some(a) = v["related_artists"].as_array() {
-            for r in a {
-                let id = r["artistUri"].as_str().and_then(|u| u.strip_prefix("spotify:artist:")).unwrap_or("");
-                let name = r["artistName"].as_str().unwrap_or("");
-                if !id.is_empty() && id != artist_id && !name.is_empty() {
-                    out.related.push((id.to_string(), name.to_string()));
-                }
-            }
-        }
-    }
+    out.related = related(session, artist_id).await.unwrap_or_default();
     Ok(out)
+}
+
+/// Artists like this one: (id, name).
+pub async fn related(session: &Session, artist_id: &str) -> Result<Vec<(String, String)>> {
+    let uri = format!("spotify:artist:{artist_id}");
+    let b = session.spclient().get_apollo_station("stations", &uri, Some(1), vec![], false).await.map_err(|e| anyhow!("{e}"))?;
+    let v: Value = serde_json::from_slice(&b)?;
+    let list = v["related_artists"].as_array().into_iter().flatten();
+    Ok(list
+        .filter_map(|r| {
+            let id = r["artistUri"].as_str().and_then(|u| u.strip_prefix("spotify:artist:")).unwrap_or("");
+            let name = r["artistName"].as_str().unwrap_or("");
+            (!id.is_empty() && id != artist_id && !name.is_empty()).then(|| (id.to_string(), name.to_string()))
+        })
+        .collect())
+}
+
+/// What the account played lately on any device: address and time (Unix seconds), newest first.
+pub async fn played_contexts(session: &Session) -> Result<Vec<(String, i64)>> {
+    let user = session.username();
+    let path = format!(
+        "/recently-played/v3/user/{user}/recently-played?format=json&offset=0&limit=50&filter=default,collection-new-episodes&market=from_token"
+    );
+    let b = session.spclient().request_as_json(&reqwest::Method::GET, &path, None, None).await.map_err(|e| anyhow!("{e}"))?;
+    let v: Value = serde_json::from_slice(&b)?;
+    let list = v["playContexts"].as_array().into_iter().flatten();
+    Ok(list
+        .filter_map(|c| {
+            let t = &c["lastPlayedTime"];
+            let ms = t.as_i64().or_else(|| t.as_str().and_then(|s| s.parse().ok())).unwrap_or(0);
+            Some((c["uri"].as_str()?.to_string(), if ms > 100_000_000_000 { ms / 1000 } else { ms }))
+        })
+        .collect())
+}
+
+/// Addresses of all playlists in the library, also those the Web API leaves out.
+pub async fn library_uris(session: &Session) -> Result<Vec<String>> {
+    Ok(playlist_dates(session).await?.into_keys().collect())
 }
 
 #[cfg(test)]
