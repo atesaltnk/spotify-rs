@@ -106,8 +106,7 @@ flowchart LR
     UI["Slint interface<br/>ui/"] <--> Core["App core<br/>Rust + Tokio"]
     Core <-->|"library, search, playback control"| API["Spotify Web API"]
     Core <-->|"playlist contents, radio, lyrics"| LS["librespot session"]
-    Core <-->|"local server on 127.0.0.1"| Edge["Hidden Edge window<br/>Web Playback SDK"]
-    Edge -->|audio| Out["Speakers"]
+    Core <-->|"local server on 127.0.0.1"| Edge["Hidden Edge window<br/>Web Playback SDK (audio)"]
 ```
 
 - **Audio** comes from Spotify's official Web Playback SDK, which needs a browser. The app runs it in a
