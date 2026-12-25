@@ -10,6 +10,7 @@ use librespot_playback::{
 };
 use std::{path::PathBuf, sync::Arc};
 
+use crate::lang;
 use crate::util::config_dir;
 
 /// librespot's own client; the fallback sign-in for the playback session uses it.
@@ -24,13 +25,8 @@ pub struct Engine {
 
 pub fn cache() -> Result<Cache> {
     let dir = config_dir();
-    Cache::new(
-        Some(dir.join("librespot")),
-        Some(dir.join("librespot")),
-        Some(dir.join("audio-cache")),
-        Some(1 << 30),
-    )
-    .context("librespot önbelleği açılamadı")
+    Cache::new(Some(dir.join("librespot")), Some(dir.join("librespot")), Some(dir.join("audio-cache")), Some(1 << 30))
+        .context(lang::t("librespot önbelleği açılamadı", "the librespot cache couldn't be opened"))
 }
 
 /// Which client the saved playback credential was obtained with. Spotify's metadata service (login5)
@@ -64,7 +60,9 @@ pub async fn connect(creds: Credentials, client_id: Option<&str>) -> Result<Sess
     session.connect(creds, true).await?;
     if let Err(e) = session.login5().auth_token().await {
         session.shutdown();
-        return Err(anyhow::Error::from(e).context("meta veri anahtarı alınamadı"));
+        return Err(
+            anyhow::Error::from(e).context(lang::t("meta veri anahtarı alınamadı", "the metadata key couldn't be loaded"))
+        );
     }
     let _ = std::fs::write(client_id_file(), used);
     Ok(session)
@@ -85,7 +83,7 @@ pub fn refused(e: &anyhow::Error) -> bool {
 pub fn build(session: Session, volume: f32) -> Result<Engine> {
     let mixer = Arc::new(SoftMixer::open(MixerConfig::default())?);
     mixer.set_volume((volume.clamp(0.0, 1.0) * 65535.0) as u16);
-    let backend = audio_backend::find(None).context("ses çıkışı bulunamadı")?;
+    let backend = audio_backend::find(None).context(lang::t("ses çıkışı bulunamadı", "no audio output was found"))?;
     let config = PlayerConfig {
         bitrate: Bitrate::Bitrate320,
         gapless: true,

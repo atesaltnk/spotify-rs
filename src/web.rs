@@ -28,6 +28,7 @@ use tokio::{
 
 use crate::{
     api::Api,
+    lang,
     oauth::random_string,
     util::{self, dec, log},
 };
@@ -155,13 +156,11 @@ pub struct WebPlayer {
 impl WebPlayer {
     /// Starts the server and launches Edge. `Ready` comes through the channel once the player is ready.
     /// `debug`: the page writes the commands it gets to the log (while the test hook is on).
-    pub async fn start(
-        api: Arc<Api>,
-        volume: f32,
-        debug: bool,
-    ) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<WebEvent>)> {
-        let exe = find_edge().context("Microsoft Edge bulunamadı")?;
-        let listener = TcpListener::bind(("127.0.0.1", 0)).await.context("yerel sunucu açılamadı")?;
+    pub async fn start(api: Arc<Api>, volume: f32, debug: bool) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<WebEvent>)> {
+        let exe = find_edge().context(lang::t("Microsoft Edge bulunamadı", "Microsoft Edge wasn't found"))?;
+        let listener = TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .context(lang::t("yerel sunucu açılamadı", "the local server couldn't be opened"))?;
         let port = listener.local_addr()?.port();
         let wp = Arc::new(WebPlayer {
             port,
@@ -515,7 +514,8 @@ fn profile_dir() -> PathBuf {
 
 fn launch_edge(exe: &Path, url: &str) -> Result<Edge> {
     let profile = profile_dir();
-    std::fs::create_dir_all(&profile).context("Edge profil klasörü açılamadı")?;
+    std::fs::create_dir_all(&profile)
+        .context(lang::t("Edge profil klasörü açılamadı", "the Edge profile folder couldn't be opened"))?;
     // Disabled features: don't treat the window as occluded; don't open the Spotify frame in a separate
     // process or keep a spare renderer process (memory); run the audio service in the main process;
     // unneeded background services. Component updates must stay on: Widevine comes through them.
@@ -559,7 +559,7 @@ fn launch_edge(exe: &Path, url: &str) -> Result<Edge> {
     if let Some(extra) = std::env::var_os("SPOTIFY_RS_EDGE_FLAGS") {
         cmd.args(extra.to_string_lossy().split_whitespace());
     }
-    let child = cmd.spawn().context("Microsoft Edge başlatılamadı")?;
+    let child = cmd.spawn().context(lang::t("Microsoft Edge başlatılamadı", "Microsoft Edge couldn't be started"))?;
     #[cfg(windows)]
     let job = win::Job::kill_on_close(&child);
     #[cfg(windows)]

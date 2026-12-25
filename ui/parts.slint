@@ -113,7 +113,7 @@ export component Cover inherits Rectangle {
     }
     if root.radio && root.width >= 80px: Text {
         x: root.width * 0.07; y: root.height * 0.85; width: root.width * 0.86;
-        text: "RADYO"; font-size: max(8px, root.width * 0.05); font-weight: 700; color: #ffffffcc;
+        text: @tr("RADYO"); font-size: max(8px, root.width * 0.05); font-weight: 700; color: #ffffffcc;
         letter-spacing: 1.5px; horizontal-alignment: center;
     }
     if root.art == 2 && root.width >= 80px: Rectangle {
@@ -532,7 +532,7 @@ export component SectionRow inherits Rectangle {
     }
     if root.section.items.length > root.cols: Link {
         x: root.width - self.width; y: 8px; width: self.preferred-width;
-        text: "Tümünü göster"; font-size: 14px; font-weight: 700;
+        text: @tr("Tümünü göster"); font-size: 14px; font-weight: 700;
         clicked => { AppState.show-all(root.origin, root.sec-index); }
     }
     for i in root.shown: Card {
@@ -627,7 +627,7 @@ export component Shelf inherits Rectangle {
     }
     if root.max-off > 0px: Link {
         x: root.width - self.width; y: 27px; width: self.preferred-width;
-        text: "Tümünü göster"; font-size: 14px; font-weight: 700;
+        text: @tr("Tümünü göster"); font-size: 14px; font-weight: 700;
         clicked => { AppState.show-all(root.origin, root.sec-index); }
     }
 
@@ -688,7 +688,7 @@ export component FeatureCard inherits Rectangle {
         source: AppState.feature-pic; round: true;
         TouchArea { clicked => { AppState.open-artist(AppState.feature-artist-id); } }
     }
-    Text { x: 60px; y: 0px; text: "Yeni çıkanlar:"; font-size: 12px; color: Theme.sub; }
+    Text { x: 60px; y: 0px; text: @tr("Yeni çıkanlar:"); font-size: 12px; color: Theme.sub; }
     Link {
         x: 60px; y: 19px; width: min(self.preferred-width, root.width - 60px);
         text: AppState.feature-artist; font-size: 24px; font-weight: 700; letter-spacing: -0.7px;
@@ -968,22 +968,22 @@ export component TableHead inherits Rectangle {
         horizontal-alignment: right; vertical-alignment: center;
     }
     HeadCell {
-        x: root.c.title; width: root.c.title-w; text: "Başlık";
+        x: root.c.title; width: root.c.title-w; text: @tr("Başlık");
         sortable: root.sortable; on: root.sort == "title"; desc: root.desc;
         clicked => { root.sort-by("title"); }
     }
     if root.show-artist: HeadCell {
-        x: root.c.artist; width: root.c.artist-w; text: "Sanatçı";
+        x: root.c.artist; width: root.c.artist-w; text: @tr("Sanatçı");
         sortable: root.sortable; on: root.sort == "artist"; desc: root.desc;
         clicked => { root.sort-by("artist"); }
     }
     if root.show-album: HeadCell {
-        x: root.c.album; width: root.c.album-w; text: "Albüm";
+        x: root.c.album; width: root.c.album-w; text: @tr("Albüm");
         sortable: root.sortable; on: root.sort == "album"; desc: root.desc;
         clicked => { root.sort-by("album"); }
     }
     if root.show-date: HeadCell {
-        x: root.c.date; width: root.c.date-w; text: "Eklenme tarihi";
+        x: root.c.date; width: root.c.date-w; text: @tr("Eklenme tarihi");
         sortable: root.sortable; on: root.sort == "added"; desc: root.desc;
         clicked => { root.sort-by("added"); }
     }
@@ -1262,7 +1262,7 @@ export component PageHero inherits Rectangle {
             spacing: 8px;
             alignment: start;
             IcVerified { }
-            Text { text: "Doğrulanmış Sanatçı"; font-size: 14px; color: Theme.text; vertical-alignment: center; }
+            Text { text: @tr("Doğrulanmış Sanatçı"); font-size: 14px; color: Theme.text; vertical-alignment: center; }
         }
         if AppState.page-label != "": Text { text: AppState.page-label; font-size: 14px; color: Theme.text; }
         Title {

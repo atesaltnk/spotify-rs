@@ -103,82 +103,82 @@ export component ContextMenu inherits MenuPanel {
 
         // ---- track
         if root.track: MenuItem {
-            text: "Çalma listesine ekle"; icon: Ico.plus; arrow: true;
+            text: @tr("Çalma listesine ekle"); icon: Ico.plus; arrow: true;
             clicked => { root.sub = !root.sub; }
             entered => { root.sub = true; }
         }
         if root.track && AppState.menu-own-playlist: MenuItem {
-            text: "Bu çalma listesinden kaldır"; icon: Ico.trash;
+            text: @tr("Bu çalma listesinden kaldır"); icon: Ico.trash;
             entered => { root.sub = false; }
             clicked => { AppState.menu-action("remove-playlist"); }
         }
         if root.track: MenuItem {
-            text: AppState.menu-episode ? (AppState.menu-liked ? "Bölümlerinden kaldır" : "Bölümlerine kaydet")
-                : AppState.menu-liked ? "Beğenilen Şarkılar'dan kaldır" : "Beğenilen Şarkılar'a kaydet";
+            text: AppState.menu-episode ? (AppState.menu-liked ? @tr("Bölümlerinden kaldır") : @tr("Bölümlerine kaydet"))
+                : AppState.menu-liked ? @tr("Beğenilen Şarkılar'dan kaldır") : @tr("Beğenilen Şarkılar'a kaydet");
             icon: AppState.menu-liked ? Ico.check-circle : Ico.plus-circle;
             entered => { root.sub = false; }
             clicked => { AppState.menu-action("like"); }
         }
         if root.track: MenuItem {
-            text: "Sonraki olarak çal"; icon: Ico.play-next;
+            text: @tr("Sonraki olarak çal"); icon: Ico.play-next;
             entered => { root.sub = false; }
             clicked => { AppState.menu-action("next"); }
         }
         if root.track: MenuItem {
-            text: "Sıraya ekle"; icon: Ico.queue;
+            text: @tr("Sıraya ekle"); icon: Ico.queue;
             entered => { root.sub = false; }
             clicked => { AppState.menu-action("queue"); }
         }
         if root.track && AppState.menu-queued: MenuItem {
-            text: "Sıradan kaldır"; icon: Ico.minus-circle;
+            text: @tr("Sıradan kaldır"); icon: Ico.minus-circle;
             entered => { root.sub = false; }
             clicked => { AppState.menu-action("remove-queue"); }
         }
         if root.track && root.one: MenuSep { }
         if root.song: MenuItem {
-            text: "Şarkı radyosuna git"; icon: Ico.radio;
+            text: @tr("Şarkı radyosuna git"); icon: Ico.radio;
             entered => { root.sub = false; }
             clicked => { AppState.menu-action("radio"); }
         }
         if root.track && root.one && AppState.menu-item.artist-id != "": MenuItem {
-            text: AppState.menu-episode ? "Podcast'e git" : "Sanatçıya git";
+            text: AppState.menu-episode ? @tr("Podcast'e git") : @tr("Sanatçıya git");
             icon: AppState.menu-episode ? Ico.podcast : Ico.user;
             entered => { root.sub = false; }
             clicked => { AppState.menu-action("artist"); }
         }
         if root.song && AppState.menu-item.album-id != "": MenuItem {
-            text: "Albüme git"; icon: Ico.album;
+            text: @tr("Albüme git"); icon: Ico.album;
             entered => { root.sub = false; }
             clicked => { AppState.menu-action("album"); }
         }
         if root.song: MenuItem {
-            text: "Katkıda bulunanları görüntüle"; icon: Ico.credits;
+            text: @tr("Katkıda bulunanları görüntüle"); icon: Ico.credits;
             entered => { root.sub = false; }
             clicked => { AppState.menu-action("credits"); }
         }
         if root.track && root.one: MenuSep { }
         if root.track && root.one: MenuItem {
-            text: AppState.menu-episode ? "Bölüm bağlantısını kopyala" : "Şarkı bağlantısını kopyala"; icon: Ico.link;
+            text: AppState.menu-episode ? @tr("Bölüm bağlantısını kopyala") : @tr("Şarkı bağlantısını kopyala"); icon: Ico.link;
             entered => { root.sub = false; }
             clicked => { AppState.menu-action("copy"); }
         }
 
         // ---- page
         if root.page && root.has-tracks: MenuItem {
-            text: "Sonraki olarak çal"; icon: Ico.play-next;
+            text: @tr("Sonraki olarak çal"); icon: Ico.play-next;
             clicked => { AppState.menu-action("next"); }
         }
         if root.page && root.has-tracks: MenuItem {
-            text: "Sıraya ekle"; icon: Ico.queue;
+            text: @tr("Sıraya ekle"); icon: Ico.queue;
             clicked => { AppState.menu-action("queue"); }
         }
         if root.page && root.has-tracks && AppState.page-kind != "liked" && AppState.page-kind != "mix": MenuItem {
-            text: "Radyoya git"; icon: Ico.radio;
+            text: @tr("Radyoya git"); icon: Ico.radio;
             clicked => { AppState.menu-action("radio"); }
         }
         if root.page && AppState.page-can-save && !AppState.page-own: MenuItem {
-            text: AppState.page-kind == "artist" || AppState.page-kind == "show" ? (AppState.page-saved ? "Takibi bırak" : "Takip et")
-                : AppState.page-saved ? "Kitaplığından kaldır" : "Kitaplığına ekle";
+            text: AppState.page-kind == "artist" || AppState.page-kind == "show" ? (AppState.page-saved ? @tr("Takibi bırak") : @tr("Takip et"))
+                : AppState.page-saved ? @tr("Kitaplığından kaldır") : @tr("Kitaplığına ekle");
             icon: AppState.page-saved ? Ico.check-circle : Ico.plus-circle;
             clicked => {
                 AppState.menu-open = false;
@@ -187,83 +187,83 @@ export component ContextMenu inherits MenuPanel {
         }
         if root.page && AppState.page-own: MenuSep { }
         if root.page && AppState.page-own: MenuItem {
-            text: "Ayrıntıları düzenle"; icon: Ico.pencil;
+            text: @tr("Ayrıntıları düzenle"); icon: Ico.pencil;
             clicked => { AppState.menu-action("edit"); }
         }
         if root.page && AppState.page-own && AppState.menu-public >= 0: MenuItem {
-            text: AppState.menu-public == 1 ? "Gizli yap" : "Herkese açık yap";
+            text: AppState.menu-public == 1 ? @tr("Gizli yap") : @tr("Herkese açık yap");
             icon: AppState.menu-public == 1 ? Ico.lock : Ico.globe;
             clicked => { AppState.menu-action("public"); }
         }
         if root.page && AppState.page-own: MenuItem {
-            text: "Sil"; icon: Ico.trash;
+            text: @tr("Sil"); icon: Ico.trash;
             clicked => { AppState.menu-action("delete"); }
         }
         if root.page && AppState.page-kind != "liked" && AppState.page-kind != "mix": MenuSep { }
         if root.page && AppState.page-kind != "liked" && (AppState.page-own || AppState.page-saved): MenuItem {
-            text: AppState.menu-pinned ? "Sabitlemeyi kaldır" : "Kitaplığın en üstüne sabitle"; icon: Ico.pin;
+            text: AppState.menu-pinned ? @tr("Sabitlemeyi kaldır") : @tr("Kitaplığın en üstüne sabitle"); icon: Ico.pin;
             clicked => { AppState.menu-action("pin"); }
         }
         if root.page && AppState.page-kind != "liked" && AppState.page-kind != "mix": MenuItem {
-            text: "Bağlantıyı kopyala"; icon: Ico.link;
+            text: @tr("Bağlantıyı kopyala"); icon: Ico.link;
             clicked => { AppState.menu-action("copy"); }
         }
 
         // ---- card and library row
         if root.card: MenuItem {
-            text: "Çal"; icon: Ico.play;
+            text: @tr("Çal"); icon: Ico.play;
             clicked => { AppState.menu-action("play"); }
         }
         if root.card && root.ck != "artist" && root.ck != "show" && root.ck != "radio": MenuItem {
-            text: "Sonraki olarak çal"; icon: Ico.play-next;
+            text: @tr("Sonraki olarak çal"); icon: Ico.play-next;
             clicked => { AppState.menu-action("next"); }
         }
         if root.card && root.ck != "artist" && root.ck != "show" && root.ck != "radio": MenuItem {
-            text: "Sıraya ekle"; icon: Ico.queue;
+            text: @tr("Sıraya ekle"); icon: Ico.queue;
             clicked => { AppState.menu-action("queue"); }
         }
         if root.card && (root.ck == "artist" || root.ck == "album" || root.ck == "playlist"): MenuItem {
-            text: "Radyoya git"; icon: Ico.radio;
+            text: @tr("Radyoya git"); icon: Ico.radio;
             clicked => { AppState.menu-action("radio"); }
         }
         if root.card && !AppState.menu-own-playlist && AppState.menu-saved >= 0 && root.ck != "liked" && root.ck != "radio" && root.ck != "mix": MenuItem {
-            text: root.ck == "artist" || root.ck == "show" ? (AppState.menu-saved == 1 ? "Takibi bırak" : "Takip et")
-                : AppState.menu-saved == 1 ? "Kitaplığından kaldır" : "Kitaplığına ekle";
+            text: root.ck == "artist" || root.ck == "show" ? (AppState.menu-saved == 1 ? @tr("Takibi bırak") : @tr("Takip et"))
+                : AppState.menu-saved == 1 ? @tr("Kitaplığından kaldır") : @tr("Kitaplığına ekle");
             icon: AppState.menu-saved == 1 ? Ico.check-circle : Ico.plus-circle;
             clicked => { AppState.menu-action("save"); }
         }
         if root.card && AppState.menu-own-playlist: MenuSep { }
         if root.card && AppState.menu-own-playlist: MenuItem {
-            text: "Ayrıntıları düzenle"; icon: Ico.pencil;
+            text: @tr("Ayrıntıları düzenle"); icon: Ico.pencil;
             clicked => { AppState.menu-action("edit"); }
         }
         if root.card && AppState.menu-own-playlist && AppState.menu-public >= 0: MenuItem {
-            text: AppState.menu-public == 1 ? "Gizli yap" : "Herkese açık yap";
+            text: AppState.menu-public == 1 ? @tr("Gizli yap") : @tr("Herkese açık yap");
             icon: AppState.menu-public == 1 ? Ico.lock : Ico.globe;
             clicked => { AppState.menu-action("public"); }
         }
         if root.card && AppState.menu-own-playlist: MenuItem {
-            text: "Sil"; icon: Ico.trash;
+            text: @tr("Sil"); icon: Ico.trash;
             clicked => { AppState.menu-action("delete"); }
         }
         if root.card && root.ck != "liked" && root.ck != "radio" && root.ck != "mix": MenuSep { }
         if root.card && root.ck != "liked" && root.ck != "radio" && (AppState.menu-own-playlist || AppState.menu-saved == 1): MenuItem {
-            text: AppState.menu-pinned ? "Sabitlemeyi kaldır" : "Kitaplığın en üstüne sabitle"; icon: Ico.pin;
+            text: AppState.menu-pinned ? @tr("Sabitlemeyi kaldır") : @tr("Kitaplığın en üstüne sabitle"); icon: Ico.pin;
             clicked => { AppState.menu-action("pin"); }
         }
         if root.card && root.ck != "liked" && root.ck != "radio" && root.ck != "mix": MenuItem {
-            text: "Bağlantıyı kopyala"; icon: Ico.link;
+            text: @tr("Bağlantıyı kopyala"); icon: Ico.link;
             clicked => { AppState.menu-action("copy"); }
         }
 
         // ---- library: sort and view
-        if root.libsort: MenuHead { text: "Şuna göre sırala"; }
-        if root.libsort: MenuItem { icons: false; text: "Son çalınanlar"; selected: AppState.lib-sort == "recent"; clicked => { AppState.menu-action("recent"); } }
-        if root.libsort: MenuItem { icons: false; text: "Yeni eklenenler"; selected: AppState.lib-sort == "added"; clicked => { AppState.menu-action("added"); } }
-        if root.libsort: MenuItem { icons: false; text: "Alfabetik"; selected: AppState.lib-sort == "alpha"; clicked => { AppState.menu-action("alpha"); } }
-        if root.libsort: MenuItem { icons: false; text: "Oluşturan"; selected: AppState.lib-sort == "creator"; clicked => { AppState.menu-action("creator"); } }
+        if root.libsort: MenuHead { text: @tr("Şuna göre sırala"); }
+        if root.libsort: MenuItem { icons: false; text: @tr("sort" => "Son çalınanlar"); selected: AppState.lib-sort == "recent"; clicked => { AppState.menu-action("recent"); } }
+        if root.libsort: MenuItem { icons: false; text: @tr("Yeni eklenenler"); selected: AppState.lib-sort == "added"; clicked => { AppState.menu-action("added"); } }
+        if root.libsort: MenuItem { icons: false; text: @tr("Alfabetik"); selected: AppState.lib-sort == "alpha"; clicked => { AppState.menu-action("alpha"); } }
+        if root.libsort: MenuItem { icons: false; text: @tr("Oluşturan"); selected: AppState.lib-sort == "creator"; clicked => { AppState.menu-action("creator"); } }
         if root.libsort: MenuSep { }
-        if root.libsort: MenuHead { text: "Görünüm seçeneği"; }
+        if root.libsort: MenuHead { text: @tr("Görünüm seçeneği"); }
         if root.libsort: Rectangle {
             height: 40px; border-radius: 8px;
             background: #00000033;
@@ -277,40 +277,40 @@ export component ContextMenu inherits MenuPanel {
         }
 
         // ---- list page: sort and view
-        if root.pagesort && AppState.page-can-sort: MenuHead { text: "Şuna göre sırala"; }
-        if root.pagesort && AppState.page-can-sort: MenuItem { icons: false; text: AppState.page-kind == "liked" ? "Son eklenenler" : "Özel sıra"; selected: AppState.page-sort == ""; clicked => { AppState.menu-action("sort:"); } }
-        if root.pagesort && AppState.page-can-sort: MenuItem { icons: false; text: "Başlık"; selected: AppState.page-sort == "title"; clicked => { AppState.menu-action("sort:title"); } }
-        if root.pagesort && AppState.page-can-sort: MenuItem { icons: false; text: "Sanatçı"; selected: AppState.page-sort == "artist"; clicked => { AppState.menu-action("sort:artist"); } }
-        if root.pagesort && AppState.page-can-sort: MenuItem { icons: false; text: "Albüm"; selected: AppState.page-sort == "album"; clicked => { AppState.menu-action("sort:album"); } }
-        if root.pagesort && AppState.page-can-sort && AppState.page-has-dates: MenuItem { icons: false; text: "Eklenme tarihi"; selected: AppState.page-sort == "added"; clicked => { AppState.menu-action("sort:added"); } }
-        if root.pagesort && AppState.page-can-sort: MenuItem { icons: false; text: "Süre"; selected: AppState.page-sort == "duration"; clicked => { AppState.menu-action("sort:duration"); } }
+        if root.pagesort && AppState.page-can-sort: MenuHead { text: @tr("Şuna göre sırala"); }
+        if root.pagesort && AppState.page-can-sort: MenuItem { icons: false; text: AppState.page-kind == "liked" ? @tr("Son eklenenler") : @tr("Özel sıra"); selected: AppState.page-sort == ""; clicked => { AppState.menu-action("sort:"); } }
+        if root.pagesort && AppState.page-can-sort: MenuItem { icons: false; text: @tr("Başlık"); selected: AppState.page-sort == "title"; clicked => { AppState.menu-action("sort:title"); } }
+        if root.pagesort && AppState.page-can-sort: MenuItem { icons: false; text: @tr("Sanatçı"); selected: AppState.page-sort == "artist"; clicked => { AppState.menu-action("sort:artist"); } }
+        if root.pagesort && AppState.page-can-sort: MenuItem { icons: false; text: @tr("Albüm"); selected: AppState.page-sort == "album"; clicked => { AppState.menu-action("sort:album"); } }
+        if root.pagesort && AppState.page-can-sort && AppState.page-has-dates: MenuItem { icons: false; text: @tr("Eklenme tarihi"); selected: AppState.page-sort == "added"; clicked => { AppState.menu-action("sort:added"); } }
+        if root.pagesort && AppState.page-can-sort: MenuItem { icons: false; text: @tr("Süre"); selected: AppState.page-sort == "duration"; clicked => { AppState.menu-action("sort:duration"); } }
         if root.pagesort && AppState.page-can-sort: MenuSep { }
-        if root.pagesort: MenuHead { text: "Görünüm seçeneği"; }
-        if root.pagesort: MenuItem { icons: false; text: "Kompakt"; selected: AppState.page-compact; clicked => { AppState.menu-action("compact"); } }
-        if root.pagesort: MenuItem { icons: false; text: "Liste"; selected: !AppState.page-compact; clicked => { AppState.menu-action("list"); } }
+        if root.pagesort: MenuHead { text: @tr("Görünüm seçeneği"); }
+        if root.pagesort: MenuItem { icons: false; text: @tr("Kompakt"); selected: AppState.page-compact; clicked => { AppState.menu-action("compact"); } }
+        if root.pagesort: MenuItem { icons: false; text: @tr("Liste"); selected: !AppState.page-compact; clicked => { AppState.menu-action("list"); } }
 
         // ---- user
-        if root.user && AppState.login-state == "ready": MenuItem { text: "Profil"; icon: Ico.user; clicked => { AppState.menu-open = false; AppState.open-profile(); } }
-        if root.user && AppState.login-state == "ready": MenuItem { text: "Yenilikler"; icon: Ico.bell; clicked => { AppState.menu-open = false; AppState.open-feed("news"); } }
-        if root.user && AppState.login-state == "ready": MenuItem { text: "Son çalınanlar"; icon: Ico.clock; clicked => { AppState.menu-open = false; AppState.open-feed("recents"); } }
+        if root.user && AppState.login-state == "ready": MenuItem { text: @tr("Profil"); icon: Ico.user; clicked => { AppState.menu-open = false; AppState.open-profile(); } }
+        if root.user && AppState.login-state == "ready": MenuItem { text: @tr("Yenilikler"); icon: Ico.bell; clicked => { AppState.menu-open = false; AppState.open-feed("news"); } }
+        if root.user && AppState.login-state == "ready": MenuItem { text: @tr("Son çalınanlar"); icon: Ico.clock; clicked => { AppState.menu-open = false; AppState.open-feed("recents"); } }
         if root.user && AppState.login-state == "ready": MenuSep { }
-        if root.user: MenuItem { text: "Ayarlar"; icon: Ico.sliders; clicked => { AppState.menu-open = false; AppState.open-settings(); } }
-        if root.user: MenuItem { text: "Klavye kısayolları"; icon: Ico.keyboard; clicked => { AppState.menu-open = false; AppState.dialog = "keys"; } }
-        if root.user && AppState.login-state == "ready": MenuItem { text: "Çıkış yap"; icon: Ico.logout; clicked => { AppState.menu-open = false; AppState.logout(); } }
+        if root.user: MenuItem { text: @tr("Ayarlar"); icon: Ico.sliders; clicked => { AppState.menu-open = false; AppState.open-settings(); } }
+        if root.user: MenuItem { text: @tr("Klavye kısayolları"); icon: Ico.keyboard; clicked => { AppState.menu-open = false; AppState.dialog = "keys"; } }
+        if root.user && AppState.login-state == "ready": MenuItem { text: @tr("Çıkış yap"); icon: Ico.logout; clicked => { AppState.menu-open = false; AppState.logout(); } }
         if root.user: MenuSep { }
         if root.user: MenuHead { text: "spotify-rs " + AppState.app-version; }
 
         // ---- sleep timer
-        if root.sleep: MenuHead { text: AppState.sleep-label != "" ? "Uyku zamanlayıcısı · " + AppState.sleep-label : "Uyku zamanlayıcısı"; }
-        if root.sleep: MenuItem { icons: false; text: "5 dakika"; clicked => { AppState.menu-action("5"); } }
-        if root.sleep: MenuItem { icons: false; text: "10 dakika"; clicked => { AppState.menu-action("10"); } }
-        if root.sleep: MenuItem { icons: false; text: "15 dakika"; clicked => { AppState.menu-action("15"); } }
-        if root.sleep: MenuItem { icons: false; text: "30 dakika"; clicked => { AppState.menu-action("30"); } }
-        if root.sleep: MenuItem { icons: false; text: "45 dakika"; clicked => { AppState.menu-action("45"); } }
-        if root.sleep: MenuItem { icons: false; text: "1 saat"; clicked => { AppState.menu-action("60"); } }
-        if root.sleep: MenuItem { icons: false; text: "Parçanın sonunda"; clicked => { AppState.menu-action("-1"); } }
+        if root.sleep: MenuHead { text: AppState.sleep-label != "" ? @tr("Uyku zamanlayıcısı · {}", AppState.sleep-label) : @tr("Uyku zamanlayıcısı"); }
+        if root.sleep: MenuItem { icons: false; text: @tr("5 dakika"); clicked => { AppState.menu-action("5"); } }
+        if root.sleep: MenuItem { icons: false; text: @tr("10 dakika"); clicked => { AppState.menu-action("10"); } }
+        if root.sleep: MenuItem { icons: false; text: @tr("15 dakika"); clicked => { AppState.menu-action("15"); } }
+        if root.sleep: MenuItem { icons: false; text: @tr("30 dakika"); clicked => { AppState.menu-action("30"); } }
+        if root.sleep: MenuItem { icons: false; text: @tr("45 dakika"); clicked => { AppState.menu-action("45"); } }
+        if root.sleep: MenuItem { icons: false; text: @tr("1 saat"); clicked => { AppState.menu-action("60"); } }
+        if root.sleep: MenuItem { icons: false; text: @tr("Parçanın sonunda"); clicked => { AppState.menu-action("-1"); } }
         if root.sleep && AppState.sleep-label != "": MenuSep { }
-        if root.sleep && AppState.sleep-label != "": MenuItem { icons: false; text: "Zamanlayıcıyı kapat"; clicked => { AppState.menu-action("0"); } }
+        if root.sleep && AppState.sleep-label != "": MenuItem { icons: false; text: @tr("Zamanlayıcıyı kapat"); clicked => { AppState.menu-action("0"); } }
     }
     // "Add to playlist" submenu: opens to the right if there is room, otherwise to the left.
     if root.sub && root.track: MenuPanel {
@@ -325,7 +325,7 @@ export component ContextMenu inherits MenuPanel {
             sl := VerticalLayout {
                 x: 0px; y: 0px; width: 256px; height: self.preferred-height;
                 padding: 8px;
-                MenuItem { text: "Yeni çalma listesi"; icon: Ico.plus; clicked => { AppState.menu-action("new-playlist"); } }
+                MenuItem { text: @tr("Yeni çalma listesi"); icon: Ico.plus; clicked => { AppState.menu-action("new-playlist"); } }
                 if AppState.menu-playlists.length > 0: MenuSep { }
                 for p in AppState.menu-playlists: MenuItem {
                     icons: false; text: p.title;
@@ -398,18 +398,18 @@ export component DialogLayer inherits Rectangle {
             padding: 24px;
             spacing: 16px;
             HorizontalLayout {
-                Title { text: "Ayrıntıları düzenle"; font-size: 24px; horizontal-stretch: 1; vertical-alignment: center; }
+                Title { text: @tr("Ayrıntıları düzenle"); font-size: 24px; horizontal-stretch: 1; vertical-alignment: center; }
                 IconBtn {
                     round-hover: true;
                     clicked => { AppState.dialog = ""; }
                     IcX { color: parent.fg; }
                 }
             }
-            Field { label: "Ad ekle"; text <=> AppState.dialog-name; }
-            Field { label: "İsteğe bağlı bir açıklama ekle"; multi: true; text <=> AppState.dialog-desc; }
+            Field { label: @tr("Ad ekle"); text <=> AppState.dialog-name; }
+            Field { label: @tr("İsteğe bağlı bir açıklama ekle"); multi: true; text <=> AppState.dialog-desc; }
             HorizontalLayout {
                 alignment: end;
-                PillButton { text: "Kaydet"; primary: true; clicked => { AppState.dialog-ok(); } }
+                PillButton { text: @tr("Kaydet"); primary: true; clicked => { AppState.dialog-ok(); } }
             }
         }
     }
@@ -418,9 +418,9 @@ export component DialogLayer inherits Rectangle {
         dd := VerticalLayout {
             padding: 32px;
             spacing: 12px;
-            Title { text: "Kitaplığından silinsin mi?"; font-size: 24px; }
+            Title { text: @tr("Kitaplığından silinsin mi?"); font-size: 24px; }
             Text {
-                text: "Bu işlem \"" + AppState.dialog-name + "\" listesini Kitaplığın'dan silecek.";
+                text: @tr("Bu işlem \"{}\" listesini Kitaplığın'dan silecek.", AppState.dialog-name);
                 wrap: word-wrap; font-size: 14px; color: Theme.text;
                 line-height-factor: Theme.leading;
             }
@@ -428,8 +428,8 @@ export component DialogLayer inherits Rectangle {
             HorizontalLayout {
                 alignment: end;
                 spacing: 16px;
-                PillButton { text: "Vazgeç"; clicked => { AppState.dialog = ""; } }
-                PillButton { text: "Sil"; green: true; clicked => { AppState.dialog-ok(); } }
+                PillButton { text: @tr("Vazgeç"); clicked => { AppState.dialog = ""; } }
+                PillButton { text: @tr("Sil"); green: true; clicked => { AppState.dialog-ok(); } }
             }
         }
     }
@@ -440,7 +440,7 @@ export component DialogLayer inherits Rectangle {
             padding: 28px;
             spacing: 16px;
             HorizontalLayout {
-                Title { text: "Klavye kısayolları"; font-size: 24px; horizontal-stretch: 1; vertical-alignment: center; }
+                Title { text: @tr("Klavye kısayolları"); font-size: 24px; horizontal-stretch: 1; vertical-alignment: center; }
                 IconBtn {
                     round-hover: true;
                     clicked => { AppState.dialog = ""; }
@@ -451,35 +451,35 @@ export component DialogLayer inherits Rectangle {
                 spacing: 40px;
                 VerticalLayout {
                     horizontal-stretch: 1;
-                    Text { text: "Çalma"; font-size: 16px; font-weight: 700; color: Theme.text; height: 36px; }
-                    KeyRow { d: "Çal / duraklat"; k: "Boşluk"; }
-                    KeyRow { d: "Sonraki parça"; k: "Ctrl + →"; }
-                    KeyRow { d: "Önceki parça"; k: "Ctrl + ←"; }
-                    KeyRow { d: "Sesi aç"; k: "Ctrl + ↑"; }
-                    KeyRow { d: "Sesi kıs"; k: "Ctrl + ↓"; }
-                    KeyRow { d: "Sesi kapat / aç"; k: "M"; }
-                    KeyRow { d: "Karıştır"; k: "Ctrl + S"; }
-                    KeyRow { d: "Tekrarla"; k: "Ctrl + R"; }
-                    KeyRow { d: "Beğen"; k: "Alt + Shift + B"; }
-                    KeyRow { d: "Yeni çalma listesi"; k: "Ctrl + N"; }
-                    KeyRow { d: "Tam ekran"; k: "F11"; }
-                    KeyRow { d: "Mini oynatıcı"; k: "Alt + Shift + M"; }
+                    Text { text: @tr("Çalma"); font-size: 16px; font-weight: 700; color: Theme.text; height: 36px; }
+                    KeyRow { d: @tr("Çal / duraklat"); k: @tr("Boşluk"); }
+                    KeyRow { d: @tr("Sonraki parça"); k: "Ctrl + →"; }
+                    KeyRow { d: @tr("Önceki parça"); k: "Ctrl + ←"; }
+                    KeyRow { d: @tr("Sesi aç"); k: "Ctrl + ↑"; }
+                    KeyRow { d: @tr("Sesi kıs"); k: "Ctrl + ↓"; }
+                    KeyRow { d: @tr("Sesi kapat / aç"); k: "M"; }
+                    KeyRow { d: @tr("Karıştır"); k: "Ctrl + S"; }
+                    KeyRow { d: @tr("Tekrarla"); k: "Ctrl + R"; }
+                    KeyRow { d: @tr("Beğen"); k: "Alt + Shift + B"; }
+                    KeyRow { d: @tr("Yeni çalma listesi"); k: "Ctrl + N"; }
+                    KeyRow { d: @tr("Tam ekran"); k: "F11"; }
+                    KeyRow { d: @tr("Mini oynatıcı"); k: "Alt + Shift + M"; }
                 }
                 VerticalLayout {
                     horizontal-stretch: 1;
-                    Text { text: "Gezinme"; font-size: 16px; font-weight: 700; color: Theme.text; height: 36px; }
-                    KeyRow { d: "Ara"; k: "Ctrl + K"; }
-                    KeyRow { d: "Listede ara"; k: "Ctrl + F"; }
-                    KeyRow { d: "Geri"; k: "Alt + ←"; }
-                    KeyRow { d: "İleri"; k: "Alt + →"; }
-                    KeyRow { d: "Ana sayfa"; k: "Alt + Shift + H"; }
-                    KeyRow { d: "Beğenilen Şarkılar"; k: "Alt + Shift + S"; }
-                    KeyRow { d: "Sıra"; k: "Alt + Shift + Q"; }
-                    KeyRow { d: "Şu anda çalan"; k: "Alt + Shift + R"; }
-                    KeyRow { d: "Kitaplığı daralt / aç"; k: "Alt + Shift + L"; }
-                    KeyRow { d: "Yenilikler"; k: "Alt + Shift + N"; }
-                    KeyRow { d: "Ayarlar"; k: "Ctrl + ,"; }
-                    KeyRow { d: "Klavye kısayolları"; k: "Ctrl + /"; }
+                    Text { text: @tr("Gezinme"); font-size: 16px; font-weight: 700; color: Theme.text; height: 36px; }
+                    KeyRow { d: @tr("Ara"); k: "Ctrl + K"; }
+                    KeyRow { d: @tr("Listede ara"); k: "Ctrl + F"; }
+                    KeyRow { d: @tr("Geri"); k: "Alt + ←"; }
+                    KeyRow { d: @tr("İleri"); k: "Alt + →"; }
+                    KeyRow { d: @tr("Ana sayfa"); k: "Alt + Shift + H"; }
+                    KeyRow { d: @tr("Beğenilen Şarkılar"); k: "Alt + Shift + S"; }
+                    KeyRow { d: @tr("Sıra"); k: "Alt + Shift + Q"; }
+                    KeyRow { d: @tr("Şu anda çalan"); k: "Alt + Shift + R"; }
+                    KeyRow { d: @tr("Kitaplığı daralt / aç"); k: "Alt + Shift + L"; }
+                    KeyRow { d: @tr("Yenilikler"); k: "Alt + Shift + N"; }
+                    KeyRow { d: @tr("Ayarlar"); k: "Ctrl + ,"; }
+                    KeyRow { d: @tr("Klavye kısayolları"); k: "Ctrl + /"; }
                 }
             }
         }
@@ -493,7 +493,7 @@ export component DialogLayer inherits Rectangle {
             padding-bottom: 8px;
             spacing: 4px;
             HorizontalLayout {
-                Title { text: "Katkıda bulunanlar"; font-size: 24px; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
+                Title { text: @tr("Katkıda bulunanlar"); font-size: 24px; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
                 IconBtn {
                     round-hover: true;
                     clicked => { AppState.dialog = ""; }
@@ -510,7 +510,7 @@ export component DialogLayer inherits Rectangle {
                 padding-left: 24px; padding-right: 24px; padding-bottom: 24px;
                 if AppState.credits-state != "ready": Text {
                     height: 96px; vertical-alignment: center;
-                    text: AppState.credits-state == "loading" ? "Yükleniyor…" : "Bu şarkı için katkı bilgisi yok.";
+                    text: AppState.credits-state == "loading" ? @tr("Yükleniyor…") : @tr("Bu şarkı için katkı bilgisi yok.");
                     font-size: 14px; color: Theme.sub;
                 }
                 for c in AppState.credits: VerticalLayout {
@@ -575,7 +575,7 @@ export component DialogLayer inherits Rectangle {
                     alignment: start;
                     spacing: 12px;
                     PillButton {
-                        text: AppState.np-episode == AppState.episode.uri && AppState.playing ? "Duraklat" : "Çal"; green: true;
+                        text: AppState.np-episode == AppState.episode.uri && AppState.playing ? @tr("Duraklat") : @tr("Çal"); green: true;
                         clicked => {
                             if AppState.np-episode == AppState.episode.uri { AppState.toggle-play(); } else { AppState.play-episode("dialog", 0); }
                         }

@@ -3,12 +3,13 @@
 //! deletes only our own files (and the folder if it ends up empty). Sign-in data and settings are
 //! deleted only if the user wants; `--silent` never asks and leaves them alone.
 
-use crate::setupkit;
+use crate::{lang, setupkit};
 use std::{path::Path, time::Duration};
 
 pub fn run(silent: bool) {
     dpi_aware();
-    if !silent && !ask("spotify-rs bilgisayarından kaldırılsın mı?", false) {
+    if !silent && !ask(lang::t("spotify-rs bilgisayarından kaldırılsın mı?", "Remove spotify-rs from your computer?"), false)
+    {
         return;
     }
     let others = setupkit::running(None);
@@ -17,7 +18,10 @@ pub fn run(silent: bool) {
     }
     let wipe = !silent
         && ask(
-            "Giriş bilgilerin ve ayarların da silinsin mi?\n\nHayır dersen spotify-rs'i yeniden kurduğunda oturumun açık olur.",
+            lang::t(
+                "Giriş bilgilerin ve ayarların da silinsin mi?\n\nHayır dersen spotify-rs'i yeniden kurduğunda oturumun açık olur.",
+                "Delete your login and your settings too?\n\nIf you choose No, you will still be logged in when you install spotify-rs again.",
+            ),
             true,
         );
 
@@ -36,7 +40,7 @@ pub fn run(silent: bool) {
     // The message box comes before the delete command: while the box is open this exe is running and
     // can't be deleted, and the command waits only ~2 s. Once the box closes, the process ends right away.
     if !silent {
-        info("spotify-rs kaldırıldı.");
+        info(lang::t("spotify-rs kaldırıldı.", "spotify-rs was removed."));
     }
     // Files are deleted only when running from the registered install folder (e.g. not a development build).
     let exe = std::env::current_exe().ok();

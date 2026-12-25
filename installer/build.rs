@@ -9,7 +9,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn main() {
-    slint_build::compile("ui/setup.slint").expect("Slint arayüzü derlenemedi");
+    let config = slint_build::CompilerConfiguration::new()
+        .with_bundled_translations("../lang")
+        .with_default_translation_context(slint_build::DefaultTranslationContext::None);
+    slint_build::compile_with_config("ui/setup.slint", config).expect("could not compile the Slint interface");
 
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR yok"));
     let out = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR yok"));
@@ -25,13 +28,13 @@ fn main() {
     println!("cargo:rerun-if-changed={}", payload.display());
     let data = std::fs::read(&payload).unwrap_or_else(|e| {
         panic!(
-            "gömülecek uygulama okunamadı ({}): {e}. Önce `cargo build --release` ile uygulamayı derle.",
+            "could not read the app to embed ({}): {e}. Build the app with `cargo build --release` first.",
             payload.display()
         )
     });
     // zlib format: the Adler-32 checksum is verified too when unpacking.
     let packed = miniz_oxide::deflate::compress_to_vec_zlib(&data, 9);
-    std::fs::write(out.join("payload.bin"), &packed).expect("payload.bin yazılamadı");
+    std::fs::write(out.join("payload.bin"), &packed).expect("could not write payload.bin");
     println!("cargo:rustc-env=SPOTIFY_RS_PAYLOAD_SIZE={}", data.len());
 
     windows_resources(&manifest, &out, &version);
@@ -91,12 +94,12 @@ fn windows_resources(manifest: &Path, out: &Path, version: &str) {
         return;
     }
     let Some(rc) = find_rc() else {
-        println!("cargo:warning=rc.exe (Windows SDK) bulunamadı; kurulum simgesiz derlenecek");
+        println!("cargo:warning=rc.exe (Windows SDK) was not found; the setup wizard gets no icon");
         return;
     };
     // rc.exe only gets relative ASCII paths: the project path contains Turkish and special characters.
-    std::fs::copy(&ico, out.join("icon.ico")).expect("assets/icon.ico kopyalanamadı");
-    std::fs::write(out.join("setup.manifest"), MANIFEST).expect("setup.manifest yazılamadı");
+    std::fs::copy(&ico, out.join("icon.ico")).expect("could not copy assets/icon.ico");
+    std::fs::write(out.join("setup.manifest"), MANIFEST).expect("could not write setup.manifest");
     let n: Vec<u16> = version.split('.').map(|p| p.parse().unwrap_or(0)).chain(std::iter::repeat(0)).take(4).collect();
     let rc_text = format!(
         r#"1 ICON "icon.ico"
@@ -111,7 +114,7 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "FileDescription", "spotify-rs kurulumu"
+      VALUE "FileDescription", "spotify-rs setup"
       VALUE "ProductName", "spotify-rs"
       VALUE "FileVersion", "{version}"
       VALUE "ProductVersion", "{version}"
@@ -129,7 +132,7 @@ END
         c = n[2],
         d = n[3],
     );
-    std::fs::write(out.join("setup.rc"), rc_text).expect("setup.rc yazılamadı");
+    std::fs::write(out.join("setup.rc"), rc_text).expect("could not write setup.rc");
     let ok = Command::new(&rc)
         .current_dir(out)
         .args(["/nologo", "/fo", "setup.res", "setup.rc"])
@@ -138,7 +141,7 @@ END
     if ok {
         println!("cargo:rustc-link-arg-bins={}", out.join("setup.res").display());
     } else {
-        println!("cargo:warning=rc.exe simge kaynağını derleyemedi; kurulum simgesiz derlenecek");
+        println!("cargo:warning=rc.exe could not compile the icon resource; the setup wizard gets no icon");
     }
 }
 

@@ -10,6 +10,7 @@ use tokio::{
     net::{TcpListener, TcpStream},
 };
 
+use crate::lang;
 use crate::util::{dec, enc, now_secs};
 
 #[derive(Clone, Debug)]
@@ -73,18 +74,21 @@ pub async fn listen(port: u16) -> Result<TcpListener> {
         }
         tokio::time::sleep(Duration::from_millis(150)).await;
     }
-    Err(last.unwrap()).with_context(|| format!("{port} numaralı port başka bir program tarafından kullanılıyor"))
+    Err(last.unwrap()).with_context(|| {
+        tr!("{port} numaralı port başka bir program tarafından kullanılıyor", "port {port} is used by another program")
+    })
 }
 
 fn page(title: &str, text: &str) -> String {
     format!(
-        "<!doctype html><html lang=\"tr\"><head><meta charset=\"utf-8\"><title>{title}</title></head>\
+        "<!doctype html><html lang=\"{}\"><head><meta charset=\"utf-8\"><title>{title}</title></head>\
          <body style=\"margin:0;height:100vh;display:flex;align-items:center;justify-content:center;\
          background:#121212;color:#fff;font-family:Segoe UI,Lato,sans-serif\"><div style=\"text-align:center\">\
          <div style=\"width:64px;height:64px;border-radius:50%;background:#1ed760;margin:0 auto 24px;\
          display:flex;align-items:center;justify-content:center;color:#000;font-size:34px\">&#10003;</div>\
          <h1 style=\"font-size:28px;margin:0 0 8px\">{title}</h1><p style=\"color:#b3b3b3;margin:0\">{text}</p>\
-         </div></body></html>"
+         </div></body></html>",
+        lang::code()
     )
 }
 
@@ -136,15 +140,39 @@ pub async fn wait_code(listener: &TcpListener, p: &Pending) -> Result<String> {
         }
         // State first: a callback from an old tab (or from someone else) must not break this attempt.
         if query_param(query, "state").as_deref() != Some(p.state.as_str()) {
-            respond(&mut sock, "400 Bad Request", &page("Geçersiz istek", "Bu bağlantı eski bir giriş denemesine ait.")).await;
+            respond(
+                &mut sock,
+                "400 Bad Request",
+                &page(
+                    lang::t("Geçersiz istek", "Invalid request"),
+                    lang::t("Bu bağlantı eski bir giriş denemesine ait.", "This link belongs to an earlier login attempt."),
+                ),
+            )
+            .await;
             continue;
         }
         if let Some(err) = query_param(query, "error") {
-            respond(&mut sock, "200 OK", &page("Giriş iptal edildi", "spotify-rs'e dönüp yeniden deneyebilirsin.")).await;
-            bail!("Spotify girişi onaylanmadı ({err})");
+            respond(
+                &mut sock,
+                "200 OK",
+                &page(
+                    lang::t("Giriş iptal edildi", "Login cancelled"),
+                    lang::t("spotify-rs'e dönüp yeniden deneyebilirsin.", "You can go back to spotify-rs and try again."),
+                ),
+            )
+            .await;
+            bail!(tr!("Spotify girişi onaylanmadı ({err})", "the Spotify login wasn't approved ({err})"));
         }
         if let Some(code) = query_param(query, "code") {
-            respond(&mut sock, "200 OK", &page("Giriş tamamlandı", "Bu sekmeyi kapatıp spotify-rs'e dönebilirsin.")).await;
+            respond(
+                &mut sock,
+                "200 OK",
+                &page(
+                    lang::t("Giriş tamamlandı", "You're logged in"),
+                    lang::t("Bu sekmeyi kapatıp spotify-rs'e dönebilirsin.", "You can close this tab and go back to spotify-rs."),
+                ),
+            )
+            .await;
             return Ok(code);
         }
         respond(&mut sock, "400 Bad Request", "").await;
@@ -180,7 +208,8 @@ pub struct TokenError {
 
 impl std::fmt::Display for TokenError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Spotify anahtar vermedi ({}): {}", self.status, if self.desc.is_empty() { &self.code } else { &self.desc })
+        let why = if self.desc.is_empty() { &self.code } else { &self.desc };
+        f.write_str(&tr!("Spotify anahtar vermedi ({}): {why}", "Spotify gave no key ({}): {why}", self.status))
     }
 }
 
@@ -193,7 +222,7 @@ async fn token_request(http: &reqwest::Client, body: String) -> Result<Token> {
         .body(body)
         .send()
         .await
-        .context("Spotify'a bağlanılamadı")?;
+        .context(lang::t("Spotify'a bağlanılamadı", "couldn't connect to Spotify"))?;
     let status = resp.status().as_u16();
     let text = resp.text().await.unwrap_or_default();
     let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
@@ -206,7 +235,10 @@ async fn token_request(http: &reqwest::Client, body: String) -> Result<Token> {
         .into());
     }
     Ok(Token {
-        access: v["access_token"].as_str().context("yanıtta access_token yok")?.to_string(),
+        access: v["access_token"]
+            .as_str()
+            .context(lang::t("yanıtta access_token yok", "there is no access_token in the answer"))?
+            .to_string(),
         refresh: v["refresh_token"].as_str().unwrap_or("").to_string(),
         expires_at: now_secs() + v["expires_in"].as_i64().unwrap_or(3600),
         scopes: v["scope"].as_str().unwrap_or("").split_whitespace().map(String::from).collect(),

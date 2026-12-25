@@ -8,6 +8,7 @@ use serde_json::Value;
 use std::{sync::Arc, time::Duration};
 
 use crate::{
+    lang,
     oauth::{self, Token},
     util::{self, enc, log, now_secs},
 };
@@ -68,7 +69,7 @@ pub struct HttpError {
 
 impl std::fmt::Display for HttpError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Spotify {} yanıtı verdi: {}", self.status, self.msg)
+        f.write_str(&tr!("Spotify {} yanıtı verdi: {}", "Spotify answered {}: {}", self.status, self.msg))
     }
 }
 
@@ -351,7 +352,7 @@ pub fn playlist_card(p: &Value) -> Option<Card> {
     Some(Card {
         id: format!("playlist:{id}"),
         title: s(p, "name"),
-        subtitle: format!("Çalma listesi • {owner}"),
+        subtitle: tr!("Çalma listesi • {owner}", "Playlist • {owner}"),
         img_s: pick_img(&p["images"], 64),
         img_l: pick_img(&p["images"], 300),
         owner_id: s(&p["owner"], "id"),
@@ -368,8 +369,8 @@ pub fn album_kind(a: &Value) -> &'static str {
         "single" => {
             if a["total_tracks"].as_u64().unwrap_or(1) > 3 { "EP" } else { "Single" }
         }
-        "compilation" => "Derleme",
-        _ => "Albüm",
+        "compilation" => lang::t("Derleme", "Compilation"),
+        _ => lang::t("Albüm", "Album"),
     }
 }
 
@@ -400,7 +401,7 @@ pub fn artist_card(a: &Value) -> Option<Card> {
     Some(Card {
         id: format!("artist:{id}"),
         title: s(a, "name"),
-        subtitle: "Sanatçı".into(),
+        subtitle: lang::t("Sanatçı", "Artist").into(),
         img_s: pick_img(&a["images"], 64),
         img_l: pick_img(&a["images"], 300),
         round: true,
@@ -567,7 +568,7 @@ impl Api {
             } else if method != reqwest::Method::GET {
                 req = req.header("content-length", "0");
             }
-            let resp = req.send().await.context("Spotify'a bağlanılamadı")?;
+            let resp = req.send().await.context(lang::t("Spotify'a bağlanılamadı", "couldn't connect to Spotify"))?;
             let status = resp.status().as_u16();
             let retry_after = resp
                 .headers()
@@ -602,9 +603,12 @@ impl Api {
             if method != reqwest::Method::GET {
                 return Ok(serde_json::from_str(&text).unwrap_or(Value::Null));
             }
-            return serde_json::from_str(&text).context("Spotify yanıtı okunamadı");
+            return serde_json::from_str(&text).context(lang::t("Spotify yanıtı okunamadı", "Spotify's answer couldn't be read"));
         }
-        bail!("Spotify şu anda çok fazla istek nedeniyle yanıt vermiyor")
+        bail!(lang::t(
+            "Spotify şu anda çok fazla istek nedeniyle yanıt vermiyor",
+            "Spotify isn't answering right now because of too many requests",
+        ))
     }
 
     pub async fn get(&self, path: &str) -> Result<Value> {
@@ -650,10 +654,10 @@ impl Api {
     pub async fn player_summary(&self) -> Result<String> {
         let v = self.get("/me/player").await?;
         if v.is_null() {
-            return Ok("Spotify: etkin çalma yok".into());
+            return Ok("Spotify: nothing is active".into());
         }
         Ok(format!(
-            "Spotify: cihaz={:?} etkin={} ses=%{} çalıyor={} konum={} parça={:?} karıştırma={} tekrar={}",
+            "Spotify: device={:?} active={} volume={}% playing={} position={} track={:?} shuffle={} repeat={}",
             v["device"]["name"].as_str().unwrap_or(""),
             v["device"]["is_active"].as_bool().unwrap_or(false),
             v["device"]["volume_percent"].as_u64().unwrap_or(0),
@@ -715,7 +719,7 @@ impl Api {
             let items = arr(&v["items"]);
             for it in items {
                 let a = &it["album"];
-                let sub = format!("Albüm • {}", names(&artists_of(a)));
+                let sub = tr!("Albüm • {}", "Album • {}", names(&artists_of(a)));
                 if let Some(mut c) = album_card(a, sub) {
                     c.added = it["added_at"].as_str().and_then(util::parse_iso).unwrap_or(0);
                     c.owner_name = names(&artists_of(a));
@@ -774,7 +778,7 @@ impl Api {
 
     pub async fn show(&self, id: &str) -> Result<Card> {
         let v = self.get(&format!("/shows/{}", enc(id))).await?;
-        show_card(&v).context("podcast okunamadı")
+        show_card(&v).context(lang::t("podcast okunamadı", "the podcast couldn't be read"))
     }
 
     /// Episodes (newest first) and the total count.
@@ -786,12 +790,12 @@ impl Api {
 
     pub async fn episode(&self, id: &str) -> Result<Episode> {
         let v = self.get(&format!("/episodes/{}", enc(id))).await?;
-        parse_episode(&v, None).context("bölüm okunamadı")
+        parse_episode(&v, None).context(lang::t("bölüm okunamadı", "the episode couldn't be read"))
     }
 
     pub async fn track(&self, id: &str) -> Result<Track> {
         let v = self.get(&format!("/tracks/{}", enc(id))).await?;
-        parse_track(&v).context("şarkı okunamadı")
+        parse_track(&v).context(lang::t("şarkı okunamadı", "the song couldn't be read"))
     }
 
     pub async fn liked_total(&self) -> Result<u32> {
@@ -833,7 +837,7 @@ impl Api {
     /// item count of the first page (where the next page starts; 0 means no content was given).
     pub async fn playlist(&self, id: &str) -> Result<(Card, Vec<Track>, u32, u32)> {
         let v = self.get(&format!("/playlists/{id}")).await?;
-        let card = playlist_card(&v).context("liste bilgisi okunamadı")?;
+        let card = playlist_card(&v).context(lang::t("liste bilgisi okunamadı", "the playlist couldn't be read"))?;
         let page = if v["items"].is_object() { &v["items"] } else { &v["tracks"] };
         let total = page["total"].as_u64().unwrap_or(card.total as u64) as u32;
         let raw = arr(&page["items"]).len() as u32;
@@ -850,7 +854,7 @@ impl Api {
         let artists = artists_of(&v);
         let year = util::year_of(v["release_date"].as_str().unwrap_or(""));
         let kind = album_kind(&v).to_string();
-        let card = album_card(&v, names(&artists)).context("albüm okunamadı")?;
+        let card = album_card(&v, names(&artists)).context(lang::t("albüm okunamadı", "the album couldn't be read"))?;
         let mut tracks = Vec::new();
         let mut page = v["tracks"].clone();
         let mut offset = 0u32;
@@ -948,7 +952,7 @@ impl Api {
                 .iter()
                 .filter_map(|p| {
                     let mut c = playlist_card(p)?;
-                    c.subtitle = format!("Hazırlayan: {}", c.owner_name);
+                    c.subtitle = tr!("Hazırlayan: {}", "By {}", c.owner_name);
                     Some(c)
                 })
                 .collect(),
@@ -970,7 +974,7 @@ impl Api {
             };
             let bools: Vec<bool> = arr(&v).iter().map(|b| b.as_bool().unwrap_or(false)).collect();
             if bools.len() != chunk.len() {
-                bail!("beklenmeyen yanıt");
+                bail!(lang::t("beklenmeyen yanıt", "unexpected answer"));
             }
             out.extend(bools);
         }
@@ -1024,7 +1028,7 @@ impl Api {
     pub async fn create_playlist(&self, name: &str) -> Result<Card> {
         let body = serde_json::json!({ "name": name, "public": false, "description": "" });
         let v = self.request_with(reqwest::Method::POST, "/me/playlists", Some(&body)).await?;
-        let mut c = playlist_card(&v).context("yeni liste okunamadı")?;
+        let mut c = playlist_card(&v).context(lang::t("yeni liste okunamadı", "the new playlist couldn't be read"))?;
         if c.title.is_empty() {
             c.title = name.to_string();
         }

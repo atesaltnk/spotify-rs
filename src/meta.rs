@@ -17,6 +17,7 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 use tokio::{sync::Semaphore, task::JoinSet};
 
 use crate::api::{Card, Track};
+use crate::lang;
 
 fn img_url(images: &Images, want: ImageSize) -> String {
     let pick = images.iter().find(|i| i.size == want).or_else(|| images.iter().next());
@@ -190,7 +191,7 @@ fn card_of(id: &str, a: &Artist) -> Card {
     Card {
         id: format!("artist:{id}"),
         title: a.name.clone(),
-        subtitle: "Sanatçı".into(),
+        subtitle: lang::t("Sanatçı", "Artist").into(),
         img_s: img_url(pics, ImageSize::SMALL),
         img_l: img_url(pics, ImageSize::DEFAULT),
         round: true,

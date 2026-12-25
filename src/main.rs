@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[macro_use]
+mod lang;
 mod api;
 mod debug;
 mod demo;
@@ -59,12 +61,25 @@ enum WebCmd {
 }
 const LIKED: &str = "liked";
 const PROFILE: &str = "user:me";
-const LOGIN_HINT: &str =
-    "Kitaplığın, çalma listelerin ve müziğin için Spotify hesabınla giriş yap. Çalmak için Spotify Premium gerekir.";
-const WAIT_HINT: &str = "Tarayıcıda açılan Spotify sayfasında izin ver; uygulama kendiliğinden devam eder. \
-     Tarayıcıda \"Invalid redirect URI\" görürsen Spotify geliştirici panelinde uygulamanın Redirect URIs \
-     listesine http://127.0.0.1:8898/login adresini ekle. \"INVALID_CLIENT\" görürsen Client ID yanlış: \
-     Vazgeç'e basıp Client ID'yi değiştir.";
+fn login_hint() -> &'static str {
+    lang::t(
+        "Kitaplığın, çalma listelerin ve müziğin için Spotify hesabınla giriş yap. Çalmak için Spotify Premium gerekir.",
+        "Log in with your Spotify account for your library, playlists and music. Playing needs Spotify Premium.",
+    )
+}
+
+fn wait_hint() -> &'static str {
+    lang::t(
+        "Tarayıcıda açılan Spotify sayfasında izin ver; uygulama kendiliğinden devam eder. \
+         Tarayıcıda \"Invalid redirect URI\" görürsen Spotify geliştirici panelinde uygulamanın Redirect URIs \
+         listesine http://127.0.0.1:8898/login adresini ekle. \"INVALID_CLIENT\" görürsen Client ID yanlış: \
+         Vazgeç'e basıp Client ID'yi değiştir.",
+        "Allow access on the Spotify page that opened in your browser; the app goes on by itself. \
+         If the browser says \"Invalid redirect URI\", add http://127.0.0.1:8898/login to the Redirect URIs \
+         of your app in the Spotify developer dashboard. If it says \"INVALID_CLIENT\", the Client ID is wrong: \
+         press Cancel and change it.",
+    )
+}
 const DASHBOARD_URL: &str = "https://developer.spotify.com/dashboard";
 
 fn open_in_browser(url: &str) {
@@ -95,7 +110,7 @@ struct Cancelled;
 
 impl std::fmt::Display for Cancelled {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("giriş iptal edildi")
+        f.write_str(lang::t("giriş iptal edildi", "the login was cancelled"))
     }
 }
 
@@ -107,7 +122,7 @@ struct Offline;
 
 impl std::fmt::Display for Offline {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Spotify'a ulaşılamıyor")
+        f.write_str(lang::t("Spotify'a ulaşılamıyor", "Spotify can't be reached"))
     }
 }
 
@@ -200,7 +215,7 @@ impl PageData {
             return String::new();
         }
         if self.id.starts_with("show:") {
-            return if self.total > 0 { format!("{} bölüm", util::num(self.total as u64)) } else { String::new() };
+            return if self.total > 0 { util::count(self.total as u64, "bölüm", "episode") } else { String::new() };
         }
         if self.id == PROFILE {
             // The page's own meta line (followers, followed artists) is kept in `year`.
@@ -210,7 +225,7 @@ impl PageData {
         if n == 0 {
             return String::new();
         }
-        let mut s = format!("{} şarkı", util::num(n as u64));
+        let mut s = util::count(n as u64, "şarkı", "song");
         let dur: u64 = self.tracks.iter().map(|t| t.duration_ms as u64).sum();
         if !self.busy && dur > 0 {
             s.push_str(", ");
@@ -500,10 +515,10 @@ impl State {
 
     fn search_sections(&self) -> Vec<(String, Vec<Card>)> {
         vec![
-            ("Sanatçılar".into(), self.search.artists.clone()),
-            ("Albümler".into(), self.search.albums.clone()),
-            ("Çalma listeleri".into(), self.search.playlists.clone()),
-            ("Podcast'ler ve Programlar".into(), self.search.shows.clone()),
+            (lang::t("Sanatçılar", "Artists").into(), self.search.artists.clone()),
+            (lang::t("Albümler", "Albums").into(), self.search.albums.clone()),
+            (lang::t("Çalma listeleri", "Playlists").into(), self.search.playlists.clone()),
+            (lang::t("Podcast'ler ve Programlar", "Podcasts & Shows").into(), self.search.shows.clone()),
         ]
     }
 
@@ -524,8 +539,8 @@ impl State {
 fn liked_card(total: u32) -> Card {
     Card {
         id: LIKED.into(),
-        title: "Beğenilen Şarkılar".into(),
-        subtitle: format!("Çalma listesi • {} şarkı", util::num(total as u64)),
+        title: lang::t("Beğenilen Şarkılar", "Liked Songs").into(),
+        subtitle: format!("{} • {}", lang::t("Çalma listesi", "Playlist"), util::count(total as u64, "şarkı", "song")),
         liked: true,
         ..Default::default()
     }
@@ -585,27 +600,27 @@ fn pick_top(r: &api::SearchRes, q: &str) -> Option<(Card, &'static str)> {
     let ql = tr_lower(q.trim());
     let artist = |a: &Card| Card { subtitle: String::new(), ..a.clone() };
     if let Some(a) = r.artists.iter().find(|a| tr_lower(&a.title) == ql) {
-        return Some((artist(a), "Sanatçı"));
+        return Some((artist(a), lang::t("Sanatçı", "Artist")));
     }
     if let Some(t) = r.tracks.first().filter(|t| tr_lower(&t.title).starts_with(&ql)) {
-        return Some((api::track_card(t), "Şarkı"));
+        return Some((api::track_card(t), lang::t("Şarkı", "Song")));
     }
     if let Some(a) = r.artists.first().filter(|a| tr_lower(&a.title).contains(&ql)) {
-        return Some((artist(a), "Sanatçı"));
+        return Some((artist(a), lang::t("Sanatçı", "Artist")));
     }
     if let Some(al) = r.albums.first().filter(|a| tr_lower(&a.title).starts_with(&ql)) {
-        return Some((al.clone(), "Albüm"));
+        return Some((al.clone(), lang::t("Albüm", "Album")));
     }
     if let Some(t) = r.tracks.first() {
-        return Some((api::track_card(t), "Şarkı"));
+        return Some((api::track_card(t), lang::t("Şarkı", "Song")));
     }
     if let Some(a) = r.artists.first() {
-        return Some((artist(a), "Sanatçı"));
+        return Some((artist(a), lang::t("Sanatçı", "Artist")));
     }
     if let Some(al) = r.albums.first() {
-        return Some((al.clone(), "Albüm"));
+        return Some((al.clone(), lang::t("Albüm", "Album")));
     }
-    r.playlists.first().map(|p| (p.clone(), "Çalma listesi"))
+    r.playlists.first().map(|p| (p.clone(), lang::t("Çalma listesi", "Playlist")))
 }
 
 // ---------------------------------------------------------------- models on the UI thread
@@ -1247,10 +1262,10 @@ impl App {
         };
         match Api::from_saved(&cid, self.http.clone()).await {
             Ok(Some(api)) => self.after_login(api).await,
-            Ok(None) => self.set_login("login", LOGIN_HINT),
+            Ok(None) => self.set_login("login", login_hint()),
             Err(e) => {
                 log(format!("could not open the saved session: {e:#}"));
-                self.set_login("login", format!("Spotify'a bağlanılamadı: {e:#}"));
+                self.set_login("login", tr!("Spotify'a bağlanılamadı: {e:#}", "Couldn't connect to Spotify: {e:#}"));
             }
         }
     }
@@ -1273,7 +1288,7 @@ impl App {
     fn begin_login(self: &Arc<Self>, ui: &AppWindow) {
         let g = ui.global::<AppState>();
         g.set_login_state("waiting".into());
-        g.set_login_msg(WAIT_HINT.into());
+        g.set_login_msg(wait_hint().into());
         lock(&self.auth_url).clear();
         let seq = self.login_gen.fetch_add(1, Ordering::SeqCst) + 1;
         let app = self.clone();
@@ -1306,7 +1321,7 @@ impl App {
         };
         if let Err(e) = util::save_client_id(&id) {
             log(format!("could not save the Client ID: {e}"));
-            g.set_client_error(format!("Kaydedilemedi: {e}").into());
+            g.set_client_error(tr!("Kaydedilemedi: {e}", "Couldn't save: {e}").into());
             return;
         }
         log("Client ID saved");
@@ -1347,7 +1362,7 @@ impl App {
             Err(e) => {
                 log(format!("sign-in: {e:#}"));
                 if self.login_current(seq) {
-                    self.set_login("login", format!("Giriş tamamlanamadı: {e:#}"));
+                    self.set_login("login", tr!("Giriş tamamlanamadı: {e:#}", "The login couldn't be completed: {e:#}"));
                 }
             }
         }
@@ -1390,8 +1405,11 @@ impl App {
                 *lock(&self.api) = None;
                 log(format!("account info: {e:#}"));
                 let msg = match api::http_status(&e) {
-                    Some(403) => "Spotify bu hesaba erişim vermedi (403). Geliştirici modunda uygulama sahibinin Premium üyeliği olmalı ve bu hesap uygulamanın User Management listesinde bulunmalı.".to_string(),
-                    _ => format!("Hesap bilgisi alınamadı: {e:#}"),
+                    Some(403) => lang::t(
+                        "Spotify bu hesaba erişim vermedi (403). Geliştirici modunda uygulama sahibinin Premium üyeliği olmalı ve bu hesap uygulamanın User Management listesinde bulunmalı.",
+                        "Spotify refused access for this account (403). In development mode the owner of the app needs Premium, and this account has to be in the User Management list of the app.",
+                    ).to_string(),
+                    _ => tr!("Hesap bilgisi alınamadı: {e:#}", "Couldn't get the account details: {e:#}"),
                 };
                 self.set_login("login", msg);
                 return;
@@ -1485,7 +1503,7 @@ impl App {
         });
         let g = ui.global::<AppState>();
         g.set_login_state("login".into());
-        g.set_login_msg(LOGIN_HINT.into());
+        g.set_login_msg(login_hint().into());
         g.set_user_name(SharedString::new());
         g.set_user_initial(SharedString::new());
         g.set_user_avatar(Image::default());
@@ -1522,7 +1540,7 @@ impl App {
             Err(e) => {
                 log(format!("could not set up the librespot session: {e:#}"));
                 if !e.is::<Cancelled>() && !self.web_mode() {
-                    self.toast_any(format!("Çalma bağlantısı kurulamadı: {e}"));
+                    self.toast_any(tr!("Çalma bağlantısı kurulamadı: {e}", "Couldn't set up playback: {e}"));
                 }
                 return;
             }
@@ -1548,7 +1566,7 @@ impl App {
             Ok(e) => Arc::new(e),
             Err(e) => {
                 log(format!("audio output: {e:#}"));
-                self.toast_any(format!("Ses çıkışı açılamadı: {e}"));
+                self.toast_any(tr!("Ses çıkışı açılamadı: {e}", "Couldn't open the audio output: {e}"));
                 return;
             }
         };
@@ -1596,7 +1614,7 @@ impl App {
                 (None, None) => vec![None],
             };
             for cid in order {
-                let who = if cid.is_some() { "Web API istemcisi" } else { "librespot istemcisi" };
+                let who = if cid.is_some() { "Web API client" } else { "librespot client" };
                 match player::connect(creds.clone(), cid.as_deref()).await {
                     Ok(s) => {
                         log(format!("playback session: saved credential ({who})"));
@@ -1627,7 +1645,10 @@ impl App {
                 }
             }
         }
-        self.toast_any("Çalma için Spotify bir kez daha izin isteyecek");
+        self.toast_any(lang::t(
+            "Çalma için Spotify bir kez daha izin isteyecek",
+            "Spotify will ask for permission once more, for playback",
+        ));
         let tok = self.oauth_flow(player::PLAYER_CLIENT_ID, player::PLAYER_REDIRECT, &["streaming"]).await?;
         let s = player::connect(Credentials::with_access_token(tok.access), None).await?;
         log("playback session: librespot authorization");
@@ -1740,7 +1761,10 @@ impl App {
             }
             app.healing.store(false, Ordering::SeqCst);
             log("browser player: could not connect it to Spotify again");
-            app.toast_any("Spotify çalıcısı yeniden bağlanamadı; uygulamayı kapatıp yeniden aç");
+            app.toast_any(lang::t(
+                "Spotify çalıcısı yeniden bağlanamadı; uygulamayı kapatıp yeniden aç",
+                "The Spotify player couldn't reconnect; close the app and open it again",
+            ));
         });
     }
 
@@ -1835,13 +1859,21 @@ impl App {
                 if retry {
                     self.reload_current(true);
                 } else if self.st().fails > 2 {
-                    self.toast_any("Bu parça şu anda çalınamıyor");
+                    self.toast_any(lang::t("Bu parça şu anda çalınamıyor", "This track can't be played right now"));
                 }
                 self.ui_do(|app, ui| app.render_np(ui));
             }
-            "account_error" => self.toast_any(format!("Spotify bu hesapta çalmaya izin vermedi: {message}")),
-            "authentication_error" => self.toast_any(format!("Spotify çalıcısı oturumu doğrulayamadı: {message}")),
-            "initialization_error" => self.toast_any(format!("Spotify çalıcısı başlatılamadı: {message}")),
+            "account_error" => self.toast_any(tr!(
+                "Spotify bu hesapta çalmaya izin vermedi: {message}",
+                "Spotify didn't allow playback on this account: {message}"
+            )),
+            "authentication_error" => self.toast_any(tr!(
+                "Spotify çalıcısı oturumu doğrulayamadı: {message}",
+                "The Spotify player couldn't verify the login: {message}"
+            )),
+            "initialization_error" => {
+                self.toast_any(tr!("Spotify çalıcısı başlatılamadı: {message}", "The Spotify player couldn't start: {message}"))
+            }
             _ => {}
         }
     }
@@ -2129,13 +2161,17 @@ impl App {
                     current
                 };
                 if heal && current {
-                    app.toast_any("Spotify çalıcısı yeniden bağlanıyor");
+                    app.toast_any(lang::t("Spotify çalıcısı yeniden bağlanıyor", "The Spotify player is reconnecting"));
                     app.web_heal("Spotify does not know its device (404)");
                 } else {
                     app.toast_any(match status {
-                        Some(404) => "Spotify çalıcıyı bulamadı; birazdan yeniden dene".to_string(),
-                        Some(403) => format!("Spotify çalmaya izin vermedi: {e}"),
-                        _ => format!("Çalınamadı: {e}"),
+                        Some(404) => lang::t(
+                            "Spotify çalıcıyı bulamadı; birazdan yeniden dene",
+                            "Spotify couldn't find the player; try again in a moment",
+                        )
+                        .to_string(),
+                        Some(403) => tr!("Spotify çalmaya izin vermedi: {e}", "Spotify didn't allow playback: {e}"),
+                        _ => tr!("Çalınamadı: {e}", "Couldn't play: {e}"),
                     });
                 }
                 app.ui_do(|app, ui| app.render_np(ui));
@@ -2225,9 +2261,12 @@ impl App {
                     self.st().playing = false;
                     if refused {
                         log("Spotify gave no track key (audio key); playback stopped");
-                        self.toast_any("Spotify bu hesaba şarkı şifre anahtarı vermiyor; şarkılar bu uygulamada çalınamıyor");
+                        self.toast_any(lang::t(
+                            "Spotify bu hesaba şarkı şifre anahtarı vermiyor; şarkılar bu uygulamada çalınamıyor",
+                            "Spotify doesn't give this account keys for songs; they can't be played in this app",
+                        ));
                     } else {
-                        self.toast_any("Bu parçalar şu anda çalınamıyor");
+                        self.toast_any(lang::t("Bu parçalar şu anda çalınamıyor", "These tracks can't be played right now"));
                     }
                     self.ui_do(|app, ui| app.render_np(ui));
                 }
@@ -2342,7 +2381,7 @@ impl App {
             let Some((t, ctx, _)) = st.recent_tracks.first().cloned() else { return };
             let cid = ctx_card_id(&ctx).unwrap_or_else(|| format!("album:{}", t.album_id));
             st.ctx_name = if cid == LIKED {
-                "Beğenilen Şarkılar".into()
+                lang::t("Beğenilen Şarkılar", "Liked Songs").into()
             } else {
                 st.known.get(&cid).map(|c| c.title.clone()).unwrap_or_else(|| t.album.clone())
             };
@@ -2679,7 +2718,7 @@ impl App {
                     log(format!("search: {e:#}"));
                     app.ui_do(move |app, ui| {
                         ui.global::<AppState>().set_search_loading(false);
-                        app.toast(ui, &format!("Arama yapılamadı: {e}"));
+                        app.toast(ui, &tr!("Arama yapılamadı: {e}", "The search failed: {e}"));
                     });
                 }
             }
@@ -2731,15 +2770,15 @@ impl App {
         PageData {
             id: id.to_string(),
             label: match kind {
-                "playlist" | "liked" => "Çalma listesi".into(),
-                "mix" => "Senin için derlendi".into(),
-                "album" => "Albüm".into(),
+                "playlist" | "liked" => lang::t("Çalma listesi", "Playlist").into(),
+                "mix" => lang::t("Senin için derlendi", "Made for you").into(),
+                "album" => lang::t("Albüm", "Album").into(),
                 "show" => "Podcast".into(),
-                "user" => "Profil".into(),
+                "user" => lang::t("Profil", "Profile").into(),
                 _ => String::new(),
             },
             title: match kind {
-                "liked" => "Beğenilen Şarkılar".into(),
+                "liked" => lang::t("Beğenilen Şarkılar", "Liked Songs").into(),
                 "user" => st.user.name.clone(),
                 "genre" => extras::genre(id).map(|g| g.0.to_string()).unwrap_or_default(),
                 _ => card.title.clone(),
@@ -2803,8 +2842,8 @@ impl App {
                         let g = ui.global::<AppState>();
                         g.set_page_loading(false);
                         let msg = match r {
-                            Err(e) => format!("Bu sayfa açılamadı: {e}"),
-                            Ok(()) => "Bu sayfa açılamadı.".into(),
+                            Err(e) => tr!("Bu sayfa açılamadı: {e}", "This page couldn't be opened: {e}"),
+                            Ok(()) => lang::t("Bu sayfa açılamadı.", "This page couldn't be opened.").into(),
                         };
                         g.set_page_note(msg.into());
                     }
@@ -3107,7 +3146,7 @@ impl App {
                 (st.loading.contains(id), st.pages.get(id).is_some_and(|p| p.ready))
             };
             if !loading {
-                return if ready { Ok(()) } else { Err(anyhow!("sayfa yüklenemedi")) };
+                return if ready { Ok(()) } else { Err(anyhow!(lang::t("sayfa yüklenemedi", "the page couldn't be loaded"))) };
             }
         }
         let r = self.fetch_page(id).await;
@@ -3124,7 +3163,7 @@ impl App {
     }
 
     async fn fetch_page(self: &Arc<Self>, id: &str) -> Result<()> {
-        let api = self.api().context("oturum kapalı")?;
+        let api = self.api().context(lang::t("oturum kapalı", "not logged in"))?;
         if id == LIKED {
             return self.fetch_liked(&api).await;
         }
@@ -3149,7 +3188,7 @@ impl App {
         if id.starts_with("mix:") {
             return self.fetch_made(&api, id).await;
         }
-        Err(anyhow!("bilinmeyen sayfa"))
+        Err(anyhow!(lang::t("bilinmeyen sayfa", "unknown page")))
     }
 
     async fn fetch_liked(self: &Arc<Self>, api: &Arc<Api>) -> Result<()> {
@@ -3163,8 +3202,8 @@ impl App {
             let owner = st.user.name.clone();
             PageData {
                 id: LIKED.into(),
-                label: "Çalma listesi".into(),
-                title: "Beğenilen Şarkılar".into(),
+                label: lang::t("Çalma listesi", "Playlist").into(),
+                title: lang::t("Beğenilen Şarkılar", "Liked Songs").into(),
                 owner,
                 owner_img: st.user.img.clone(),
                 liked: true,
@@ -3228,7 +3267,7 @@ impl App {
                 }
                 let p = PageData {
                     id: id.into(),
-                    label: "Çalma listesi".into(),
+                    label: lang::t("Çalma listesi", "Playlist").into(),
                     title: card.title.clone(),
                     desc: card.desc.clone(),
                     owner: card.owner_name.clone(),
@@ -3297,7 +3336,13 @@ impl App {
         let (app, id, pid) = (self.clone(), id.to_string(), pid.to_string());
         self.rt.spawn(async move {
             let Some(session) = app.wait_session(Duration::from_secs(25)).await else {
-                app.page_part(&id, seq, |p| p.note = "Bu listenin şarkıları çalma bağlantısı kurulunca görünür.".into());
+                app.page_part(&id, seq, |p| {
+                    p.note = lang::t(
+                        "Bu listenin şarkıları çalma bağlantısı kurulunca görünür.",
+                        "The songs of this playlist show up once playback is set up.",
+                    )
+                    .into()
+                });
                 app.page_done(&id, seq, false);
                 return;
             };
@@ -3347,9 +3392,13 @@ impl App {
             app.page_part(&id, seq, |p| {
                 if p.tracks.is_empty() {
                     p.note = if failed.is_none() && total == 0 {
-                        "Bu çalma listesi boş.".into()
+                        lang::t("Bu çalma listesi boş.", "This playlist is empty.").into()
                     } else {
-                        "Bu listenin içeriği alınamadı. Birazdan yeniden dene.".into()
+                        lang::t(
+                            "Bu listenin içeriği alınamadı. Birazdan yeniden dene.",
+                            "The songs of this playlist couldn't be loaded. Try again in a moment.",
+                        )
+                        .into()
                     };
                 }
             });
@@ -3412,7 +3461,7 @@ impl App {
                     Ok(list) => {
                         let list: Vec<Card> = list.into_iter().filter(|c| c.id != own).collect();
                         if !list.is_empty() {
-                            app.set_page_sections(&id, vec![(format!("{aname} tarafından daha fazlası"), list)]);
+                            app.set_page_sections(&id, vec![(tr!("{aname} tarafından daha fazlası", "More by {aname}"), list)]);
                         }
                     }
                     Err(e) => log(format!("could not get the artist's other albums: {e:#}")),
@@ -3440,7 +3489,7 @@ impl App {
             st.remember(&[Card {
                 id: id.into(),
                 title: info.name.clone(),
-                subtitle: "Sanatçı".into(),
+                subtitle: lang::t("Sanatçı", "Artist").into(),
                 img_s: info.img_s.clone(),
                 img_l: info.img_l.clone(),
                 round: true,
@@ -3454,7 +3503,11 @@ impl App {
                 let Some(session) = app.wait_session(Duration::from_secs(25)).await else {
                     app.page_update(&id, |p| {
                         p.busy = false;
-                        p.note = "Popüler şarkılar çalma bağlantısı kurulunca görünür.".into();
+                        p.note = lang::t(
+                            "Popüler şarkılar çalma bağlantısı kurulunca görünür.",
+                            "Popular songs show up once playback is set up.",
+                        )
+                        .into();
                     });
                     return;
                 };
@@ -3473,7 +3526,7 @@ impl App {
                         log(format!("could not get popular songs: {e:#}"));
                         app.page_update(&id, |p| {
                             p.busy = false;
-                            p.note = "Popüler şarkılar alınamadı.".into();
+                            p.note = lang::t("Popüler şarkılar alınamadı.", "The popular songs couldn't be loaded.").into();
                         });
                     }
                 }
@@ -3495,9 +3548,9 @@ impl App {
                     })
                 };
                 let disco: Vec<(String, Vec<Card>)> = [
-                    ("Albümler", list("albums", albums)),
-                    ("Single'lar ve EP'ler", list("singles", singles)),
-                    ("Derlemeler", list("compilations", comps)),
+                    (lang::t("Albümler", "Albums"), list("albums", albums)),
+                    (lang::t("Single'lar ve EP'ler", "Singles and EPs"), list("singles", singles)),
+                    (lang::t("Derlemeler", "Compilations"), list("compilations", comps)),
                 ]
                 .into_iter()
                 .filter(|(_, c)| !c.is_empty())
@@ -3509,7 +3562,7 @@ impl App {
                 }
                 let appears = list("guest appearances", appears);
                 if !appears.is_empty() {
-                    app.set_page_sections(&id, vec![("Yer aldığı albümler".to_string(), appears)]);
+                    app.set_page_sections(&id, vec![(lang::t("Yer aldığı albümler", "Appears On").to_string(), appears)]);
                 }
                 // After the sections: the biography and "Fans also like" (after the sections).
                 app.spawn_artist_extras(&id, &arid);
@@ -3614,12 +3667,12 @@ impl App {
         self.render_library(ui);
         let episode = uris.iter().all(|u| u.starts_with("spotify:episode:"));
         let msg = match (episode, uris.len(), v) {
-            (true, _, true) => "Bölümlerine kaydedildi".to_string(),
-            (true, _, false) => "Bölümlerinden kaldırıldı".to_string(),
-            (_, 1, true) => "Beğenilen Şarkılar'a eklendi".to_string(),
-            (_, 1, false) => "Beğenilen Şarkılar'dan kaldırıldı".to_string(),
-            (_, n, true) => format!("{n} şarkı Beğenilen Şarkılar'a eklendi"),
-            (_, n, false) => format!("{n} şarkı Beğenilen Şarkılar'dan kaldırıldı"),
+            (true, _, true) => lang::t("Bölümlerine kaydedildi", "Saved to Your Episodes").to_string(),
+            (true, _, false) => lang::t("Bölümlerinden kaldırıldı", "Removed from Your Episodes").to_string(),
+            (_, 1, true) => lang::t("Beğenilen Şarkılar'a eklendi", "Added to Liked Songs").to_string(),
+            (_, 1, false) => lang::t("Beğenilen Şarkılar'dan kaldırıldı", "Removed from Liked Songs").to_string(),
+            (_, n, true) => tr!("{n} şarkı Beğenilen Şarkılar'a eklendi", "{n} songs added to Liked Songs"),
+            (_, n, false) => tr!("{n} şarkı Beğenilen Şarkılar'dan kaldırıldı", "{n} songs removed from Liked Songs"),
         };
         self.toast(ui, &msg);
         let app = self.clone();
@@ -3639,7 +3692,7 @@ impl App {
                 }
                 app.ui_do(move |app, ui| {
                     app.refresh_liked(ui);
-                    app.toast(ui, "Spotify bu değişikliği kaydetmedi");
+                    app.toast(ui, lang::t("Spotify bu değişikliği kaydetmedi", "Spotify didn't save this change"));
                 });
             }
         });
@@ -3754,7 +3807,10 @@ impl App {
             },
             None => {
                 self.retry_player(true);
-                self.toast_any("Çalma bağlantısı kuruluyor; hazır olunca başlayacak");
+                self.toast_any(lang::t(
+                    "Çalma bağlantısı kuruluyor; hazır olunca başlayacak",
+                    "Playback is being set up; it starts when it is ready",
+                ));
             }
         }
         self.ui_do(|app, ui| {
@@ -3796,7 +3852,10 @@ impl App {
                 self.web_control(WebCmd::Pause);
             }
         } else if play {
-            self.toast_any("Spotify çalıcısı hazırlanıyor; hazır olunca başlayacak");
+            self.toast_any(lang::t(
+                "Spotify çalıcısı hazırlanıyor; hazır olunca başlayacak",
+                "The Spotify player is getting ready; it starts when it is",
+            ));
         }
         self.ui_do(|app, ui| {
             app.render_np(ui);
@@ -3973,7 +4032,10 @@ impl App {
                     // Start once it is ready.
                     st.pending_play = Some(!st.playing);
                     drop(st);
-                    self.toast_any("Spotify çalıcısı hazırlanıyor; hazır olunca başlayacak");
+                    self.toast_any(lang::t(
+                        "Spotify çalıcısı hazırlanıyor; hazır olunca başlayacak",
+                        "The Spotify player is getting ready; it starts when it is",
+                    ));
                 }
                 return;
             }
@@ -4006,7 +4068,7 @@ impl App {
         let Some(e) = self.engine() else {
             self.retry_player(true);
             if self.st().cur.is_some() {
-                self.toast_any("Çalma bağlantısı henüz hazır değil");
+                self.toast_any(lang::t("Çalma bağlantısı henüz hazır değil", "Playback isn't ready yet"));
             }
             return;
         };
@@ -4220,7 +4282,7 @@ impl App {
 
     fn play_search_track(self: &Arc<Self>, t: Track) {
         let q = self.st().search_q.clone();
-        self.play_context(format!("track:{}:{}", t.id, t.album_id), format!("\"{q}\" araması"), vec![t], 0);
+        self.play_context(format!("track:{}:{}", t.id, t.album_id), tr!("\"{q}\" araması", "Search for \"{q}\""), vec![t], 0);
     }
 
     fn play_item(self: &Arc<Self>, id: String) {
@@ -4252,7 +4314,7 @@ impl App {
                             .tracks
                             .iter()
                             .find(|t| t.id == tid)
-                            .map(|t| (format!("\"{}\" araması", st.search_q), vec![t.clone()], 0))
+                            .map(|t| (tr!("\"{}\" araması", "Search for \"{}\"", st.search_q), vec![t.clone()], 0))
                     })
             };
             match found {
@@ -4265,7 +4327,7 @@ impl App {
         let app = self.clone();
         self.rt.spawn(async move {
             if let Err(e) = app.ensure_page(&id).await {
-                app.toast_any(format!("Çalınamadı: {e}"));
+                app.toast_any(tr!("Çalınamadı: {e}", "Couldn't play: {e}"));
                 return;
             }
             for n in 0..150 {
@@ -4286,7 +4348,7 @@ impl App {
                     return;
                 }
                 if !busy {
-                    app.toast_any("Burada çalınacak bir şey yok");
+                    app.toast_any(lang::t("Burada çalınacak bir şey yok", "There is nothing to play here"));
                     return;
                 }
                 tokio::time::sleep(Duration::from_millis(200)).await;
@@ -4439,6 +4501,32 @@ fn settings_path() -> PathBuf {
     util::config_dir().join("settings.json")
 }
 
+impl App {
+    /// The language of the interface. Once signed in many texts are kept with what they belong to, so
+    /// the choice waits for a restart; on the sign-in screen there is little to say again.
+    fn choose_lang(self: &Arc<Self>, ui: &AppWindow, code: &str) {
+        let g = ui.global::<AppState>();
+        g.set_lang(code.into());
+        let state = g.get_login_state();
+        if state != "login" && state != "need-client" {
+            return;
+        }
+        lang::set(code == "en");
+        lang::show();
+        g.set_lang_now(code.into());
+        g.set_client_error(SharedString::new());
+        if state == "login" {
+            g.set_login_msg(login_hint().into());
+        }
+        with_ui(|u| {
+            let covers: Vec<Image> = u.tiles.iter().map(|t| t.cover).collect();
+            let tiles = extras::tile_items().into_iter().zip(covers);
+            u.tiles.set_vec(tiles.map(|(t, cover)| TileItem { cover, ..t }).collect::<Vec<_>>());
+        });
+        self.load_extras();
+    }
+}
+
 fn apply_settings(app: &App, ui: &AppWindow) {
     let v: serde_json::Value = std::fs::read_to_string(settings_path())
         .ok()
@@ -4465,6 +4553,8 @@ fn apply_settings(app: &App, ui: &AppWindow) {
         st.autoplay = autoplay;
         st.np_on_play = np_on_play;
     }
+    g.set_lang(lang::code().into());
+    g.set_lang_now(lang::code().into());
     g.set_autoplay(autoplay);
     g.set_np_on_play(np_on_play);
     g.set_volume(volume);
@@ -4502,6 +4592,7 @@ fn settings_json(app: &App, ui: &AppWindow) -> String {
     let engine = lock(&app.engine_pref).clone();
     serde_json::json!({
         "engine": engine,
+        "lang": g.get_lang().as_str(),
         "volume": volume,
         "shuffle": shuffle,
         "repeat": repeat,
@@ -4602,7 +4693,7 @@ fn wire(ui: &AppWindow, app: &Arc<App>) {
         app.cancel_login();
         let g = ui.global::<AppState>();
         g.set_login_state("login".into());
-        g.set_login_msg(LOGIN_HINT.into());
+        g.set_login_msg(login_hint().into());
     });
     on!(on_save_client_id, |ui, app, text| { app.save_client_id(ui, &text) });
     on!(on_change_client_id, |ui, app| { app.change_client_id(ui) });
@@ -4611,11 +4702,17 @@ fn wire(ui: &AppWindow, app: &Arc<App>) {
         let g = ui.global::<AppState>();
         g.set_client_error(SharedString::new());
         g.set_login_state("login".into());
-        g.set_login_msg(LOGIN_HINT.into());
+        g.set_login_msg(login_hint().into());
     });
     on!(on_open_dashboard, |ui, app| {
         let _ = ui;
         app.open_link(DASHBOARD_URL);
+    });
+    on!(on_set_lang, |ui, app, code| { app.choose_lang(ui, &code) });
+    on!(on_restart, |ui, app| {
+        let _ = (ui, app);
+        RESTART.store(true, Ordering::Relaxed);
+        let _ = slint::quit_event_loop();
     });
     on!(on_logout, |ui, app| { app.logout(ui) });
     on!(on_nav_home, |ui, app| { app.navigate(ui, Nav::Home) });
@@ -4817,7 +4914,11 @@ fn watch_presses(ui: &AppWindow) {
     });
 }
 
+/// Set by the Restart button: the app opens again once it has closed.
+static RESTART: AtomicBool = AtomicBool::new(false);
+
 fn main() -> Result<()> {
+    lang::set(lang::wanted(std::fs::read_to_string(settings_path()).ok().as_deref()));
     // Settings > Apps > Uninstall (the uninstall entry calls this; setupkit.rs).
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--uninstall") {
@@ -4834,6 +4935,7 @@ fn main() -> Result<()> {
         .thread_name("spotify-rs")
         .build()?;
     let ui = AppWindow::new()?;
+    lang::show();
     watch_presses(&ui);
     let app = Arc::new(App {
         rt: rt.handle().clone(),
@@ -4950,5 +5052,10 @@ fn main() -> Result<()> {
     }
     drop(tick);
     rt.shutdown_timeout(Duration::from_millis(500));
+    if RESTART.load(Ordering::Relaxed) {
+        if let Err(e) = std::env::current_exe().and_then(|exe| std::process::Command::new(exe).spawn()) {
+            log(format!("could not open the app again: {e}"));
+        }
+    }
     Ok(())
 }

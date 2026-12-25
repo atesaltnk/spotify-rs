@@ -1,5 +1,6 @@
-// Small helpers: config folder, log, URL encoding, Turkish date/duration formats, colour.
+// Small helpers: config folder, log, URL encoding, dates and durations, colour.
 
+use crate::lang;
 use std::{
     fs::File,
     io::Write,
@@ -28,12 +29,13 @@ pub fn load_client_id() -> Option<String> {
 pub fn parse_client_id(s: &str) -> Result<String, &'static str> {
     let id: String = s.chars().filter(|c| !c.is_whitespace()).collect();
     if id.is_empty() {
-        return Err("Client ID'yi yapıştır.");
+        return Err(lang::t("Client ID'yi yapıştır.", "Paste the Client ID."));
     }
     if id.len() != 32 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Err(
+        return Err(lang::t(
             "Bu bir Client ID'ye benzemiyor: 32 karakter, yalnız rakam ve a–f harfleri olmalı. Client Secret'ı değil, Client ID'yi kopyala.",
-        );
+            "This doesn't look like a Client ID: it has 32 characters, only digits and the letters a–f. Copy the Client ID, not the Client Secret.",
+        ));
     }
     Ok(id.to_ascii_lowercase())
 }
@@ -167,28 +169,40 @@ pub fn fmt_ms(ms: u64) -> String {
     }
 }
 
-/// Total length of a playlist, in Turkish: "yaklaşık 3 sa. 15 dk." (about 3 hr 15 min) or "45 dk. 3 sn."
+/// Total length of a playlist: "yaklaşık 3 sa. 15 dk." ("about 3 hr 15 min") or "45 dk. 3 sn." ("45 min 3 sec").
 pub fn fmt_total(ms: u64) -> String {
     let s = ms / 1000;
     if s >= 3600 {
         let m = (s / 60) % 60;
-        if m == 0 { format!("yaklaşık {} sa.", s / 3600) } else { format!("yaklaşık {} sa. {} dk.", s / 3600, m) }
+        if m == 0 {
+            tr!("yaklaşık {} sa.", "about {} hr", s / 3600)
+        } else {
+            tr!("yaklaşık {} sa. {} dk.", "about {} hr {} min", s / 3600, m)
+        }
     } else {
-        format!("{} dk. {} sn.", s / 60, s % 60)
+        tr!("{} dk. {} sn.", "{} min {} sec", s / 60, s % 60)
     }
 }
 
-/// 1234 -> "1.234"
+/// 1234 -> "1.234" ("1,234")
 pub fn num(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
         if i > 0 && (s.len() - i) % 3 == 0 {
-            out.push('.');
+            out.push(if lang::en() { ',' } else { '.' });
         }
         out.push(c);
     }
     out
+}
+
+/// "12 şarkı", "12 songs" or "1 song". (After a number Turkish has one form.)
+pub fn count(n: u64, tr: &str, en: &str) -> String {
+    match lang::en() {
+        false => format!("{} {tr}", num(n)),
+        true => format!("{} {en}{}", num(n), if n == 1 { "" } else { "s" }),
+    }
 }
 
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
@@ -228,13 +242,22 @@ pub fn parse_iso(s: &str) -> Option<i64> {
 }
 
 const MONTHS: [&str; 12] = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
+const MONTHS_EN: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-pub fn date_str(ts: i64) -> String {
+/// The day and month of a date, "5 Kas" or "Nov 5", and its year.
+fn day_and_year(ts: i64) -> (String, i64) {
     let (y, m, d) = civil_from_days(ts.div_euclid(86400));
-    format!("{d} {} {y}", MONTHS[((m - 1).clamp(0, 11)) as usize])
+    let m = (m - 1).clamp(0, 11) as usize;
+    (if lang::en() { format!("{} {d}", MONTHS_EN[m]) } else { format!("{d} {}", MONTHS[m]) }, y)
 }
 
-/// Date added, in Turkish: "3 gün önce" (3 days ago) for recent ones, "5 Kas 2025" for older ones.
+/// "5 Kas 2025", "Nov 5, 2025"
+pub fn date_str(ts: i64) -> String {
+    let (day, y) = day_and_year(ts);
+    tr!("{day} {y}", "{day}, {y}")
+}
+
+/// Date added: "3 gün önce" ("3 days ago") for recent ones, "5 Kas 2025" for older ones.
 pub fn fmt_added(ts: i64, now: i64) -> String {
     if ts <= 0 {
         return String::new();
@@ -244,18 +267,23 @@ pub fn fmt_added(ts: i64, now: i64) -> String {
         return date_str(ts);
     }
     if diff < 3600 {
-        return format!("{} dakika önce", (diff / 60).max(1));
+        return ago((diff / 60).max(1), "dakika", "minute");
     }
     if diff < 86400 {
-        return format!("{} saat önce", diff / 3600);
+        return ago(diff / 3600, "saat", "hour");
     }
     if diff < 7 * 86400 {
-        return format!("{} gün önce", diff / 86400);
+        return ago(diff / 86400, "gün", "day");
     }
     if diff < 30 * 86400 {
-        return format!("{} hafta önce", diff / (7 * 86400));
+        return ago(diff / (7 * 86400), "hafta", "week");
     }
     date_str(ts)
+}
+
+fn ago(n: i64, tr: &str, en: &str) -> String {
+    let n = count(n as u64, tr, en);
+    tr!("{n} önce", "{n} ago")
 }
 
 pub fn year_of(release_date: &str) -> String {
@@ -264,15 +292,18 @@ pub fn year_of(release_date: &str) -> String {
 
 const MONTHS_LONG: [&str; 12] =
     ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+#[rustfmt::skip]
+const MONTHS_LONG_EN: [&str; 12] =
+    ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-/// Release date at the bottom of an album page, in Turkish: "6 Ağustos 2021", "Ağustos 2021" or "2021".
+/// Release date at the bottom of an album page: "6 Ağustos 2021" ("August 6, 2021"), "Ağustos 2021" or "2021".
 pub fn fmt_release(date: &str, precision: &str) -> String {
     let y = date.get(0..4).unwrap_or("");
     let m: usize = date.get(5..7).and_then(|v| v.parse().ok()).unwrap_or(0);
     let d: u32 = date.get(8..10).and_then(|v| v.parse().ok()).unwrap_or(0);
-    let month = m.checked_sub(1).and_then(|i| MONTHS_LONG.get(i));
+    let month = m.checked_sub(1).and_then(|i| if lang::en() { &MONTHS_LONG_EN } else { &MONTHS_LONG }.get(i));
     match (precision, month) {
-        ("day", Some(mn)) if d > 0 => format!("{d} {mn} {y}"),
+        ("day", Some(mn)) if d > 0 => tr!("{d} {mn} {y}", "{mn} {d}, {y}"),
         ("day" | "month", Some(mn)) => format!("{mn} {y}"),
         _ => y.to_string(),
     }
@@ -290,10 +321,11 @@ pub fn tr_lower(s: &str) -> String {
 }
 
 /// Sort key in Turkish alphabetical order (a b c ç d … ı i … s ş … z), with digits and signs first.
+/// In English letters with a mark go with the plain ones.
 pub fn tr_key(s: &str) -> Vec<u32> {
     const ABC: &str = "abcçdefgğhıijklmnoöpqrsştuüvwxyz";
-    tr_lower(s.trim())
-        .chars()
+    let s = if lang::en() { fold(s.trim()) } else { tr_lower(s.trim()) };
+    s.chars()
         .map(|c| match ABC.chars().position(|x| x == c) {
             Some(i) => 0x1000 + i as u32,
             None if c.is_ascii() => c as u32,
@@ -331,48 +363,45 @@ pub fn year_now() -> i64 {
     civil_from_days(now_secs().div_euclid(86400)).0
 }
 
-/// Release day: "Bugün", "Dün", "12 Ara" or, in another year, "12 Ara 2025".
+/// Release day: "Bugün" ("Today"), "Dün" ("Yesterday"), "12 Ara" or, in another year, "12 Ara 2025".
 pub fn fmt_day(ts: i64, now: i64) -> String {
     if ts <= 0 {
         return String::new();
     }
     let (d, today) = (ts.div_euclid(86400), (now + local_offset()).div_euclid(86400));
     match today - d {
-        i64::MIN..=0 => "Bugün".into(),
-        1 => "Dün".into(),
+        i64::MIN..=0 => lang::t("Bugün", "Today").into(),
+        1 => lang::t("Dün", "Yesterday").into(),
         _ => {
-            let date = date_str(ts);
-            match date.rsplit_once(' ') {
-                Some((dm, y)) if date_str(now).ends_with(y) => dm.to_string(),
-                _ => date,
-            }
+            let (day, y) = day_and_year(ts);
+            if y == day_and_year(now).1 { day } else { date_str(ts) }
         }
     }
 }
 
-/// Day heading: "Bugün", "Dün" or "20 Ara Paz" (local time).
+/// Day heading: "Bugün", "Dün" or "20 Ara Paz" ("Sun, Dec 20"), in local time.
 pub fn day_label(ts: i64, now: i64, offset: i64) -> String {
     let (d, today) = ((ts + offset).div_euclid(86400), (now + offset).div_euclid(86400));
     match today - d {
-        0 => "Bugün".into(),
-        1 => "Dün".into(),
+        0 => lang::t("Bugün", "Today").into(),
+        1 => lang::t("Dün", "Yesterday").into(),
         _ => {
             const DAYS: [&str; 7] = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
-            let date = date_str(ts + offset);
-            // "20 Ara 2026" → "20 Ara" (the year only if it isn't this one)
-            let (dm, y) = date.rsplit_once(' ').unwrap_or((date.as_str(), ""));
-            let same_year = date_str(now + offset).ends_with(y);
+            const DAYS_EN: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+            // The year only if it isn't this one.
+            let (day, y) = day_and_year(ts + offset);
+            let date = if y == day_and_year(now + offset).1 { day } else { date_str(ts + offset) };
             // 1970-01-01 was a Thursday.
-            let wd = DAYS[(d + 3).rem_euclid(7) as usize];
-            if same_year { format!("{dm} {wd}") } else { format!("{date} {wd}") }
+            let wd = if lang::en() { DAYS_EN } else { DAYS }[(d + 3).rem_euclid(7) as usize];
+            tr!("{date} {wd}", "{wd}, {date}")
         }
     }
 }
 
-/// "14.05" in local time.
+/// "14.05" ("14:05") in local time.
 pub fn clock(ts: i64, offset: i64) -> String {
     let s = (ts + offset).rem_euclid(86400);
-    format!("{:02}.{:02}", s / 3600, s % 3600 / 60)
+    tr!("{:02}.{:02}", "{:02}:{:02}", s / 3600, s % 3600 / 60)
 }
 
 /// The computer's current offset from UTC in seconds.
@@ -411,10 +440,10 @@ pub fn local_offset() -> i64 {
     0
 }
 
-/// Episode length: "48 dk", "1 sa. 12 dk".
+/// Episode length: "48 dk", "1 sa. 12 dk" ("48 min", "1 hr 12 min").
 pub fn fmt_len(ms: u64) -> String {
     let m = (ms + 30_000) / 60_000;
-    if m >= 60 { format!("{} sa. {} dk", m / 60, m % 60) } else { format!("{} dk", m.max(1)) }
+    if m >= 60 { tr!("{} sa. {} dk", "{} hr {} min", m / 60, m % 60) } else { tr!("{} dk", "{} min", m.max(1)) }
 }
 
 /// Strips HTML tags and entities from Spotify descriptions.
@@ -545,5 +574,59 @@ impl Rng {
             let j = self.below(i + 1);
             v.swap(i, j);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dates_and_lengths_in_both_languages() {
+        // Sunday, 20 December 2026, 14:05
+        let now = parse_iso("2026-12-20T14:05:00Z").unwrap();
+        let day = 86_400;
+        let all = || {
+            [
+                fmt_added(now - 60, now),
+                fmt_added(now - 3 * day, now),
+                fmt_added(now - 45 * day, now),
+                day_label(now, now, 0),
+                day_label(now - 2 * day, now, 0),
+                day_label(now - 360 * day, now, 0),
+                fmt_day(now - 2 * day, now),
+                fmt_release("2021-08-06", "day"),
+                fmt_release("2021-08", "month"),
+                fmt_total(3 * 3_600_000 + 15 * 60_000),
+                fmt_total(45 * 60_000 + 3_000),
+                fmt_len(72 * 60_000),
+                clock(now, 0),
+                count(1, "şarkı", "song"),
+                count(1234, "şarkı", "song"),
+            ]
+        };
+        #[rustfmt::skip]
+        assert_eq!(all(), [
+            "1 dakika önce", "3 gün önce", "5 Kas 2026", "Bugün", "18 Ara Cum", "25 Ara 2025 Per", "18 Ara", "6 Ağustos 2021",
+            "Ağustos 2021", "yaklaşık 3 sa. 15 dk.", "45 dk. 3 sn.", "1 sa. 12 dk", "14.05", "1 şarkı", "1.234 şarkı",
+        ]);
+        lang::set(true);
+        #[rustfmt::skip]
+        assert_eq!(all(), [
+            "1 minute ago", "3 days ago", "Nov 5, 2026", "Today", "Fri, Dec 18", "Thu, Dec 25, 2025", "Dec 18", "August 6, 2021",
+            "August 2021", "about 3 hr 15 min", "45 min 3 sec", "1 hr 12 min", "14:05", "1 song", "1,234 songs",
+        ]);
+    }
+
+    #[test]
+    fn the_alphabet_of_the_language() {
+        let sorted = || {
+            let mut v = ["Çiçek", "Dağ", "Cuma", "Zor", "Şans", "Sen"];
+            v.sort_by_key(|s| tr_key(s));
+            v
+        };
+        assert_eq!(sorted(), ["Cuma", "Çiçek", "Dağ", "Sen", "Şans", "Zor"]);
+        lang::set(true);
+        assert_eq!(sorted(), ["Çiçek", "Cuma", "Dağ", "Şans", "Sen", "Zor"]);
     }
 }

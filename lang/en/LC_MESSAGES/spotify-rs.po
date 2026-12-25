@@ -1,0 +1,646 @@
+# English texts of the interface. The Turkish ones are in the .slint files.
+msgid ""
+msgstr ""
+"Language: en\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgctxt "sort"
+msgid "Son çalınanlar"
+msgstr "Recents"
+
+msgctxt "empty name"
+msgid "Sıradaki"
+msgstr "Next up"
+
+msgid "Kitaplığın"
+msgstr "Your Library"
+
+msgid "Oluştur"
+msgstr "Create"
+
+msgid "Çalma listeleri"
+msgstr "Playlists"
+
+msgid "Sanatçılar"
+msgstr "Artists"
+
+msgid "Albümler"
+msgstr "Albums"
+
+msgid "Podcast'ler"
+msgstr "Podcasts"
+
+msgid "Kitaplığında ara"
+msgstr "Search in Your Library"
+
+msgid "Alfabetik"
+msgstr "Alphabetical"
+
+msgid "Yeni eklenenler"
+msgstr "Recently added"
+
+msgid "Oluşturan"
+msgstr "Creator"
+
+msgid "Son çalınanlar"
+msgstr "Recently played"
+
+msgid "“{}” bulunamadı"
+msgstr "Couldn't find “{}”"
+
+msgid "Yükleniyor…"
+msgstr "Loading…"
+
+msgid "Takip ettiğin podcast'ler ve yeni bölümleri burada görünür."
+msgstr "Podcasts you follow and their new episodes show up here."
+
+msgid "Tümü"
+msgstr "All"
+
+msgid "Müzik"
+msgstr "Music"
+
+msgid "Takip ediliyor"
+msgstr "Following"
+
+msgid "Takip et"
+msgstr "Follow"
+
+msgid "Başlık"
+msgstr "Title"
+
+msgid "Sanatçı"
+msgstr "Artist"
+
+msgid "Albüm"
+msgstr "Album"
+
+msgid "Eklenme tarihi"
+msgstr "Date added"
+
+msgid "Süre"
+msgstr "Duration"
+
+msgid "Kompakt"
+msgstr "Compact"
+
+msgid "Liste"
+msgstr "List"
+
+msgid "Beğenilenlerde ara"
+msgstr "Search in Liked Songs"
+
+msgid "Çalma listesinde ara"
+msgstr "Search in playlist"
+
+msgid "Popüler"
+msgstr "Popular"
+
+msgid "Daha az göster"
+msgstr "Show less"
+
+msgid "Daha fazla göster"
+msgstr "Show more"
+
+msgid "“{}” için sonuç bulunamadı"
+msgstr "No results found for “{}”"
+
+msgid "Hakkında"
+msgstr "About"
+
+msgid "Şarkılar"
+msgstr "Songs"
+
+msgid "Podcast'ler ve Programlar"
+msgstr "Podcasts & Shows"
+
+msgid "Aranıyor…"
+msgstr "Searching…"
+
+msgid "En iyi sonuç"
+msgstr "Top result"
+
+msgid "Bölümler"
+msgstr "Episodes"
+
+msgid "“{}” için podcast bulunamadı"
+msgstr "No podcasts found for “{}”"
+
+msgid "Spotify uygulamanı bağla"
+msgstr "Connect your Spotify app"
+
+msgid "spotify-rs, Spotify'a kendi geliştirici uygulamanla bağlanır. Bunu bir kez yaparsın, birkaç dakika sürer."
+msgstr "spotify-rs connects to Spotify through a developer app of your own. You do this once, and it takes a few minutes."
+
+msgid "Spotify geliştirici panelini aç, Spotify hesabınla gir ve Create app'e bas. Ad ve açıklama istediğin gibi olabilir."
+msgstr "Open the Spotify developer dashboard, log in with your Spotify account and press Create app. The name and description can be anything."
+
+msgid "Geliştirici panelini aç"
+msgstr "Open the developer dashboard"
+
+msgid "Redirect URIs alanına bu adresi ekle (Add'e bas):"
+msgstr "Add this address under Redirect URIs (press Add):"
+
+msgid "Kopyalandı"
+msgstr "Copied"
+
+msgid "Kopyala"
+msgstr "Copy"
+
+msgid "\"Which API/SDKs are you planning to use?\" sorusunda Web API ve Web Playback SDK'yı işaretle, koşulları kabul edip Save'e bas."
+msgstr "Under \"Which API/SDKs are you planning to use?\" tick Web API and Web Playback SDK, accept the terms and press Save."
+
+msgid "Açılan uygulama sayfasındaki Client ID'yi kopyalayıp aşağıya yapıştır."
+msgstr "Copy the Client ID from the page of the app and paste it below."
+
+msgid "32 karakterlik kod, ör. 1a2b3c4d5e…"
+msgstr "A 32-character code, e.g. 1a2b3c4d5e…"
+
+msgid "Kaydet ve giriş yap"
+msgstr "Save and log in"
+
+msgid "Vazgeç"
+msgstr "Cancel"
+
+msgid "Tarayıcıda onayla"
+msgstr "Approve in your browser"
+
+msgid "Bağlanıyor…"
+msgstr "Connecting…"
+
+msgid "Spotify hesabınla bağlan"
+msgstr "Connect your Spotify account"
+
+msgid "Tarayıcıyı yeniden aç"
+msgstr "Open the browser again"
+
+msgid "Giriş yap"
+msgstr "Log in"
+
+msgid "Client ID'yi değiştir"
+msgstr "Change the Client ID"
+
+msgid "Bir şey çaldığında burada görünecek."
+msgstr "What you play will show up here."
+
+msgid "Sanatçı hakkında"
+msgstr "About the artist"
+
+msgid "Sanatçı profilini aç"
+msgstr "Open artist profile"
+
+msgid "Sıradaki"
+msgstr "Next in queue"
+
+msgid "Sırayı aç"
+msgstr "Open queue"
+
+msgid "Sıra"
+msgstr "Queue"
+
+msgid "Sıra boş. Bir liste ya da şarkı çal."
+msgstr "Your queue is empty. Play a list or a song."
+
+msgid "Şu anda çalan"
+msgstr "Now playing"
+
+msgid "Sırayı temizle"
+msgstr "Clear queue"
+
+msgid "Sıradaki: {}"
+msgstr "Next from: {}"
+
+msgid "Otomatik çalma: benzer şarkılar"
+msgstr "Autoplay: similar songs"
+
+msgid "Hazırlanıyor…"
+msgstr "Getting ready…"
+
+msgid "Son çalınan bir şey yok."
+msgstr "Nothing played recently."
+
+msgid "Ayarlar"
+msgstr "Settings"
+
+msgid "Çalma"
+msgstr "Playback"
+
+msgid "Otomatik çalma"
+msgstr "Autoplay"
+
+msgid "Dinlediğin şey bitince benzer şarkıları çalmaya devam et"
+msgstr "Keep playing similar songs when what you listen to ends"
+
+msgid "Şu anda çalan görünümü"
+msgstr "Now playing view"
+
+msgid "Bir şey çalmaya başlayınca sağda \"Şu anda çalan\" görünümünü aç"
+msgstr "Open the \"Now playing\" view on the right when something starts playing"
+
+msgid "Görünüm"
+msgstr "Display"
+
+msgid "Kompakt kitaplık"
+msgstr "Compact library"
+
+msgid "Kitaplığını kapaksız, tek satırlık bir listede göster"
+msgstr "Show your library as a list of single lines without covers"
+
+msgid "Kompakt şarkı listeleri"
+msgstr "Compact song lists"
+
+msgid "Çalma listelerini ve albümleri kapaksız, sık satırlarla göster"
+msgstr "Show playlists and albums in close rows without covers"
+
+msgid "Başlangıç"
+msgstr "Startup"
+
+msgid "Bilgisayarı açınca başlat"
+msgstr "Open when the computer starts"
+
+msgid "Oturum açtığında spotify-rs kendiliğinden açılsın"
+msgstr "Open spotify-rs by itself after you log in to the computer"
+
+msgid "Klavye"
+msgstr "Keyboard"
+
+msgid "Klavye kısayolları"
+msgstr "Keyboard shortcuts"
+
+msgid "Ctrl + / ile de açılır"
+msgstr "Ctrl + / opens them too"
+
+msgid "Göster"
+msgstr "Show"
+
+msgid "Hesap"
+msgstr "Account"
+
+msgid "Spotify hesabı"
+msgstr "Spotify account"
+
+msgid "Bu bilgisayarda oturum açık"
+msgstr "Logged in on this computer"
+
+msgid "Çıkış yap"
+msgstr "Log out"
+
+msgid "Spotify'ın Web API'si ve Web Playback SDK'sıyla çalışan bağımsız istemci"
+msgstr "An independent client that runs on Spotify's Web API and Web Playback SDK"
+
+msgid "Çalıyor · {}"
+msgstr "Playing · {}"
+
+msgid "Çalıyor"
+msgstr "Playing"
+
+msgid "Bir cihaza bağlan"
+msgstr "Connect to a device"
+
+msgid "Bu bilgisayar"
+msgstr "This computer"
+
+msgid "Cihazlar aranıyor…"
+msgstr "Looking for devices…"
+
+msgid "Başka cihaz bulunamadı. Spotify'ı aynı hesapla telefonunda ya da başka bir cihazda açınca burada görünür."
+msgstr "No other devices found. Open Spotify with the same account on your phone or another device and it shows up here."
+
+msgid "Ne çalmak istiyorsun?"
+msgstr "What do you want to play?"
+
+msgid "İndiriliyor %{}"
+msgstr "Downloading {}%"
+
+msgid "Kuruluyor…"
+msgstr "Installing…"
+
+msgid "Tekrar dene"
+msgstr "Try again"
+
+msgid "Güncelleme var"
+msgstr "Update available"
+
+msgid "{} cihazında çalıyor"
+msgstr "Playing on {}"
+
+msgid "Çalma listesine ekle"
+msgstr "Add to playlist"
+
+msgid "Bu çalma listesinden kaldır"
+msgstr "Remove from this playlist"
+
+msgid "Bölümlerinden kaldır"
+msgstr "Remove from Your Episodes"
+
+msgid "Bölümlerine kaydet"
+msgstr "Save to Your Episodes"
+
+msgid "Beğenilen Şarkılar'dan kaldır"
+msgstr "Remove from your Liked Songs"
+
+msgid "Beğenilen Şarkılar'a kaydet"
+msgstr "Save to your Liked Songs"
+
+msgid "Sonraki olarak çal"
+msgstr "Play next"
+
+msgid "Sıraya ekle"
+msgstr "Add to queue"
+
+msgid "Sıradan kaldır"
+msgstr "Remove from queue"
+
+msgid "Şarkı radyosuna git"
+msgstr "Go to song radio"
+
+msgid "Podcast'e git"
+msgstr "Go to podcast"
+
+msgid "Sanatçıya git"
+msgstr "Go to artist"
+
+msgid "Albüme git"
+msgstr "Go to album"
+
+msgid "Katkıda bulunanları görüntüle"
+msgstr "View credits"
+
+msgid "Bölüm bağlantısını kopyala"
+msgstr "Copy episode link"
+
+msgid "Şarkı bağlantısını kopyala"
+msgstr "Copy song link"
+
+msgid "Radyoya git"
+msgstr "Go to radio"
+
+msgid "Takibi bırak"
+msgstr "Unfollow"
+
+msgid "Kitaplığından kaldır"
+msgstr "Remove from Your Library"
+
+msgid "Kitaplığına ekle"
+msgstr "Add to Your Library"
+
+msgid "Ayrıntıları düzenle"
+msgstr "Edit details"
+
+msgid "Gizli yap"
+msgstr "Make private"
+
+msgid "Herkese açık yap"
+msgstr "Make public"
+
+msgid "Sil"
+msgstr "Delete"
+
+msgid "Sabitlemeyi kaldır"
+msgstr "Unpin"
+
+msgid "Kitaplığın en üstüne sabitle"
+msgstr "Pin to the top of the library"
+
+msgid "Bağlantıyı kopyala"
+msgstr "Copy link"
+
+msgid "Çal"
+msgstr "Play"
+
+msgid "Şuna göre sırala"
+msgstr "Sort by"
+
+msgid "Görünüm seçeneği"
+msgstr "View as"
+
+msgid "Son eklenenler"
+msgstr "Recently added"
+
+msgid "Özel sıra"
+msgstr "Custom order"
+
+msgid "Profil"
+msgstr "Profile"
+
+msgid "Yenilikler"
+msgstr "What's new"
+
+msgid "Uyku zamanlayıcısı · {}"
+msgstr "Sleep timer · {}"
+
+msgid "Uyku zamanlayıcısı"
+msgstr "Sleep timer"
+
+msgid "5 dakika"
+msgstr "5 minutes"
+
+msgid "10 dakika"
+msgstr "10 minutes"
+
+msgid "15 dakika"
+msgstr "15 minutes"
+
+msgid "30 dakika"
+msgstr "30 minutes"
+
+msgid "45 dakika"
+msgstr "45 minutes"
+
+msgid "1 saat"
+msgstr "1 hour"
+
+msgid "Parçanın sonunda"
+msgstr "End of track"
+
+msgid "Zamanlayıcıyı kapat"
+msgstr "Turn off timer"
+
+msgid "Yeni çalma listesi"
+msgstr "New playlist"
+
+msgid "Ad ekle"
+msgstr "Add a name"
+
+msgid "İsteğe bağlı bir açıklama ekle"
+msgstr "Add an optional description"
+
+msgid "Kaydet"
+msgstr "Save"
+
+msgid "Kitaplığından silinsin mi?"
+msgstr "Delete from Your Library?"
+
+msgid "Bu işlem \"{}\" listesini Kitaplığın'dan silecek."
+msgstr "This will delete \"{}\" from Your Library."
+
+msgid "Çal / duraklat"
+msgstr "Play / pause"
+
+msgid "Boşluk"
+msgstr "Space"
+
+msgid "Sonraki parça"
+msgstr "Next track"
+
+msgid "Önceki parça"
+msgstr "Previous track"
+
+msgid "Sesi aç"
+msgstr "Volume up"
+
+msgid "Sesi kıs"
+msgstr "Volume down"
+
+msgid "Sesi kapat / aç"
+msgstr "Mute / unmute"
+
+msgid "Karıştır"
+msgstr "Shuffle"
+
+msgid "Tekrarla"
+msgstr "Repeat"
+
+msgid "Beğen"
+msgstr "Like"
+
+msgid "Tam ekran"
+msgstr "Full screen"
+
+msgid "Mini oynatıcı"
+msgstr "Miniplayer"
+
+msgid "Gezinme"
+msgstr "Navigation"
+
+msgid "Ara"
+msgstr "Search"
+
+msgid "Listede ara"
+msgstr "Search in the list"
+
+msgid "Geri"
+msgstr "Go back"
+
+msgid "İleri"
+msgstr "Go forward"
+
+msgid "Ana sayfa"
+msgstr "Home"
+
+msgid "Beğenilen Şarkılar"
+msgstr "Liked Songs"
+
+msgid "Kitaplığı daralt / aç"
+msgstr "Collapse / open the library"
+
+msgid "Katkıda bulunanlar"
+msgstr "Credits"
+
+msgid "Bu şarkı için katkı bilgisi yok."
+msgstr "There are no credits for this song."
+
+msgid "Duraklat"
+msgstr "Pause"
+
+msgid "Son aramalar"
+msgstr "Recent searches"
+
+msgid "Son aramaları temizle"
+msgstr "Clear recent searches"
+
+msgid "Hepsine göz at"
+msgstr "Browse all"
+
+msgid "Tüm Bölümler"
+msgstr "All Episodes"
+
+msgid "Bu podcast'in bölümü yok."
+msgstr "This podcast has no episodes."
+
+msgid "Daha fazla bölüm"
+msgstr "More episodes"
+
+msgid "Son 4 hafta"
+msgstr "Last 4 weeks"
+
+msgid "Son 6 ay"
+msgstr "Last 6 months"
+
+msgid "Son 1 yıl"
+msgstr "Last 12 months"
+
+msgid "En çok dinlediğin parçalar"
+msgstr "Top tracks"
+
+msgid "Yalnızca sana görünür"
+msgstr "Only visible to you"
+
+msgid "Henüz senin için gösterebileceğimiz bir yenilik yok"
+msgstr "We don't have any updates for you yet"
+
+msgid "Henüz bir şey çalmadın"
+msgstr "You haven't played anything yet"
+
+msgid "Diskografi"
+msgstr "Discography"
+
+msgid "Tümünü göster"
+msgstr "Show all"
+
+msgid "Ekle"
+msgstr "Add"
+
+msgid "Önerilenler"
+msgstr "Recommended"
+
+msgid "Bu çalma listesindekilere göre"
+msgstr "Based on what's in this playlist"
+
+msgid "Yenile"
+msgstr "Refresh"
+
+msgid "Bu sözler henüz şarkıyla eşleşmiyor."
+msgstr "These lyrics aren't synced to the song yet."
+
+msgid "Sözler: {}"
+msgstr "Lyrics provided by {}"
+
+msgid "Sözler yükleniyor…"
+msgstr "Loading the lyrics…"
+
+msgid "Sözler şu anda alınamadı."
+msgstr "The lyrics couldn't be loaded right now."
+
+msgid "Sözleri görmek için bir şarkı çal."
+msgstr "Play a song to see its lyrics."
+
+msgid "Bu şarkının sözleri yok."
+msgstr "This song has no lyrics."
+
+msgid "Şuradan çalıyor"
+msgstr "Playing from"
+
+msgid "Çalan bir şey yok"
+msgstr "Nothing is playing"
+
+msgid "Dil"
+msgstr "Language"
+
+msgid "Uygulama dili"
+msgstr "Language of the app"
+
+msgid "Değişiklik, uygulama yeniden başlayınca geçerli olur"
+msgstr "Changes are applied after restarting the app"
+
+msgid "Yeniden başlat"
+msgstr "Restart"
+
+msgid "RADYO"
+msgstr "RADIO"
+
+msgid "Yeni çıkanlar:"
+msgstr "New release from"
+
+msgid "Doğrulanmış Sanatçı"
+msgstr "Verified Artist"

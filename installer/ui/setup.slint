@@ -83,7 +83,7 @@ component Progress inherits Rectangle {
 }
 
 export component SetupWindow inherits Window {
-    title: "spotify-rs kurulumu";
+    title: @tr("spotify-rs kurulumu");
     width: 600px;
     height: 460px;
     background: transparent;
@@ -113,7 +113,6 @@ export component SetupWindow inherits Window {
     property <length> pad: 48px;
     property <length> inner: root.width - 2 * root.pad;
     property <length> bottom: root.height - 40px - 48px;
-    property <string> verb: root.mode == "install" ? "kur" : root.old-version == root.version ? "yeniden kur" : "güncelle";
 
     Rectangle {
         border-radius: 8px;
@@ -148,19 +147,20 @@ export component SetupWindow inherits Window {
             }
             Title {
                 x: root.pad; y: 128px;
-                text: "spotify-rs'i " + root.verb;
+                text: root.mode == "install" ? @tr("spotify-rs'i kur")
+                    : root.old-version == root.version ? @tr("spotify-rs'i yeniden kur") : @tr("spotify-rs'i güncelle");
                 font-size: 32px; font-weight: 800;
             }
             Text {
                 x: root.pad; y: 176px; width: root.inner;
                 text: root.mode == "install"
-                    ? "Hızlı ve hafif bir Spotify istemcisi. Kurulum birkaç saniye sürer, yönetici izni istemez."
-                    : "Yüklü sürüm " + root.old-version + ", yeni sürüm " + root.version + ". Ayarların ve oturumun olduğu gibi kalır.";
+                    ? @tr("Hızlı ve hafif bir Spotify istemcisi. Kurulum birkaç saniye sürer, yönetici izni istemez.")
+                    : @tr("Yüklü sürüm {}, yeni sürüm {}. Ayarların ve oturumun olduğu gibi kalır.", root.old-version, root.version);
                 color: Theme.sub; font-size: 14px; wrap: word-wrap; line-height-factor: Theme.leading;
             }
             Text {
                 x: root.pad; y: 232px;
-                text: "Kurulacağı klasör"; color: Theme.text; font-size: 14px; font-weight: 700;
+                text: @tr("Kurulacağı klasör"); color: Theme.text; font-size: 14px; font-weight: 700;
             }
             Rectangle {
                 x: root.pad; y: 256px; height: 40px;
@@ -177,31 +177,31 @@ export component SetupWindow inherits Window {
             change := Pill {
                 x: root.width - root.pad - self.width; y: 256px; height: 40px;
                 visible: root.mode == "install";
-                primary: false; pad: 20px; text: "Değiştir";
+                primary: false; pad: 20px; text: @tr("Değiştir");
                 clicked => { root.browse(); }
             }
             Check {
                 x: root.pad; y: 308px;
-                text: "Masaüstüne kısayol koy";
+                text: @tr("Masaüstüne kısayol koy");
                 checked <=> root.desktop;
             }
             Check {
                 x: root.pad; y: 338px;
-                text: "Başlat menüsüne ekle";
+                text: @tr("Başlat menüsüne ekle");
                 checked <=> root.start-menu;
             }
             Text {
                 x: root.pad; y: root.bottom; height: 48px; width: root.inner - 260px;
-                text: root.running ? "spotify-rs açık; kurulum başlayınca kapatılacak." : "Sürüm " + root.version;
+                text: root.running ? @tr("spotify-rs açık; kurulum başlayınca kapatılacak.") : @tr("Sürüm {}", root.version);
                 color: Theme.sub; font-size: 12px; wrap: word-wrap; vertical-alignment: center;
             }
             HorizontalLayout {
                 x: root.width - root.pad - self.width; y: root.bottom; height: 48px;
                 width: self.preferred-width;
                 spacing: 12px;
-                Pill { primary: false; text: "İptal"; clicked => { root.cancel(); } }
+                Pill { primary: false; text: @tr("İptal"); clicked => { root.cancel(); } }
                 Pill {
-                    text: root.mode == "install" ? "Kur" : root.old-version == root.version ? "Yeniden kur" : "Güncelle";
+                    text: root.mode == "install" ? @tr("Kur") : root.old-version == root.version ? @tr("Yeniden kur") : @tr("Güncelle");
                     clicked => { root.install(); }
                 }
             }
@@ -215,7 +215,7 @@ export component SetupWindow inherits Window {
             }
             Title {
                 x: root.pad; y: 128px;
-                text: root.mode == "install" ? "spotify-rs kuruluyor" : "spotify-rs güncelleniyor";
+                text: root.mode == "install" ? @tr("spotify-rs kuruluyor") : @tr("spotify-rs güncelleniyor");
                 font-size: 32px; font-weight: 800;
             }
             Text {
@@ -240,25 +240,25 @@ export component SetupWindow inherits Window {
             }
             Title {
                 x: root.pad; y: 128px;
-                text: root.mode == "install" ? "Kurulum tamamlandı" : "spotify-rs " + root.version + " kuruldu";
+                text: root.mode == "install" ? @tr("Kurulum tamamlandı") : @tr("spotify-rs {} kuruldu", root.version);
                 font-size: 32px; font-weight: 800;
             }
             Text {
                 x: root.pad; y: 176px; width: root.inner;
-                text: root.start-menu && root.desktop ? "spotify-rs'i Başlat menüsünden ya da masaüstündeki kısayoldan açabilirsin."
-                    : root.start-menu ? "spotify-rs'i Başlat menüsünden açabilirsin."
-                    : root.desktop ? "spotify-rs'i masaüstündeki kısayoldan açabilirsin."
-                    : "Uygulama şu klasörde: " + root.dir;
+                text: root.start-menu && root.desktop ? @tr("spotify-rs'i Başlat menüsünden ya da masaüstündeki kısayoldan açabilirsin.")
+                    : root.start-menu ? @tr("spotify-rs'i Başlat menüsünden açabilirsin.")
+                    : root.desktop ? @tr("spotify-rs'i masaüstündeki kısayoldan açabilirsin.")
+                    : @tr("Uygulama şu klasörde: {}", root.dir);
                 color: Theme.sub; font-size: 14px; wrap: word-wrap; line-height-factor: Theme.leading;
             }
             Check {
                 x: root.pad; y: 232px;
-                text: "spotify-rs'i şimdi aç";
+                text: @tr("spotify-rs'i şimdi aç");
                 checked <=> root.launch;
             }
             Pill {
                 x: root.width - root.pad - self.width; y: root.bottom;
-                text: "Bitir";
+                text: @tr("Bitir");
                 clicked => { root.finish(); }
             }
         }
@@ -271,7 +271,7 @@ export component SetupWindow inherits Window {
             }
             Title {
                 x: root.pad; y: 128px;
-                text: root.mode == "install" ? "Kurulum tamamlanamadı" : "Güncelleme tamamlanamadı";
+                text: root.mode == "install" ? @tr("Kurulum tamamlanamadı") : @tr("Güncelleme tamamlanamadı");
                 font-size: 32px; font-weight: 800;
             }
             Text {
@@ -283,8 +283,8 @@ export component SetupWindow inherits Window {
                 x: root.width - root.pad - self.width; y: root.bottom; height: 48px;
                 width: self.preferred-width;
                 spacing: 12px;
-                Pill { primary: false; text: "Kapat"; clicked => { root.cancel(); } }
-                Pill { text: "Tekrar dene"; clicked => { root.install(); } }
+                Pill { primary: false; text: @tr("Kapat"); clicked => { root.cancel(); } }
+                Pill { text: @tr("Tekrar dene"); clicked => { root.install(); } }
             }
         }
     }

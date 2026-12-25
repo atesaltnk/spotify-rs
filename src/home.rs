@@ -13,6 +13,7 @@
 
 use super::*;
 use crate::extras::{News, read_json, write_json};
+use crate::lang;
 use librespot_core::SpotifyId;
 use serde::{Deserialize, Serialize};
 use meta::Trouble;
@@ -33,45 +34,45 @@ const VERSION: u32 = 4;
 const COVERS: &str = "https://pickasso.spotifycdn.com/image/ab67c0de0000deef/dt/v1/img";
 const DAYLIST: &str = "37i9dQZF1EP6YuccBxUcC1";
 
-/// Mixes: playlist, name, cover.
+/// Mixes: playlist, Turkish and English name, cover.
 #[rustfmt::skip]
-const MIXES: [(&str, &str, &str); 36] = [
-    ("37i9dQZF1EQnqst5TRi17F", "Hip Hop Mix", "hip_hop"),
-    ("37i9dQZF1EQncLwOalG3K7", "Pop Mix", "pop"),
-    ("37i9dQZF1EQnsJ0xmvpihE", "2020'ler Mix", "twenty_twenties"),
-    ("37i9dQZF1EQf8jR7EqSXV3", "Türkçe Pop Mix", "turkish_pop"),
-    ("37i9dQZF1EQpj7X7UK8OOF", "Rock Mix", "rock"),
-    ("37i9dQZF1EQmmtmV04TRee", "Trap Mix", "trap"),
-    ("37i9dQZF1EVHGWrwldPRtj", "Sakin Mix", "chill"),
-    ("37i9dQZF1EQqedj0y9Uwvu", "2010'lar Mix", "twenty_tens"),
-    ("37i9dQZF1EVvSIodzFd4uc", "Hype Mix", "hype"),
-    ("37i9dQZF1EVKuMoAJjoTIw", "Hüzünlü Mix", "moody"),
-    ("37i9dQZF1EVJSvZp5AOML2", "Mutlu Mix", "happy"),
-    ("37i9dQZF1EQqkOPvHGajmW", "Indie Mix", "indie"),
-    ("37i9dQZF1EQoqCH7BwIYb7", "R&B Mix", "r_and_b"),
-    ("37i9dQZF1EQp9BVPsNVof1", "Dans ve Elektronik Mix", "dance_electronic"),
-    ("37i9dQZF1EQn4jwNIohw50", "2000'ler Mix", "two_thousands"),
-    ("37i9dQZF1EQn2GRFTFMl2A", "90'lar Mix", "nineties"),
-    ("37i9dQZF1EVGJJ3r00UGAt", "Aşk Mix", "romantic"),
-    ("37i9dQZF1EQpVk0LPJ2K4p", "Alternative Rock Mix", "alternative_rock"),
-    ("37i9dQZF1EQktZkFAk3RH0", "Indie Pop Mix", "indie_pop"),
-    ("37i9dQZF1EVJHK7Q1TBABQ", "Hareketli Mix", "upbeat"),
-    ("37i9dQZF1EVCqfmnWEJPpr", "Ayrılık Mix'i", "heartbreak"),
-    ("37i9dQZF1EVKn0sT4lGi4r", "Nostalji Mix", "nostalgia"),
-    ("37i9dQZF1EQqZlCxLOykhS", "80'ler Mix", "eighties"),
-    ("37i9dQZF1EQqFPe2ux3rbj", "Afrobeats Mix", "afrobeats"),
-    ("37i9dQZF1EQpgT26jgbgRI", "Metal Mix", "metal"),
-    ("37i9dQZF1EQsy6LHe81bnY", "Synthpop Mix", "synthpop"),
-    ("37i9dQZF1EVCu9jtlIEnHS", "Öfkeli Mix", "angry"),
-    ("37i9dQZF1EQqA6klNdJvwx", "Caz Mix", "jazz"),
-    ("37i9dQZF1EQhdJKq8utHvQ", "Şarkıcı-Besteci Mix", "singer_songwriter"),
-    ("37i9dQZF1EVHSXhJvOIrqV", "Odaklanma Mix'i", "focus"),
-    ("37i9dQZF1EQn1VBR3CMMWb", "Klasik Mix", "classical"),
-    ("37i9dQZF1EQpesGsmIyqcW", "K-Pop Mix", "k_pop"),
-    ("37i9dQZF1EQmPV0vrce2QZ", "Country Mix", "country"),
-    ("37i9dQZF1EQpVaHRDcozEz", "70'ler Mix", "seventies"),
-    ("37i9dQZF1EQoHemmkbENDL", "60'lar Mix", "sixties"),
-    ("37i9dQZF1EQqMLgxRRiCOd", "50'ler Mix", "fifties"),
+const MIXES: [(&str, &str, &str, &str); 36] = [
+    ("37i9dQZF1EQnqst5TRi17F", "Hip Hop Mix", "Hip Hop Mix", "hip_hop"),
+    ("37i9dQZF1EQncLwOalG3K7", "Pop Mix", "Pop Mix", "pop"),
+    ("37i9dQZF1EQnsJ0xmvpihE", "2020'ler Mix", "2020s Mix", "twenty_twenties"),
+    ("37i9dQZF1EQf8jR7EqSXV3", "Türkçe Pop Mix", "Turkish Pop Mix", "turkish_pop"),
+    ("37i9dQZF1EQpj7X7UK8OOF", "Rock Mix", "Rock Mix", "rock"),
+    ("37i9dQZF1EQmmtmV04TRee", "Trap Mix", "Trap Mix", "trap"),
+    ("37i9dQZF1EVHGWrwldPRtj", "Sakin Mix", "Chill Mix", "chill"),
+    ("37i9dQZF1EQqedj0y9Uwvu", "2010'lar Mix", "2010s Mix", "twenty_tens"),
+    ("37i9dQZF1EVvSIodzFd4uc", "Hype Mix", "Hype Mix", "hype"),
+    ("37i9dQZF1EVKuMoAJjoTIw", "Hüzünlü Mix", "Moody Mix", "moody"),
+    ("37i9dQZF1EVJSvZp5AOML2", "Mutlu Mix", "Happy Mix", "happy"),
+    ("37i9dQZF1EQqkOPvHGajmW", "Indie Mix", "Indie Mix", "indie"),
+    ("37i9dQZF1EQoqCH7BwIYb7", "R&B Mix", "R&B Mix", "r_and_b"),
+    ("37i9dQZF1EQp9BVPsNVof1", "Dans ve Elektronik Mix", "Dance/Electronic Mix", "dance_electronic"),
+    ("37i9dQZF1EQn4jwNIohw50", "2000'ler Mix", "2000s Mix", "two_thousands"),
+    ("37i9dQZF1EQn2GRFTFMl2A", "90'lar Mix", "90s Mix", "nineties"),
+    ("37i9dQZF1EVGJJ3r00UGAt", "Aşk Mix", "Romantic Mix", "romantic"),
+    ("37i9dQZF1EQpVk0LPJ2K4p", "Alternative Rock Mix", "Alternative Rock Mix", "alternative_rock"),
+    ("37i9dQZF1EQktZkFAk3RH0", "Indie Pop Mix", "Indie Pop Mix", "indie_pop"),
+    ("37i9dQZF1EVJHK7Q1TBABQ", "Hareketli Mix", "Upbeat Mix", "upbeat"),
+    ("37i9dQZF1EVCqfmnWEJPpr", "Ayrılık Mix'i", "Heartbreak Mix", "heartbreak"),
+    ("37i9dQZF1EVKn0sT4lGi4r", "Nostalji Mix", "Nostalgia Mix", "nostalgia"),
+    ("37i9dQZF1EQqZlCxLOykhS", "80'ler Mix", "80s Mix", "eighties"),
+    ("37i9dQZF1EQqFPe2ux3rbj", "Afrobeats Mix", "Afrobeats Mix", "afrobeats"),
+    ("37i9dQZF1EQpgT26jgbgRI", "Metal Mix", "Metal Mix", "metal"),
+    ("37i9dQZF1EQsy6LHe81bnY", "Synthpop Mix", "Synthpop Mix", "synthpop"),
+    ("37i9dQZF1EVCu9jtlIEnHS", "Öfkeli Mix", "Angry Mix", "angry"),
+    ("37i9dQZF1EQqA6klNdJvwx", "Caz Mix", "Jazz Mix", "jazz"),
+    ("37i9dQZF1EQhdJKq8utHvQ", "Şarkıcı-Besteci Mix", "Singer-Songwriter Mix", "singer_songwriter"),
+    ("37i9dQZF1EVHSXhJvOIrqV", "Odaklanma Mix'i", "Focus Mix", "focus"),
+    ("37i9dQZF1EQn1VBR3CMMWb", "Klasik Mix", "Classical Mix", "classical"),
+    ("37i9dQZF1EQpesGsmIyqcW", "K-Pop Mix", "K-Pop Mix", "k_pop"),
+    ("37i9dQZF1EQmPV0vrce2QZ", "Country Mix", "Country Mix", "country"),
+    ("37i9dQZF1EQpVaHRDcozEz", "70'ler Mix", "70s Mix", "seventies"),
+    ("37i9dQZF1EQoHemmkbENDL", "60'lar Mix", "60s Mix", "sixties"),
+    ("37i9dQZF1EQqMLgxRRiCOd", "50'ler Mix", "50s Mix", "fifties"),
 ];
 
 /// Top 50 of a country; the first one is the global list, for countries that aren't here.
@@ -190,6 +191,8 @@ pub(crate) struct Rows {
 #[serde(default)]
 pub(crate) struct HomeData {
     pub version: u32,
+    /// The language its texts and covers are in ("" in files from before there was a choice: Turkish).
+    pub lang: String,
     /// Whose page it is, and when the rows were last put together.
     pub user: String,
     pub at: i64,
@@ -228,8 +231,10 @@ pub(crate) struct HomeData {
 impl HomeData {
     /// A file of an earlier version keeps what was played and what was found; the rest is asked for again.
     /// The pages are counted on, or the first ones would all come back after an update.
+    /// The same for a file in the other language, whose texts are made again.
     fn current(self) -> HomeData {
-        if self.version == VERSION {
+        let same = self.lang == lang::code() || self.lang.is_empty() && !lang::en();
+        if self.version == VERSION && same {
             return self;
         }
         let (mut here, mut radio, mut this_is) = (self.here, self.radio, self.this_is);
@@ -243,19 +248,34 @@ impl HomeData {
             r.deep &= r.near.len() >= 5;
         }
         this_is.retain(|_, pid| !pid.is_empty());
+        let (mut own, mut others) = (self.own, self.others);
+        if !same {
+            for r in radio.values_mut() {
+                r.line = with_artists(r.near.iter().map(|a| a.1.as_str()));
+            }
+            // What Spotify made for the account is found again; the others only have the kind in words.
+            own.clear();
+            others.retain(|c| !c.id.starts_with("playlist:37i9dQZ"));
+            others.iter_mut().for_each(relabel);
+        }
         let (turn, shown) = (self.turn, self.shown);
-        HomeData { here, radio, this_is, turn, shown, played: self.played, own: self.own, others: self.others, ..Default::default() }
+        HomeData { here, radio, this_is, turn, shown, played: self.played, own, others, ..Default::default() }
     }
 }
 
-fn cover(path: &str) -> String {
-    format!("{COVERS}/{path}/tr")
+fn mix_name(m: &(&str, &'static str, &'static str, &str)) -> &'static str {
+    lang::t(m.1, m.2)
 }
 
-/// "A, B, C ve daha fazlası ile", as under Spotify's radios and mixes.
+/// The name on a cover is in the language of the interface.
+fn cover(path: &str) -> String {
+    format!("{COVERS}/{path}/{}", lang::code())
+}
+
+/// "A, B, C ve daha fazlası ile" ("With A, B, C and more"), as under Spotify's radios and mixes.
 fn with_artists<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
     let names: Vec<&str> = names.into_iter().filter(|n| !n.is_empty()).take(3).collect();
-    if names.is_empty() { String::new() } else { format!("{} ve daha fazlası ile", names.join(", ")) }
+    if names.is_empty() { String::new() } else { tr!("{} ve daha fazlası ile", "With {} and more", names.join(", ")) }
 }
 
 /// The artists in a description of Spotify's ("With A, B, C and more", "A, B, C and more").
@@ -264,38 +284,68 @@ fn named(desc: &str) -> Option<&str> {
     Some(d.strip_prefix("With ").unwrap_or(d)).filter(|d| !d.is_empty())
 }
 
+/// A card that was kept in a file starts with its kind, "Albüm • …"; the language may have changed since.
+pub(crate) fn relabel(c: &mut Card) {
+    c.subtitle = relabeled(&c.subtitle);
+}
+
+pub(crate) fn relabeled(text: &str) -> String {
+    const KINDS: [(&str, &str); 6] = [
+        ("Çalma listesi", "Playlist"),
+        ("Albüm", "Album"),
+        ("Sanatçı", "Artist"),
+        ("Derleme", "Compilation"),
+        ("Şarkı", "Song"),
+        ("Bölüm", "Episode"),
+    ];
+    let (kind, rest) = text.split_once(" • ").map_or((text, None), |(k, r)| (k, Some(r)));
+    let kind = KINDS.iter().find(|k| k.0 == kind || k.1 == kind).map_or(kind, |k| lang::t(k.0, k.1));
+    rest.map_or(kind.to_string(), |r| format!("{kind} • {r}"))
+}
+
 /// The descriptions of the lists Spotify makes arrive in English.
 pub(crate) fn localized(desc: &str) -> String {
+    if lang::en() {
+        return desc.trim().to_string();
+    }
     if let Some(names) = named(desc) {
-        return format!("{names} ve daha fazlası ile");
+        return tr!("{names} ve daha fazlası ile", "With {names} and more");
     }
     let d = desc.trim();
     if d.starts_with("Your shortcut to hidden gems") {
-        return "Gizli kalmış şarkılara ve gelecekteki favorilerine kısayol. Her pazartesi yenilenir.".into();
+        return lang::t(
+            "Gizli kalmış şarkılara ve gelecekteki favorilerine kısayol. Her pazartesi yenilenir.",
+            "Your shortcut to hidden gems, deep cuts, and future faves, updated every Monday.",
+        )
+        .into();
     }
     match d {
-        "The songs you played most this year." => "Bu yıl en çok dinlediğin şarkılar.".into(),
-        "Spotify presents: your most-played, now playing." => "Bütün zamanlarda en çok dinlediğin şarkılar.".into(),
+        "The songs you played most this year." => {
+            lang::t("Bu yıl en çok dinlediğin şarkılar.", "The songs you played most this year.").into()
+        }
+        "Spotify presents: your most-played, now playing." => {
+            lang::t("Bütün zamanlarda en çok dinlediğin şarkılar.", "The songs you have played most of all time.").into()
+        }
         _ => d.to_string(),
     }
 }
 
 /// Lists made for one account also have English names.
 fn local_title(id: &str, title: &str) -> String {
-    if !id.starts_with("37i9dQZ") {
+    if lang::en() || !id.starts_with("37i9dQZ") {
         return title.to_string();
     }
     if let Some(year) = title.strip_prefix("Your Top Songs ") {
-        return format!("En Çok Dinlediğin Şarkılar {year}");
+        return tr!("En Çok Dinlediğin Şarkılar {year}", "Your Top Songs {year}");
     }
     match title {
-        "Discover Weekly" => "Haftalık Keşif".into(),
-        "Release Radar" => "Yeni Müzik Radarı".into(),
-        "On Repeat" => "Tekrar Tekrar".into(),
-        "Repeat Rewind" => "Çalmaya Doyamadıkların".into(),
-        "Your All-Time Top Songs" => "Tüm Zamanların Favorileri".into(),
+        "Discover Weekly" => lang::t("Haftalık Keşif", "Discover Weekly").into(),
+        "Release Radar" => lang::t("Yeni Müzik Radarı", "Release Radar").into(),
+        "On Repeat" => lang::t("Tekrar Tekrar", "On Repeat").into(),
+        "Repeat Rewind" => lang::t("Çalmaya Doyamadıkların", "Repeat Rewind").into(),
+        "Your All-Time Top Songs" => lang::t("Tüm Zamanların Favorileri", "Your All-Time Top Songs").into(),
         _ => match title.strip_suffix(" Radio") {
-            Some(t) if id.starts_with("37i9dQZF1E") => format!("{t} Radyosu"),
+            Some(t) if id.starts_with("37i9dQZF1E") => tr!("{t} Radyosu", "{t} Radio"),
             _ => title.to_string(),
         },
     }
@@ -305,14 +355,19 @@ fn local_title(id: &str, title: &str) -> String {
 fn local_cover(url: &str) -> String {
     let Some(path) = url.strip_prefix(COVERS) else { return url.to_string() };
     let path = path.replace("/radio-mobile/", "/radio/").replace("/dw/mobile/", "/dw/cover/").replace("/yts-mobile/", "/yts/");
-    let path = path.strip_suffix("/en").or_else(|| path.strip_suffix("/${lang}")).map(|p| format!("{p}/tr")).unwrap_or(path);
+    let path = path
+        .strip_suffix("/en")
+        .or_else(|| path.strip_suffix("/${lang}"))
+        .map(|p| format!("{p}/{}", lang::code()))
+        .unwrap_or(path);
     format!("{COVERS}{path}")
 }
 
-/// A playlist as the Web API gives it. Spotify's own lists get their Turkish names and covers.
+/// A playlist as the Web API gives it. Spotify's own lists get their names and covers in the
+/// language of the interface.
 pub(crate) fn local_card(mut c: Card) -> Card {
     let Some(pid) = c.id.strip_prefix("playlist:").filter(|p| p.starts_with("37i9dQZ")) else { return c };
-    let title = MIXES.iter().find(|m| m.0 == pid).map(|m| m.1.to_string()).unwrap_or_else(|| local_title(pid, &c.title));
+    let title = MIXES.iter().find(|m| m.0 == pid).map(|m| mix_name(m).to_string()).unwrap_or_else(|| local_title(pid, &c.title));
     c.title = title;
     c.desc = localized(&c.desc);
     c.img_s = local_cover(&c.img_s);
@@ -336,8 +391,8 @@ pub(crate) fn artist_radio(a: &Card, line: &str) -> Card {
     let img = if drawn { a.img_l.clone() } else { cover(&format!("radio/artist/{id}")) };
     Card {
         id: format!("radio:artist:{id}"),
-        title: if drawn { a.title.clone() } else { format!("{} Radyosu", a.title) },
-        subtitle: if line.is_empty() { format!("{} ve benzer sanatçılar", a.title) } else { line.into() },
+        title: if drawn { a.title.clone() } else { tr!("{} Radyosu", "{} Radio", a.title) },
+        subtitle: if line.is_empty() { tr!("{} ve benzer sanatçılar", "{} and similar artists", a.title) } else { line.into() },
         img_s: img.clone(),
         img_l: img,
         art: drawn as u8,
@@ -353,7 +408,7 @@ fn radio_card(seed: &str, r: &Radio) -> Card {
         let img = if drawn { r.img.clone() } else { cover(&format!("radio/track/{tid}")) };
         return Card {
             id: format!("radio:{seed}"),
-            title: if drawn { r.name.clone() } else { format!("{} Radyosu", r.name) },
+            title: if drawn { r.name.clone() } else { tr!("{} Radyosu", "{} Radio", r.name) },
             subtitle: if r.line.is_empty() { with_artists([r.by.as_str()]) } else { r.line.clone() },
             img_s: img.clone(),
             img_l: img,
@@ -386,7 +441,8 @@ fn this_is_card(artist: &str, name: &str, pid: &str) -> Card {
     Card {
         id: format!("playlist:{pid}"),
         title: format!("This Is {name}"),
-        subtitle: "En önemli parçaların hepsi tek çalma listesinde.".into(),
+        subtitle: lang::t("En önemli parçaların hepsi tek çalma listesinde.", "The essential tracks, all in one playlist.")
+            .into(),
         img_s: img.clone(),
         img_l: img,
         owner_id: "spotify".into(),
@@ -418,13 +474,18 @@ fn personal(c: &Card) -> Option<(u32, Card)> {
         return Some((10 + n, card(&c.title, None)));
     }
     if let Some(year) = name.strip_prefix("your top songs ").or_else(|| name.strip_prefix("en cok dinledigin sarkilar ")) {
-        return year.parse::<u32>().ok().map(|y| (3000 - y.min(2999), card(&format!("En Çok Dinlediğin Şarkılar {y}"), None)));
+        return year
+            .parse::<u32>()
+            .ok()
+            .map(|y| (3000 - y.min(2999), card(&tr!("En Çok Dinlediğin Şarkılar {y}", "Your Top Songs {y}"), None)));
     }
     Some(match name.as_str() {
-        "discover weekly" | "haftalik kesif" => (1, card("Haftalık Keşif", Some("dw/cover"))),
-        "release radar" | "yeni muzik radari" => (30, card("Yeni Müzik Radarı", None)),
-        "on repeat" | "tekrar tekrar" => (31, card("Tekrar Tekrar", Some("repeat/or"))),
-        "repeat rewind" | "calmaya doyamadiklarin" => (32, card("Çalmaya Doyamadıkların", Some("repeat/rr"))),
+        "discover weekly" | "haftalik kesif" => (1, card(lang::t("Haftalık Keşif", "Discover Weekly"), Some("dw/cover"))),
+        "release radar" | "yeni muzik radari" => (30, card(lang::t("Yeni Müzik Radarı", "Release Radar"), None)),
+        "on repeat" | "tekrar tekrar" => (31, card(lang::t("Tekrar Tekrar", "On Repeat"), Some("repeat/or"))),
+        "repeat rewind" | "calmaya doyamadiklarin" => {
+            (32, card(lang::t("Çalmaya Doyamadıkların", "Repeat Rewind"), Some("repeat/rr")))
+        }
         _ => return None,
     })
 }
@@ -470,12 +531,13 @@ fn suits(slug: &str, hour: i64) -> f64 {
 }
 
 fn mix_card(m: &Mix, lead: Option<&Name>) -> Option<Card> {
-    let &(pid, name, slug) = MIXES.get(m.n)?;
+    let mix = MIXES.get(m.n)?;
+    let (pid, slug) = (mix.0, mix.3);
     let drawn = !m.img.is_empty();
     let img = if drawn { m.img.clone() } else { cover(&format!("topic/{slug}/{}", lead?.0)) };
     Some(Card {
         id: format!("playlist:{pid}"),
-        title: name.into(),
+        title: mix_name(mix).into(),
         subtitle: m.line.clone(),
         desc: m.line.clone(),
         img_s: img.clone(),
@@ -651,8 +713,8 @@ async fn playlist_card(session: &Session, pid: &str) -> Result<Card> {
     let spotify = pid.starts_with("37i9dQZ");
     Ok(Card {
         id: format!("playlist:{pid}"),
-        title: MIXES.iter().find(|m| m.0 == pid).map(|m| m.1.to_string()).unwrap_or_else(|| local_title(pid, &info.name)),
-        subtitle: if spotify { "Çalma listesi • Spotify".into() } else { "Çalma listesi".into() },
+        title: MIXES.iter().find(|m| m.0 == pid).map(|m| mix_name(m).to_string()).unwrap_or_else(|| local_title(pid, &info.name)),
+        subtitle: format!("{}{}", lang::t("Çalma listesi", "Playlist"), if spotify { " • Spotify" } else { "" }),
         desc: localized(&info.desc),
         owner_id: if spotify { "spotify".into() } else { String::new() },
         owner_name: if spotify { "Spotify".into() } else { String::new() },
@@ -830,7 +892,7 @@ impl State {
         pool.sort_by_key(|(hits, m)| (std::cmp::Reverse(*hits), m.n));
         let some = pool.iter().filter(|p| p.0 > 0).count().clamp(12, 20);
         let pool = pool.into_iter().take(some).filter_map(|(hits, m)| {
-            let &(pid, _, slug) = MIXES.get(m.n)?;
+            let &(pid, _, _, slug) = MIXES.get(m.n)?;
             Some((format!("playlist:{pid}"), (hits as f64 + 1.0).powf(0.7) * suits(slug, hour), m))
         });
         let mut leads: HashSet<&str> = HashSet::new();
@@ -879,7 +941,11 @@ impl State {
             fan_ids.push(format!("fans:{}", a.0));
             let faces: Vec<Card> = near(&a.0).iter().filter_map(|n| self.face(&n.0).cloned()).take(12).collect();
             if k == 1 && faces.len() >= 6 {
-                fans.push(Shelf::new("listeners", a.1.clone(), faces).eyebrow("Dinleyicileri arasında popüler:").pic(&pic(&a.0)));
+                fans.push(
+                    Shelf::new("listeners", a.1.clone(), faces)
+                        .eyebrow(lang::t("Dinleyicileri arasında popüler:", "Popular with listeners of"))
+                        .pic(&pic(&a.0)),
+                );
                 continue;
             }
             let mut around: Vec<&Name> = near(&a.0).iter().collect();
@@ -890,7 +956,11 @@ impl State {
                 cards.extend(self.this_is(&n.0, &n.1));
             }
             cards.truncate(14);
-            let title = if k == 2 { format!("{} ile benzer diğer müzikler", a.1) } else { format!("{} hayranları için", a.1) };
+            let title = if k == 2 {
+                tr!("{} ile benzer diğer müzikler", "More like {}", a.1)
+            } else {
+                tr!("{} hayranları için", "For fans of {}", a.1)
+            };
             fans.push(Shelf::new("fans", title, cards).pic(&pic(&a.0)));
         }
 
@@ -998,23 +1068,47 @@ impl State {
             if daily && own.iter().any(|x| (10..=29).contains(&x.0) && x.1.subtitle.starts_with(&name)) {
                 continue;
             }
-            let title = if daily { format!("{name} Mix") } else { format!("Günlük Mix {}", i + 1) };
+            let title = if daily { format!("{name} Mix") } else { tr!("Günlük Mix {}", "Daily Mix {}", i + 1) };
             let line = match b.artists.len() {
-                1 => format!("{name} ve benzer sanatçılar"),
+                1 => tr!("{name} ve benzer sanatçılar", "{name} and similar artists"),
                 _ => with_artists(b.artists.iter().map(|a| a.1.as_str())),
             };
             out.push(made_card(&format!("daily:{id}"), &title, line, &b.img));
         }
         if !has(31..=31) && !hd.top_img.is_empty() {
-            out.push(made_card("top", "Bu Aralar En Çok", "Son dört haftada en çok dinlediğin şarkılar.".into(), &hd.top_img));
+            out.push(made_card(
+                "top",
+                lang::t("Bu Aralar En Çok", "Most Played Lately"),
+                lang::t("Son dört haftada en çok dinlediğin şarkılar.", "The songs you played most in the last four weeks.")
+                    .into(),
+                &hd.top_img,
+            ));
         }
         if !has(30..=30) {
             if let Some(n) = self.feature() {
-                out.push(made_card("new", "Yeni Çıkanlar", "Sevdiğin sanatçıların son üç ayda çıkardıkları.".into(), &n.img_l));
+                out.push(made_card(
+                    "new",
+                    lang::t("Yeni Çıkanlar", "New Releases"),
+                    lang::t(
+                        "Sevdiğin sanatçıların son üç ayda çıkardıkları.",
+                        "What artists you love released in the last three months.",
+                    )
+                    .into(),
+                    &n.img_l,
+                ));
             }
         }
         if !has(32..=32) && !hd.old_img.is_empty() {
-            out.push(made_card("old", "Eski Favoriler", "Bir zamanlar çok dinleyip ara verdiğin şarkılar.".into(), &hd.old_img));
+            out.push(made_card(
+                "old",
+                lang::t("Eski Favoriler", "Old Favorites"),
+                lang::t(
+                    "Bir zamanlar çok dinleyip ara verdiğin şarkılar.",
+                    "Songs you used to play a lot and haven't for a while.",
+                )
+                .into(),
+                &hd.old_img,
+            ));
         }
         own.into_iter().map(|x| x.1).chain(out).collect()
     }
@@ -1062,40 +1156,45 @@ impl State {
         let or = |row: &[Card], other: &dyn Fn() -> Vec<Card>| if row.is_empty() { other() } else { row.to_vec() };
         let stations = or(&rows.stations, &|| top.iter().take(10).map(|a| artist_radio(a, "")).collect());
         let artists = or(&rows.artists, &|| hd.top.clone());
-        let who = if self.user.name.is_empty() { "Senin" } else { &self.user.name };
+        let who = if self.user.name.is_empty() { lang::t("Senin", "You") } else { &self.user.name };
         // The first two rows have their place; the others change it from page to page, as on Spotify.
         let mut home = vec![
-            Shelf::new("stations", "Tavsiye Edilen İstasyonlar", stations)
-                .eyebrow("Favori şarkı ve sanatçılarına dayanan kesintisiz müzik."),
-            Shelf::new("recent", "Son çalınanlar", recent),
+            Shelf::new("stations", lang::t("Tavsiye Edilen İstasyonlar", "Recommended Stations"), stations).eyebrow(lang::t(
+                "Favori şarkı ve sanatçılarına dayanan kesintisiz müzik.",
+                "Non-stop music based on your favorite songs and artists.",
+            )),
+            Shelf::new("recent", lang::t("Son çalınanlar", "Recently played"), recent),
         ];
         let mut rng = util::Rng::seeded(dice(&self.user.id, hd.turn, 9));
         let mut group = vec![
-            Shelf::new("mixes", "En çok dinlediğin mix'ler", rows.mixes.clone()),
-            Shelf::new("radios", "Popüler radyolar", rows.radios.clone()),
-            Shelf::new("made", format!("{who} İçin Derlendi"), self.made_for()),
+            Shelf::new("mixes", lang::t("En çok dinlediğin mix'ler", "Your top mixes"), rows.mixes.clone()),
+            Shelf::new("radios", lang::t("Popüler radyolar", "Popular radio"), rows.radios.clone()),
+            Shelf::new("made", tr!("{who} İçin Derlendi", "Made For {who}"), self.made_for()),
         ];
         rng.shuffle(&mut group);
         home.append(&mut group);
         group.extend(rows.fans.iter().cloned());
-        group.push(Shelf::new("new", "Sana özel yeni çıkanlar", fresh));
-        group.push(Shelf::new("based", "Son dinlediklerine dayanarak", rows.based.clone()));
+        group.push(Shelf::new("new", lang::t("Sana özel yeni çıkanlar", "New releases for you"), fresh));
+        group.push(Shelf::new(
+            "based",
+            lang::t("Son dinlediklerine dayanarak", "Based on your recent listening"),
+            rows.based.clone(),
+        ));
         rng.shuffle(&mut group);
         home.append(&mut group);
-        group.push(
-            Shelf::new("best", "Sanatçıların en iyileri", rows.best.clone())
-                .eyebrow("Sanatçının en çok dinlenen şarkıları bir arada."),
-        );
-        group.push(Shelf::new("artists", "En sevdiğin sanatçılar", artists));
+        group.push(Shelf::new("best", lang::t("Sanatçıların en iyileri", "Best of artists"), rows.best.clone()).eyebrow(
+            lang::t("Sanatçının en çok dinlenen şarkıları bir arada.", "Bringing together the top songs from an artist."),
+        ));
+        group.push(Shelf::new("artists", lang::t("En sevdiğin sanatçılar", "Your favorite artists"), artists));
         rng.shuffle(&mut group);
         home.append(&mut group);
         home.retain(|s| !s.cards.is_empty());
         if home.len() < 4 {
             // A new account, or no connection for the rest: what is in the library.
             for (kind, title, cards) in [
-                ("playlists", "Çalma listelerin", &self.playlists),
-                ("albums", "Kaydettiğin albümler", &self.albums),
-                ("followed", "Takip ettiğin sanatçılar", &self.artists),
+                ("playlists", lang::t("Çalma listelerin", "Your playlists"), &self.playlists),
+                ("albums", lang::t("Kaydettiğin albümler", "Your saved albums"), &self.albums),
+                ("followed", lang::t("Takip ettiğin sanatçılar", "Artists you follow"), &self.artists),
             ] {
                 if !cards.is_empty() {
                     home.push(Shelf::new(kind, title, cards.clone()));
@@ -1264,6 +1363,7 @@ impl App {
                 st.hd = saved.current();
             }
             st.hd.version = VERSION;
+            st.hd.lang = lang::code().into();
             st.hd.user = st.user.id.clone();
             // The app starts with a new page, made from what was collected the last time.
             if st.hd.turn > 0 && now - st.hd.at >= OPEN_GAP {
@@ -1707,12 +1807,12 @@ impl App {
                 Ok(_) => {}
                 Err(e) => {
                     failed += 1;
-                    error = format!(", {failed} failed, the last one ({}): {e:#}", MIXES[i].1);
+                    error = format!(", {failed} failed, the last one ({}): {e:#}", MIXES[i].2);
                 }
             }
         }
         found.sort_by_key(|f| (std::cmp::Reverse(f.0), f.1));
-        log(format!("home: {} of {} mixes, first {:?}{error}", found.len(), MIXES.len(), found.first().map(|f| MIXES[f.1].1)));
+        log(format!("home: {} of {} mixes, first {:?}{error}", found.len(), MIXES.len(), found.first().map(|f| MIXES[f.1].2)));
         found.truncate(20);
         let top: Vec<Name> = {
             let st = self.st();
@@ -1839,7 +1939,11 @@ impl App {
     pub(crate) async fn fetch_made(self: &Arc<Self>, api: &Arc<Api>, id: &str) -> Result<()> {
         let card = {
             let st = self.st();
-            st.made_for().into_iter().find(|c| c.id == id).or_else(|| st.known.get(id).cloned()).context("liste bulunamadı")?
+            st.made_for()
+                .into_iter()
+                .find(|c| c.id == id)
+                .or_else(|| st.known.get(id).cloned())
+                .context(lang::t("liste bulunamadı", "the playlist wasn't found"))?
         };
         let tracks = match id.strip_prefix("mix:").unwrap_or("") {
             "top" => {
@@ -1852,7 +1956,7 @@ impl App {
             }
             "new" => self.new_songs(api).await,
             daily => {
-                let lead = daily.strip_prefix("daily:").context("bilinmeyen liste")?;
+                let lead = daily.strip_prefix("daily:").context(lang::t("bilinmeyen liste", "unknown playlist"))?;
                 let blend = self.st().hd.blends.iter().find(|b| b.artists.first().is_some_and(|a| a.0 == lead)).cloned();
                 // One of an earlier day.
                 let blend = blend.unwrap_or_else(|| Blend { artists: vec![(lead.to_string(), String::new())], img: card.img_l.clone() });
@@ -1860,7 +1964,7 @@ impl App {
             }
         };
         if tracks.is_empty() {
-            return Err(anyhow!("bu liste için şarkı bulunamadı"));
+            return Err(anyhow!(lang::t("bu liste için şarkı bulunamadı", "no songs were found for this playlist")));
         }
         self.put_read(made_page(&card, tracks));
         self.spawn_check_liked(id);
@@ -1893,7 +1997,10 @@ impl App {
     /// A daily mix: songs from the radios of its artists and the user's own favourites by them, in an
     /// order that changes once a day.
     async fn blend_songs(self: &Arc<Self>, b: &Blend) -> Result<Vec<Track>> {
-        let session = self.wait_session(Duration::from_secs(25)).await.context("Spotify oturumu hazır değil")?;
+        let session = self
+            .wait_session(Duration::from_secs(25))
+            .await
+            .context(lang::t("Spotify oturumu hazır değil", "the Spotify session isn't ready"))?;
         let ids: HashSet<&str> = b.artists.iter().map(|a| a.0.as_str()).collect();
         let mine: Vec<Track> = {
             let st = self.st();
@@ -1934,7 +2041,7 @@ impl App {
         }
         tracks.extend(mine);
         if tracks.is_empty() {
-            return Err(anyhow!("bu karışım için şarkı bulunamadı"));
+            return Err(anyhow!(lang::t("bu karışım için şarkı bulunamadı", "no songs were found for this mix")));
         }
         rng.shuffle(&mut tracks);
         tracks.truncate(50);
@@ -1946,9 +2053,13 @@ impl App {
 pub(crate) fn made_page(card: &Card, tracks: Vec<Track>) -> PageData {
     PageData {
         id: card.id.clone(),
-        label: "Senin için derlendi".into(),
+        label: lang::t("Senin için derlendi", "Made for you").into(),
         title: card.title.clone(),
-        desc: format!("{} Bu listeyi spotify-rs dinlediklerinden hazırladı.", sentence(&card.subtitle)),
+        desc: tr!(
+            "{} Bu listeyi spotify-rs dinlediklerinden hazırladı.",
+            "{} spotify-rs made this playlist from what you listen to.",
+            sentence(&card.subtitle)
+        ),
         cover: card.img_l.clone(),
         total: tracks.len() as u32,
         tracks,
@@ -1969,6 +2080,48 @@ mod tests {
 
     fn artist(id: &str, name: &str) -> Card {
         Card { id: format!("artist:{id}"), title: name.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn in_english() {
+        lang::set(true);
+        assert_eq!(localized("With Bryson Tiller, DJ Khaled and more"), "With Bryson Tiller, DJ Khaled and more");
+        assert_eq!(with_artists(["A", "B"]), "With A, B and more");
+        assert_eq!(local_title("37i9dQZF1E4abc", "Drake Radio"), "Drake Radio");
+        assert!(cover("repeat/or").ends_with("/repeat/or/en"));
+        let weekly =
+            Card { id: "playlist:37i9dQZEVXcxxxxxxxxxxx".into(), title: "Haftalık Keşif".into(), ..Default::default() };
+        assert_eq!(personal(&weekly).unwrap().1.title, "Discover Weekly");
+        let mut c = Card { subtitle: "Albüm • Drake".into(), ..Default::default() };
+        relabel(&mut c);
+        assert_eq!(c.subtitle, "Album • Drake");
+        lang::set(false);
+        relabel(&mut c);
+        assert_eq!(c.subtitle, "Albüm • Drake");
+        assert_eq!(relabeled("Drake • 2024"), "Drake • 2024");
+    }
+
+    #[test]
+    fn a_page_in_the_other_language_is_made_again() {
+        let radio = Radio {
+            songs: 50,
+            near: vec![("1".into(), "A".into()), ("2".into(), "B".into())],
+            line: "A, B ve daha fazlası ile".into(),
+            ..Default::default()
+        };
+        let hd = HomeData {
+            version: VERSION,
+            turn: 9,
+            own: vec![Card::default()],
+            radio: [("artist:x".into(), radio)].into(),
+            ..Default::default()
+        };
+        // A file from before there was a choice is Turkish.
+        assert_eq!(hd.clone().current().own.len(), 1);
+        lang::set(true);
+        let new = hd.current();
+        assert_eq!((new.turn, new.own.len()), (9, 0));
+        assert_eq!(new.radio["artist:x"].line, "With A, B and more");
     }
 
     #[test]

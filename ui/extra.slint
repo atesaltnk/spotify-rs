@@ -79,10 +79,10 @@ export component BrowseView inherits Rectangle {
 
     bs := ScrollFrame {
         content-height: root.tiles-y + ceil(root.n / root.cols) * (root.th + 24px) + 24px;
-        if root.nr > 0: Title { x: root.pad; y: 24px; text: "Son aramalar"; font-size: 24px; }
+        if root.nr > 0: Title { x: root.pad; y: 24px; text: @tr("Son aramalar"); font-size: 24px; }
         if root.nr > 0: Link {
             x: root.width - root.pad - self.width; y: 32px; width: self.preferred-width;
-            text: "Son aramaları temizle"; font-size: 14px; font-weight: 700;
+            text: @tr("Son aramaları temizle"); font-size: 14px; font-weight: 700;
             clicked => { AppState.clear-recent-searches(); }
         }
         for i in root.nr: RecentCard {
@@ -90,7 +90,7 @@ export component BrowseView inherits Rectangle {
             item: AppState.recent-searches[i];
             index: i;
         }
-        Title { x: root.pad; y: 24px + root.recent-h; text: "Hepsine göz at"; font-size: 24px; }
+        Title { x: root.pad; y: 24px + root.recent-h; text: @tr("Hepsine göz at"); font-size: 24px; }
         for i in root.count: Tile {
             x: root.pad + Math.mod(root.first + i, root.cols) * (root.tw + 24px);
             y: root.tiles-y + floor((root.first + i) / root.cols) * (root.th + 24px);
@@ -128,7 +128,7 @@ export component GenreView inherits Rectangle {
             font-size: self.room >= self.per-px * 96px ? 96px : self.room >= self.per-px * 72px ? 72px : 48px;
         }
         if AppState.page-loading && AppState.page-sections.length == 0: Text {
-            x: root.pad; y: 339px + 32px; text: "Yükleniyor…"; color: Theme.sub; font-size: 16px;
+            x: root.pad; y: 339px + 32px; text: @tr("Yükleniyor…"); color: Theme.sub; font-size: 16px;
         }
         if !AppState.page-loading && AppState.page-note != "": Text {
             x: root.pad; y: 339px + 32px; text: AppState.page-note; color: Theme.sub; font-size: 16px;
@@ -168,13 +168,13 @@ export component ShowView inherits Rectangle {
             if AppState.page-can-save: VerticalLayout {
                 alignment: center;
                 PillButton {
-                    text: AppState.page-saved ? "Takip ediliyor" : "Takip et";
+                    text: AppState.page-saved ? @tr("Takip ediliyor") : @tr("Takip et");
                     clicked => { AppState.page-save(); }
                 }
             }
             VerticalLayout { alignment: center; MoreButton { } }
         }
-        if AppState.page-desc != "": Title { x: root.pad; y: hero.height + 104px; text: "Hakkında"; font-size: 24px; }
+        if AppState.page-desc != "": Title { x: root.pad; y: hero.height + 104px; text: @tr("Hakkında"); font-size: 24px; }
         about := Text {
             x: root.pad; y: hero.height + 104px + 44px; width: min(root.w, 720px); height: self.preferred-height;
             visible: AppState.page-desc != "";
@@ -183,10 +183,10 @@ export component ShowView inherits Rectangle {
         }
         if AppState.page-desc != "": Link {
             x: root.pad; y: about.y + about.height + 12px; width: self.preferred-width;
-            text: root.more ? "Daha az göster" : "Daha fazla göster"; font-size: 14px; font-weight: 700; color: Theme.text;
+            text: root.more ? @tr("Daha az göster") : @tr("Daha fazla göster"); font-size: 14px; font-weight: 700; color: Theme.text;
             clicked => { root.more = !root.more; }
         }
-        Title { x: root.pad; y: root.list-y; text: "Tüm Bölümler"; font-size: 24px; }
+        Title { x: root.pad; y: root.list-y; text: @tr("Tüm Bölümler"); font-size: 24px; }
         // Rows stick out by their own padding, so the pictures line up with the headings.
         for i in root.count: EpisodeRow {
             x: root.pad - 16px; y: root.rows-y + (root.first + i) * 224px; width: root.w + 32px;
@@ -199,11 +199,11 @@ export component ShowView inherits Rectangle {
         }
         if root.n == 0: Text {
             x: root.pad; y: root.rows-y + 8px; color: Theme.sub; font-size: 16px;
-            text: AppState.page-loading ? "Yükleniyor…" : AppState.page-note != "" ? AppState.page-note : "Bu podcast'in bölümü yok.";
+            text: AppState.page-loading ? @tr("Yükleniyor…") : AppState.page-note != "" ? AppState.page-note : @tr("Bu podcast'in bölümü yok.");
         }
         if AppState.page-episodes-more: PillButton {
             x: (root.width - self.width) / 2; y: root.rows-y + root.n * 224px + 20px;
-            text: "Daha fazla bölüm"; clicked => { AppState.more-episodes(); }
+            text: @tr("Daha fazla bölüm"); clicked => { AppState.more-episodes(); }
         }
     }
     PageStrip { x: 0px; y: 0px; width: root.width; pad: root.pad; scroll: ss.scroll-y; hero-height: hero.height; }
@@ -235,9 +235,9 @@ export component ProfileView inherits Rectangle {
             x: root.pad; y: root.top-y; height: 32px;
             spacing: 8px;
             alignment: start;
-            Chip { text: "Son 4 hafta"; selected: AppState.profile-range == "short_term"; clicked => { AppState.set-profile-range("short_term"); } }
-            Chip { text: "Son 6 ay"; selected: AppState.profile-range == "medium_term"; clicked => { AppState.set-profile-range("medium_term"); } }
-            Chip { text: "Son 1 yıl"; selected: AppState.profile-range == "long_term"; clicked => { AppState.set-profile-range("long_term"); } }
+            Chip { text: @tr("Son 4 hafta"); selected: AppState.profile-range == "short_term"; clicked => { AppState.set-profile-range("short_term"); } }
+            Chip { text: @tr("Son 6 ay"); selected: AppState.profile-range == "medium_term"; clicked => { AppState.set-profile-range("medium_term"); } }
+            Chip { text: @tr("Son 1 yıl"); selected: AppState.profile-range == "long_term"; clicked => { AppState.set-profile-range("long_term"); } }
         }
         artists := Rectangle {
             x: root.pad; y: root.artists-y; width: root.w;
@@ -247,8 +247,8 @@ export component ProfileView inherits Rectangle {
                 section: AppState.page-sections[0]; sec-index: 0; origin: "page";
             }
         }
-        if root.n > 0: Title { x: root.pad; y: root.tracks-y; text: "En çok dinlediğin parçalar"; font-size: 24px; }
-        if root.n > 0: Text { x: root.pad; y: root.tracks-y + 34px; text: "Yalnızca sana görünür"; font-size: 14px; color: Theme.sub; }
+        if root.n > 0: Title { x: root.pad; y: root.tracks-y; text: @tr("En çok dinlediğin parçalar"); font-size: 24px; }
+        if root.n > 0: Text { x: root.pad; y: root.tracks-y + 34px; text: @tr("Yalnızca sana görünür"); font-size: 14px; color: Theme.sub; }
         for i in root.shown: TrackRow {
             x: root.pad; y: root.tracks-y + 68px + i * 56px; width: root.w;
             item: AppState.page-tracks[i];
@@ -261,11 +261,11 @@ export component ProfileView inherits Rectangle {
         }
         if root.n > 5: Link {
             x: root.pad + 16px; y: root.tracks-y + 68px + root.shown * 56px + 16px; width: self.preferred-width;
-            text: root.more ? "Daha az göster" : "Daha fazla göster"; font-size: 14px; font-weight: 700;
+            text: root.more ? @tr("Daha az göster") : @tr("Daha fazla göster"); font-size: 14px; font-weight: 700;
             clicked => { root.more = !root.more; }
         }
         if AppState.page-loading && root.n == 0: Text {
-            x: root.pad; y: root.artists-y + 8px; text: "Yükleniyor…"; color: Theme.sub; font-size: 16px;
+            x: root.pad; y: root.artists-y + 8px; text: @tr("Yükleniyor…"); color: Theme.sub; font-size: 16px;
         }
         rest := VerticalLayout {
             x: root.pad; y: root.rest-y; width: root.w; height: self.preferred-height;
@@ -350,11 +350,11 @@ export component FeedView inherits Rectangle {
             spacing: 8px;
             alignment: start;
             Chip {
-                text: "Müzik"; selected: AppState.feed-filter == "music";
+                text: @tr("Müzik"); selected: AppState.feed-filter == "music";
                 clicked => { AppState.feed-filter = AppState.feed-filter == "music" ? "" : "music"; AppState.feed-changed(); }
             }
             Chip {
-                text: "Podcast'ler ve Programlar"; selected: AppState.feed-filter == "podcast";
+                text: @tr("Podcast'ler ve Programlar"); selected: AppState.feed-filter == "podcast";
                 clicked => { AppState.feed-filter = AppState.feed-filter == "podcast" ? "" : "podcast"; AppState.feed-changed(); }
             }
         }
@@ -373,7 +373,7 @@ export component FeedView inherits Rectangle {
             x: root.pad; y: root.list-y + 48px; width: root.width - 2 * root.pad; height: self.preferred-height;
             spacing: 24px;
             Title {
-                text: AppState.feed-loading ? "Yükleniyor…" : root.news ? "Henüz senin için gösterebileceğimiz bir yenilik yok" : "Henüz bir şey çalmadın";
+                text: AppState.feed-loading ? @tr("Yükleniyor…") : root.news ? @tr("Henüz senin için gösterebileceğimiz bir yenilik yok") : @tr("Henüz bir şey çalmadın");
                 font-size: root.width < 700px ? 24px : 32px; horizontal-alignment: center; wrap: word-wrap;
             }
             if !AppState.feed-loading: Text {
@@ -391,10 +391,10 @@ export component Discography inherits Rectangle {
     property <length> cw: (root.width + 24px) / root.cols;
     property <int> total: AppState.page-disco.length > 0 ? AppState.page-disco[root.tab].items.length : 0;
     height: 93px + root.cw + 72px;
-    Title { x: 0px; y: 0px; text: "Diskografi"; font-size: 24px; }
+    Title { x: 0px; y: 0px; text: @tr("Diskografi"); font-size: 24px; }
     if root.total > root.cols: Link {
         x: root.width - self.width; y: 8px; width: self.preferred-width;
-        text: "Tümünü göster"; font-size: 14px; font-weight: 700;
+        text: @tr("Tümünü göster"); font-size: 14px; font-weight: 700;
         clicked => { AppState.show-all("disco", root.tab); }
     }
     HorizontalLayout {
@@ -464,7 +464,7 @@ component RecRow inherits Rectangle {
     Rectangle {
         x: root.width - 16px - self.width; y: 12px; width: at.preferred-width + 32px; height: 32px; border-radius: 16px;
         border-width: 1px; border-color: ad.has-hover ? #ffffff : #7c7c7c;
-        at := Text { text: "Ekle"; font-size: 14px; font-weight: 700; color: Theme.text; }
+        at := Text { text: @tr("Ekle"); font-size: 14px; font-weight: 700; color: Theme.text; }
         ad := TouchArea { clicked => { AppState.rec-add(root.index); } }
     }
 }
@@ -472,13 +472,13 @@ component RecRow inherits Rectangle {
 export component Recommendations inherits Rectangle {
     property <int> n: AppState.page-recs.length;
     height: root.n > 0 ? 68px + root.n * 56px + 16px + 20px : 100px;
-    Title { x: 16px; y: 0px; text: "Önerilenler"; font-size: 24px; }
-    Text { x: 16px; y: 34px; text: "Bu çalma listesindekilere göre"; font-size: 14px; color: Theme.sub; }
-    if root.n == 0: Text { x: 16px; y: 72px; text: "Yükleniyor…"; font-size: 14px; color: Theme.sub; }
+    Title { x: 16px; y: 0px; text: @tr("Önerilenler"); font-size: 24px; }
+    Text { x: 16px; y: 34px; text: @tr("Bu çalma listesindekilere göre"); font-size: 14px; color: Theme.sub; }
+    if root.n == 0: Text { x: 16px; y: 72px; text: @tr("Yükleniyor…"); font-size: 14px; color: Theme.sub; }
     for i in root.n: RecRow { x: 0px; y: 68px + i * 56px; width: root.width; item: AppState.page-recs[i]; index: i; }
     if root.n > 0: Link {
         x: root.width - 16px - self.width; y: 68px + root.n * 56px + 16px; width: self.preferred-width;
-        text: AppState.page-recs-state == "loading" ? "Yükleniyor…" : "Yenile"; font-size: 14px; font-weight: 700;
+        text: AppState.page-recs-state == "loading" ? @tr("Yükleniyor…") : @tr("Yenile"); font-size: 14px; font-weight: 700;
         clicked => { AppState.rec-refresh(); }
     }
 }
@@ -511,7 +511,7 @@ export component LyricsView inherits Rectangle {
             spacing: 14px;
             visible: root.ready;
             if root.ready && !AppState.lyrics-synced: Text {
-                text: "Bu sözler henüz şarkıyla eşleşmiyor.";
+                text: @tr("Bu sözler henüz şarkıyla eşleşmiyor.");
                 font-size: 14px; font-weight: 700; color: root.plain ? #ffffffb3 : AppState.lyrics-text;
             }
             for l[i] in AppState.lyrics-lines: lta := TouchArea {
@@ -538,7 +538,7 @@ export component LyricsView inherits Rectangle {
                 }
             }
             if root.ready && AppState.lyrics-provider != "": Text {
-                text: "Sözler: " + AppState.lyrics-provider;
+                text: @tr("Sözler: {}", AppState.lyrics-provider);
                 font-size: 14px; color: root.plain ? #ffffffb3 : AppState.lyrics-text;
             }
         }
@@ -550,9 +550,9 @@ export component LyricsView inherits Rectangle {
     }
     if !root.ready: Text {
         width: root.width - 64px;
-        text: AppState.lyrics-state == "loading" ? "Sözler yükleniyor…"
-            : AppState.lyrics-state == "error" ? "Sözler şu anda alınamadı."
-            : !AppState.np-has ? "Sözleri görmek için bir şarkı çal." : "Bu şarkının sözleri yok.";
+        text: AppState.lyrics-state == "loading" ? @tr("Sözler yükleniyor…")
+            : AppState.lyrics-state == "error" ? @tr("Sözler şu anda alınamadı.")
+            : !AppState.np-has ? @tr("Sözleri görmek için bir şarkı çal.") : @tr("Bu şarkının sözleri yok.");
         font-size: 24px; font-weight: 700; color: Theme.text;
         horizontal-alignment: center; wrap: word-wrap;
     }
@@ -608,7 +608,7 @@ export component FullScreenView inherits Rectangle {
         opacity: root.on;
         alignment: center;
         spacing: 2px;
-        Text { text: "Şuradan çalıyor"; font-size: 12px; color: #ffffffb3; }
+        Text { text: @tr("Şuradan çalıyor"); font-size: 12px; color: #ffffffb3; }
         Text { text: AppState.np-context-name; font-size: 14px; font-weight: 700; color: #ffffff; overflow: elide; }
     }
 
@@ -756,7 +756,7 @@ export component MiniView inherits Rectangle {
     }
     Text {
         x: 16px; y: root.width + 12px; width: root.width - 32px - 40px;
-        text: AppState.np-has ? AppState.np-title : "Çalan bir şey yok"; font-size: 16px; font-weight: 700; color: Theme.text; overflow: elide;
+        text: AppState.np-has ? AppState.np-title : @tr("Çalan bir şey yok"); font-size: 16px; font-weight: 700; color: Theme.text; overflow: elide;
     }
     Text {
         x: 16px; y: root.width + 35px; width: root.width - 32px - 40px;

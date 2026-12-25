@@ -364,7 +364,10 @@ mod sys {
                 std::ptr::null_mut(),
             );
             if r != 0 {
-                return Err(format!("kayıt defteri anahtarı açılamadı (hata {r})"));
+                return Err(tr!(
+                    "kayıt defteri anahtarı açılamadı (hata {r})",
+                    "the registry key couldn't be opened (error {r})"
+                ));
             }
             let mut err = None;
             for (name, v) in values {
@@ -377,7 +380,10 @@ mod sys {
                     Val::Dword(d) => RegSetValueExW(key, name_w.as_ptr(), 0, REG_DWORD, (d as *const u32).cast(), 4),
                 };
                 if r != 0 && err.is_none() {
-                    err = Some(format!("kayıt defterine \"{name}\" yazılamadı (hata {r})"));
+                    err = Some(tr!(
+                        "kayıt defterine \"{name}\" yazılamadı (hata {r})",
+                        "\"{name}\" couldn't be written to the registry (error {r})"
+                    ));
                 }
             }
             RegCloseKey(key);
@@ -467,7 +473,7 @@ mod sys {
     }
     pub fn terminate(_pid: u32) {}
     pub fn write_key(_sub: &str, _v: &[(&str, Val)]) -> Result<(), String> {
-        Err("yalnız Windows".into())
+        Err("Windows only".into())
     }
     pub fn read_str(_sub: &str, _v: &str) -> Option<String> {
         None

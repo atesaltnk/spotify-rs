@@ -2,7 +2,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn main() {
-    slint_build::compile("ui/app.slint").expect("Slint arayüzü derlenemedi");
+    // The English texts of the interface are in `lang/`; the Turkish ones are in the .slint files.
+    let config = slint_build::CompilerConfiguration::new()
+        .with_bundled_translations("lang")
+        .with_default_translation_context(slint_build::DefaultTranslationContext::None);
+    slint_build::compile_with_config("ui/app.slint", config).expect("could not compile the Slint interface");
     // Version: GitHub Actions passes the build number in `SPOTIFY_RS_BUILD` → `0.1.<n>`;
     // local builds use the version in Cargo.toml (and the update check is off, see update.rs).
     println!("cargo:rerun-if-env-changed=SPOTIFY_RS_BUILD");
@@ -58,13 +62,13 @@ fn windows_resources(v: &str) {
         return;
     }
     let Some(rc) = find_rc() else {
-        println!("cargo:warning=rc.exe (Windows SDK) bulunamadı; exe simgesiz derlenecek");
+        println!("cargo:warning=rc.exe (Windows SDK) was not found; the exe gets no icon");
         return;
     };
     let out = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR yok"));
     // rc.exe only gets relative ASCII paths: the project path contains Turkish and special characters.
-    std::fs::copy("assets/icon.ico", out.join("icon.ico")).expect("assets/icon.ico kopyalanamadı");
-    std::fs::write(out.join("app.manifest"), MANIFEST).expect("app.manifest yazılamadı");
+    std::fs::copy("assets/icon.ico", out.join("icon.ico")).expect("could not copy assets/icon.ico");
+    std::fs::write(out.join("app.manifest"), MANIFEST).expect("could not write app.manifest");
     let n: Vec<u16> = v.split('.').map(|p| p.parse().unwrap_or(0)).chain(std::iter::repeat(0)).take(4).collect();
     let rc_text = format!(
         r#"1 ICON "icon.ico"
@@ -97,7 +101,7 @@ END
         c = n[2],
         d = n[3],
     );
-    std::fs::write(out.join("app.rc"), rc_text).expect("app.rc yazılamadı");
+    std::fs::write(out.join("app.rc"), rc_text).expect("could not write app.rc");
     let ok = Command::new(&rc)
         .current_dir(&out)
         .args(["/nologo", "/fo", "app.res", "app.rc"])
@@ -106,7 +110,7 @@ END
     if ok {
         println!("cargo:rustc-link-arg-bins={}", out.join("app.res").display());
     } else {
-        println!("cargo:warning=rc.exe simge kaynağını derleyemedi; exe simgesiz derlenecek");
+        println!("cargo:warning=rc.exe could not compile the icon resource; the exe gets no icon");
     }
 }
 

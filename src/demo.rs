@@ -1,117 +1,177 @@
 //! Made-up data for checking the look. Only enabled through the test hook (SPOTIFY_RS_DEBUG):
 //! the `demo` command fills the UI with a sample library, pages and "now playing" without
 //! signing in or using the network. Covers are generated in code from "demo:" addresses.
-//! All names are made up.
+//! All names are made up. They come in both languages, like the interface.
 
 use crate::{
     App, AppState, AppWindow, IMG_S, LIKED, Nav, PageData,
     api::{self, Card, Episode, Rgba, Track},
     extras::{self, News},
     home::{self, Shelf},
-    liked_card, util, with_ui,
+    lang, liked_card, util, with_ui,
 };
 use slint::ComponentHandle;
 use std::{collections::HashMap, sync::Arc, time::Instant};
 
-const ARTISTS: [&str; 8] =
-    ["Deniz Aksu", "Mavi Kuşlar", "Ekin Yıldız", "Kuzey Işıkları", "Lale Orkestrası", "Arda Sel", "Gece Treni", "Nehir Kara"];
+type Text = (&'static str, &'static str);
 
-/// (name, artist index, year, type)
-const ALBUMS: [(&str, usize, &str, &str); 10] = [
-    ("Kıyı Şeridi", 0, "2024", "Albüm"),
-    ("Yankılar", 1, "2023", "Albüm"),
-    ("Ayna", 2, "2025", "Albüm"),
-    ("Kutup Yıldızı", 3, "2022", "Albüm"),
-    ("Bahar Valsi", 4, "2021", "Albüm"),
-    ("Sessiz Sokaklar", 5, "2024", "EP"),
-    ("Son Durak", 6, "2023", "Albüm"),
-    ("Akıntı", 7, "2025", "Single"),
-    ("Gün Batımı Seansları", 0, "2022", "Albüm"),
-    ("Rüzgâr Gülü", 1, "2025", "Single"),
+/// The made-up text in the language of the interface.
+fn say(t: Text) -> &'static str {
+    lang::t(t.0, t.1)
+}
+
+const ARTISTS: [Text; 8] = [
+    ("Deniz Aksu", "Dawn Whitaker"),
+    ("Mavi Kuşlar", "The Blue Finches"),
+    ("Ekin Yıldız", "Milo Hart"),
+    ("Kuzey Işıkları", "Northern Glow"),
+    ("Lale Orkestrası", "Lily Street Orchestra"),
+    ("Arda Sel", "Owen Reed"),
+    ("Gece Treni", "Night Train"),
+    ("Nehir Kara", "River Lane"),
 ];
 
+/// (name, artist index, year, type)
+const ALBUMS: [(Text, usize, &str, &str); 10] = [
+    (("Kıyı Şeridi", "Shoreline"), 0, "2024", "album"),
+    (("Yankılar", "Echoes"), 1, "2023", "album"),
+    (("Ayna", "Mirror"), 2, "2025", "album"),
+    (("Kutup Yıldızı", "North Star"), 3, "2022", "album"),
+    (("Bahar Valsi", "Spring Waltz"), 4, "2021", "album"),
+    (("Sessiz Sokaklar", "Quiet Streets"), 5, "2024", "ep"),
+    (("Son Durak", "Last Stop"), 6, "2023", "album"),
+    (("Akıntı", "Undertow"), 7, "2025", "single"),
+    (("Gün Batımı Seansları", "Sunset Sessions"), 0, "2022", "album"),
+    (("Rüzgâr Gülü", "Windmill"), 1, "2025", "single"),
+];
+
+const DEMO_USER: Text = ("Demo Kullanıcı", "Demo User");
+
 /// (name, owner, description)
-const PLAYLISTS: [(&str, &str, &str); 12] = [
-    ("Gece Sürüşü", "Demo Kullanıcı", "Şehir ışıkları altında uzun yollar için."),
-    ("Sabah Kahvesi", "Demo Kullanıcı", ""),
-    ("Odaklan", "Ece", "Sözsüz, sakin, dikkat dağıtmayan parçalar."),
-    ("Yaz Akşamı", "Demo Kullanıcı", ""),
-    ("Spor Salonu", "Bora", "Tempo hiç düşmesin."),
-    ("Yağmurlu Günler", "Demo Kullanıcı", ""),
-    ("Yol Şarkıları", "Demo Kullanıcı", "Camlar açık, ses sonuna kadar."),
-    ("Akustik Pazar", "Ece", ""),
-    ("Eski Defterler", "Demo Kullanıcı", ""),
-    ("Mutfakta Dans", "Demo Kullanıcı", ""),
-    ("Uyku Öncesi", "Bora", "Yavaş ve yumuşak."),
-    ("Hafta Sonu Karışık", "Demo Kullanıcı", ""),
+const PLAYLISTS: [(Text, Text, Text); 12] = [
+    (
+        ("Gece Sürüşü", "Night Drive"),
+        DEMO_USER,
+        ("Şehir ışıkları altında uzun yollar için.", "For long roads under the city lights."),
+    ),
+    (("Sabah Kahvesi", "Morning Coffee"), DEMO_USER, ("", "")),
+    (
+        ("Odaklan", "Focus"),
+        ("Ece", "Emma"),
+        ("Sözsüz, sakin, dikkat dağıtmayan parçalar.", "No words, calm, nothing that distracts."),
+    ),
+    (("Yaz Akşamı", "Summer Evening"), DEMO_USER, ("", "")),
+    (("Spor Salonu", "Workout"), ("Bora", "Ben"), ("Tempo hiç düşmesin.", "The tempo never drops.")),
+    (("Yağmurlu Günler", "Rainy Days"), DEMO_USER, ("", "")),
+    (("Yol Şarkıları", "Road Songs"), DEMO_USER, ("Camlar açık, ses sonuna kadar.", "Windows down, volume all the way up.")),
+    (("Akustik Pazar", "Acoustic Sunday"), ("Ece", "Emma"), ("", "")),
+    (("Eski Defterler", "Old Notebooks"), DEMO_USER, ("", "")),
+    (("Mutfakta Dans", "Kitchen Dance Floor"), DEMO_USER, ("", "")),
+    (("Uyku Öncesi", "Before Sleep"), ("Bora", "Ben"), ("Yavaş ve yumuşak.", "Slow and soft.")),
+    (("Hafta Sonu Karışık", "Weekend Shuffle"), DEMO_USER, ("", "")),
 ];
 
 /// (name, publisher, description)
-const SHOWS: [(&str, &str, &str); 6] = [
-    ("Gece Vardiyası", "Kıyı Medya", "Geceleri çalışanlarla uykusuz sohbetler. Her hafta farklı bir meslek, farklı bir şehir ve sabaha kadar süren bir hikâye. Konuklarımız arasında fırıncılar, hemşireler, kaptanlar ve radyocular var. Bölümler her salı ve cuma yayınlanıyor; sorularını ve hikâyelerini bize yazabilirsin."),
-    ("Eski Haritalar", "Ece Tunç", "Unutulmuş yollar, değişen sınırlar ve haritaların anlatmadıkları."),
-    ("Beş Dakikada Bilim", "Merak Ofisi", "Tek soru, beş dakika, anlaşılır bir yanıt."),
-    ("Sahne Arkası", "Bora Kaya", "Konserlerin görünmeyen yüzü: ses, ışık, yol ve kahve."),
-    ("Kısa Film Kulübü", "Kıyı Medya", "Her hafta bir kısa film, iki farklı görüş."),
-    ("Mutfak Notları", "Lale Demir", "Tarif değil, hikâye."),
+const SHOWS: [(Text, Text, Text); 6] = [
+    (
+        ("Gece Vardiyası", "Night Shift"),
+        ("Kıyı Medya", "Shoreline Media"),
+        (
+            "Geceleri çalışanlarla uykusuz sohbetler. Her hafta farklı bir meslek, farklı bir şehir ve sabaha kadar süren bir hikâye. Konuklarımız arasında fırıncılar, hemşireler, kaptanlar ve radyocular var. Bölümler her salı ve cuma yayınlanıyor; sorularını ve hikâyelerini bize yazabilirsin.",
+            "Sleepless talks with people who work at night. Every week another job, another city and a story that goes on until morning. Our guests include bakers, nurses, captains and radio hosts. Episodes come out every Tuesday and Friday; you can write to us with your questions and stories.",
+        ),
+    ),
+    (
+        ("Eski Haritalar", "Old Maps"),
+        ("Ece Tunç", "Emma Dunn"),
+        (
+            "Unutulmuş yollar, değişen sınırlar ve haritaların anlatmadıkları.",
+            "Forgotten roads, moving borders and what the maps don't tell.",
+        ),
+    ),
+    (
+        ("Beş Dakikada Bilim", "Science in Five"),
+        ("Merak Ofisi", "Office of Curiosity"),
+        ("Tek soru, beş dakika, anlaşılır bir yanıt.", "One question, five minutes, an answer you can follow."),
+    ),
+    (
+        ("Sahne Arkası", "Backstage"),
+        ("Bora Kaya", "Ben Carter"),
+        (
+            "Konserlerin görünmeyen yüzü: ses, ışık, yol ve kahve.",
+            "The side of concerts nobody sees: sound, light, the road and coffee.",
+        ),
+    ),
+    (
+        ("Kısa Film Kulübü", "Short Film Club"),
+        ("Kıyı Medya", "Shoreline Media"),
+        ("Her hafta bir kısa film, iki farklı görüş.", "One short film a week, two different views."),
+    ),
+    (("Mutfak Notları", "Kitchen Notes"), ("Lale Demir", "Lily Demir"), ("Tarif değil, hikâye.", "Not recipes, stories.")),
 ];
 
-const EPISODES: [&str; 12] = [
-    "Limandaki ilk gece",
-    "Fırıncının saati",
-    "Kayıp sınır taşı",
-    "Neden gökyüzü siyah?",
-    "Turne otobüsünde bir hafta",
-    "Sessiz film, yüksek ses",
-    "Annemin defteri",
-    "Kuzeye giden tren ve yolda unutulan bavulun hikâyesi: ikinci ve son bölüm",
-    "Işıkları kim kapattı?",
-    "Bir dakikada deprem",
-    "Şehrin altındaki şehir",
-    "Yılın son bölümü",
+const EPISODES: [Text; 12] = [
+    ("Limandaki ilk gece", "The first night in the harbor"),
+    ("Fırıncının saati", "The baker's clock"),
+    ("Kayıp sınır taşı", "The lost border stone"),
+    ("Neden gökyüzü siyah?", "Why is the sky black?"),
+    ("Turne otobüsünde bir hafta", "A week on the tour bus"),
+    ("Sessiz film, yüksek ses", "Silent film, loud sound"),
+    ("Annemin defteri", "My mother's notebook"),
+    (
+        "Kuzeye giden tren ve yolda unutulan bavulun hikâyesi: ikinci ve son bölüm",
+        "The train going north and the story of the suitcase left on the way: second and last part",
+    ),
+    ("Işıkları kim kapattı?", "Who turned off the lights?"),
+    ("Bir dakikada deprem", "Earthquakes in a minute"),
+    ("Şehrin altındaki şehir", "The city under the city"),
+    ("Yılın son bölümü", "The last episode of the year"),
 ];
 
-const TITLES: [&str; 40] = [
-    "Uzak Kıyılar",
-    "Mavi Saat",
-    "Kırık Pusula",
-    "Yavaş Çekim",
-    "Gece Yarısı Treni",
-    "Rüzgârın Sesi",
-    "Altın Saat",
-    "Son Mektup",
-    "Kâğıt Gemiler",
-    "Ay Işığında",
-    "Eski Plaklar",
-    "Sonsuz Yaz",
-    "Neon Sokaklar",
-    "Kar Tanesi",
-    "İlk Adım",
-    "Ters Akıntı",
-    "Uykusuz",
-    "Kayıp Şehir",
-    "Sessiz Liman",
-    "Pencere Kenarı",
-    "Yıldız Tozu",
-    "Çatı Katı",
-    "Dönme Dolap",
-    "Güneşe Doğru",
-    "Kısa Devre",
-    "Sarı Yapraklar",
-    "Taş Duvarlar",
-    "Gece Mavisi",
-    "Hafif Rüzgâr",
-    "Köprü Altı",
-    "Bir Zamanlar Şehrin Öbür Ucunda Unutulmuş Bir Şarkı (Akustik Versiyon)",
-    "Sis Perdesi",
-    "Derin Nefes",
-    "Mor Bulutlar",
-    "Uzun Yol",
-    "Tren Garı",
-    "Kum Saati",
-    "Okyanus",
-    "Martılar",
-    "Sonbahar",
+const TITLES: [Text; 40] = [
+    ("Uzak Kıyılar", "Distant Shores"),
+    ("Mavi Saat", "Blue Hour"),
+    ("Kırık Pusula", "Broken Compass"),
+    ("Yavaş Çekim", "Slow Motion"),
+    ("Gece Yarısı Treni", "Midnight Train"),
+    ("Rüzgârın Sesi", "The Sound of the Wind"),
+    ("Altın Saat", "Golden Hour"),
+    ("Son Mektup", "The Last Letter"),
+    ("Kâğıt Gemiler", "Paper Boats"),
+    ("Ay Işığında", "By Moonlight"),
+    ("Eski Plaklar", "Old Records"),
+    ("Sonsuz Yaz", "Endless Summer"),
+    ("Neon Sokaklar", "Neon Streets"),
+    ("Kar Tanesi", "Snowflake"),
+    ("İlk Adım", "First Step"),
+    ("Ters Akıntı", "Countercurrent"),
+    ("Uykusuz", "Sleepless"),
+    ("Kayıp Şehir", "Lost City"),
+    ("Sessiz Liman", "Quiet Harbor"),
+    ("Pencere Kenarı", "Window Seat"),
+    ("Yıldız Tozu", "Stardust"),
+    ("Çatı Katı", "The Attic"),
+    ("Dönme Dolap", "Ferris Wheel"),
+    ("Güneşe Doğru", "Toward the Sun"),
+    ("Kısa Devre", "Short Circuit"),
+    ("Sarı Yapraklar", "Yellow Leaves"),
+    ("Taş Duvarlar", "Stone Walls"),
+    ("Gece Mavisi", "Midnight Blue"),
+    ("Hafif Rüzgâr", "Light Breeze"),
+    ("Köprü Altı", "Under the Bridge"),
+    (
+        "Bir Zamanlar Şehrin Öbür Ucunda Unutulmuş Bir Şarkı (Akustik Versiyon)",
+        "A Song Forgotten Once Upon a Time at the Other End of the City (Acoustic Version)",
+    ),
+    ("Sis Perdesi", "Curtain of Fog"),
+    ("Derin Nefes", "Deep Breath"),
+    ("Mor Bulutlar", "Purple Clouds"),
+    ("Uzun Yol", "Long Road"),
+    ("Tren Garı", "Train Station"),
+    ("Kum Saati", "Hourglass"),
+    ("Okyanus", "Ocean"),
+    ("Martılar", "Seagulls"),
+    ("Sonbahar", "Autumn"),
 ];
 
 fn hash(s: &str) -> u64 {
@@ -182,12 +242,20 @@ fn img(key: &str) -> (String, String) {
     (format!("demo:{key}"), format!("demo:{key}"))
 }
 
+fn kind_name(kind: &str) -> &'static str {
+    match kind {
+        "single" => "Single",
+        "ep" => "EP",
+        _ => lang::t("Albüm", "Album"),
+    }
+}
+
 fn artist_card(i: usize) -> Card {
     let (s, l) = img(&format!("artist{i}"));
     Card {
         id: format!("artist:dR{i}"),
-        title: ARTISTS[i].into(),
-        subtitle: "Sanatçı".into(),
+        title: say(ARTISTS[i]).into(),
+        subtitle: lang::t("Sanatçı", "Artist").into(),
         img_s: s,
         img_l: l,
         round: true,
@@ -199,12 +267,12 @@ fn album_card(i: usize, subtitle: String) -> Card {
     let (s, l) = img(&format!("album{i}"));
     Card {
         id: format!("album:dA{i}"),
-        title: ALBUMS[i].0.into(),
+        title: say(ALBUMS[i].0).into(),
         subtitle,
         img_s: s,
         img_l: l,
         total: 10,
-        owner_name: ARTISTS[ALBUMS[i].1].into(),
+        owner_name: say(ARTISTS[ALBUMS[i].1]).into(),
         added: util::now_secs() - 86_400 * (9 + 7 * i as i64),
         ..Default::default()
     }
@@ -212,6 +280,7 @@ fn album_card(i: usize, subtitle: String) -> Card {
 
 fn show_card(i: usize) -> Card {
     let (name, publisher, desc) = SHOWS[i];
+    let (name, publisher, desc) = (say(name), say(publisher), say(desc));
     let (s, l) = img(&format!("show{i}"));
     Card {
         id: format!("show:dS{i}"),
@@ -233,12 +302,13 @@ fn episode(show: usize, k: usize, now: i64) -> Episode {
     Episode {
         uri: format!("spotify:episode:dE{show}x{k}"),
         id: format!("dE{show}x{k}"),
-        title: format!("{}. {}", 64 - k, EPISODES[(k + show * 5) % EPISODES.len()]),
+        title: format!("{}. {}", 64 - k, say(EPISODES[(k + show * 5) % EPISODES.len()])),
         show_id: format!("dS{show}"),
-        show: SHOWS[show].0.into(),
-        desc: format!(
+        show: say(SHOWS[show].0).into(),
+        desc: tr!(
             "{} programının bu bölümünde bir soruyla başlıyor, konuğumuzla uzun bir yolculuğa çıkıyoruz. Yol boyunca duyduğun sesler gerçek kayıtlardan; bölümün sonunda dinleyici mektuplarını okuyoruz.",
-            SHOWS[show].0
+            "This episode of {} starts with a question, and then we go on a long journey with our guest. The sounds you hear on the way are real recordings; at the end of the episode we read letters from our listeners.",
+            say(SHOWS[show].0)
         ),
         at: now - 86_400 * (show as i64 + 4 * k as i64),
         duration_ms: 600_000 + (h % 5_000_000) as u32,
@@ -250,15 +320,17 @@ fn episode(show: usize, k: usize, now: i64) -> Episode {
 
 fn playlist_card(i: usize) -> Card {
     let (name, owner, desc) = PLAYLISTS[i];
+    let mine = owner == DEMO_USER;
+    let (name, owner, desc) = (say(name), say(owner), say(desc));
     let (s, l) = img(&format!("playlist{i}"));
     Card {
         id: format!("playlist:dP{i}"),
         title: name.into(),
-        subtitle: format!("Çalma listesi • {owner}"),
+        subtitle: tr!("Çalma listesi • {owner}", "Playlist • {owner}"),
         img_s: s,
         img_l: l,
         // The demo user's own playlists (for the edit / delete / remove track menus).
-        owner_id: if owner == "Demo Kullanıcı" { "demo".into() } else { owner.into() },
+        owner_id: if mine { "demo".into() } else { owner.into() },
         owner_name: owner.into(),
         desc: desc.into(),
         total: 24,
@@ -272,19 +344,19 @@ fn playlist_card(i: usize) -> Card {
 fn track(n: usize, now: i64) -> Track {
     let al = n % ALBUMS.len();
     let ar = ALBUMS[al].1;
-    let mut artists = vec![(format!("dR{ar}"), ARTISTS[ar].to_string())];
+    let mut artists = vec![(format!("dR{ar}"), say(ARTISTS[ar]).to_string())];
     if n % 7 == 3 {
         let other = (ar + 3) % ARTISTS.len();
-        artists.push((format!("dR{other}"), ARTISTS[other].to_string()));
+        artists.push((format!("dR{other}"), say(ARTISTS[other]).to_string()));
     }
     let (s, l) = img(&format!("album{al}"));
     let h = hash(&format!("t{n}"));
     Track {
         uri: format!("spotify:track:demo{n}"),
         id: format!("demo{n}"),
-        title: TITLES[n % TITLES.len()].into(),
+        title: say(TITLES[n % TITLES.len()]).into(),
         artists,
-        album: ALBUMS[al].0.into(),
+        album: say(ALBUMS[al].0).into(),
         album_id: format!("dA{al}"),
         img_s: s,
         img_l: l,
@@ -338,8 +410,8 @@ impl crate::App {
         let now = util::now_secs();
         let artists: Vec<Card> = (0..ARTISTS.len()).map(artist_card).collect();
         let albums: Vec<Card> = (0..ALBUMS.len())
-            .filter(|&i| ALBUMS[i].3 == "Albüm")
-            .map(|i| album_card(i, format!("Albüm • {}", ARTISTS[ALBUMS[i].1])))
+            .filter(|&i| ALBUMS[i].3 == "album")
+            .map(|i| album_card(i, tr!("Albüm • {}", "Album • {}", say(ARTISTS[ALBUMS[i].1]))))
             .collect();
         let playlists: Vec<Card> = (0..PLAYLISTS.len()).map(playlist_card).collect();
 
@@ -348,9 +420,9 @@ impl crate::App {
         let mut pages: Vec<PageData> = Vec::new();
         pages.push(PageData {
             id: LIKED.into(),
-            label: "Çalma listesi".into(),
-            title: "Beğenilen Şarkılar".into(),
-            owner: "Demo Kullanıcı".into(),
+            label: lang::t("Çalma listesi", "Playlist").into(),
+            title: lang::t("Beğenilen Şarkılar", "Liked Songs").into(),
+            owner: say(DEMO_USER).into(),
             liked: true,
             tracks: liked_tracks.clone(),
             total: liked_total,
@@ -364,7 +436,7 @@ impl crate::App {
             let tracks: Vec<Track> = (0..24).map(|k| track(i * 5 + k * 2, now)).collect();
             pages.push(PageData {
                 id: c.id.clone(),
-                label: "Çalma listesi".into(),
+                label: lang::t("Çalma listesi", "Playlist").into(),
                 title: c.title.clone(),
                 desc: c.desc.clone(),
                 owner: c.owner_name.clone(),
@@ -385,16 +457,16 @@ impl crate::App {
         }
         for (i, (name, ar, year, kind)) in ALBUMS.iter().enumerate() {
             let count = match *kind {
-                "Single" => 1,
-                "EP" => 5,
+                "single" => 1,
+                "ep" => 5,
                 _ => 11,
             };
             let tracks: Vec<Track> = (0..count)
                 .map(|k| {
                     let mut t = track(i + k * ALBUMS.len(), now);
-                    t.album = (*name).into();
+                    t.album = say(*name).into();
                     t.album_id = format!("dA{i}");
-                    t.artists[0] = (format!("dR{ar}"), ARTISTS[*ar].into());
+                    t.artists[0] = (format!("dR{ar}"), say(ARTISTS[*ar]).into());
                     t.number = k as u32 + 1;
                     t.added = 0;
                     t
@@ -403,53 +475,57 @@ impl crate::App {
             let more: Vec<Card> = (0..ALBUMS.len())
                 .filter(|&j| j != i)
                 .take(7)
-                .map(|j| album_card(j, format!("{} • {}", ALBUMS[j].2, ARTISTS[ALBUMS[j].1])))
+                .map(|j| album_card(j, format!("{} • {}", ALBUMS[j].2, say(ARTISTS[ALBUMS[j].1]))))
                 .collect();
             pages.push(PageData {
                 id: format!("album:dA{i}"),
-                label: (*kind).into(),
-                title: (*name).into(),
-                owner: ARTISTS[*ar].into(),
+                label: kind_name(kind).into(),
+                title: say(*name).into(),
+                owner: say(ARTISTS[*ar]).into(),
                 year: (*year).into(),
                 cover: format!("demo:album{i}"),
                 total: tracks.len() as u32,
                 tracks,
-                sections: vec![(format!("{} tarafından daha fazlası", ARTISTS[*ar]), more)],
+                sections: vec![(tr!("{} tarafından daha fazlası", "More by {}", say(ARTISTS[*ar])), more)],
                 saved: Some(i % 2 == 0),
                 ready: true,
                 ..Default::default()
             });
         }
         for (i, name) in ARTISTS.iter().enumerate() {
+            let name = say(*name);
             let top: Vec<Track> = (0..10).map(|k| track(i + k * ARTISTS.len(), now)).collect();
             let own = |single: bool| -> Vec<Card> {
                 (0..ALBUMS.len())
-                    .filter(|&j| (ALBUMS[j].3 == "Albüm") != single)
-                    .map(|j| album_card(j, format!("{} • {}", ALBUMS[j].2, ALBUMS[j].3)))
+                    .filter(|&j| (ALBUMS[j].3 == "album") != single)
+                    .map(|j| album_card(j, format!("{} • {}", ALBUMS[j].2, kind_name(ALBUMS[j].3))))
                     .collect()
             };
             pages.push(PageData {
                 id: format!("artist:dR{i}"),
-                title: (*name).into(),
+                title: name.into(),
                 cover: format!("demo:artist{i}"),
                 round: true,
                 total: top.len() as u32,
                 tracks: top,
                 has_cover: true,
                 disco: vec![
-                    ("Popüler yayınlar".into(), own(true).into_iter().chain(own(false)).collect()),
-                    ("Albümler".into(), own(false)),
-                    ("Single'lar ve EP'ler".into(), own(true)),
+                    (lang::t("Popüler yayınlar", "Popular releases").into(), own(true).into_iter().chain(own(false)).collect()),
+                    (lang::t("Albümler", "Albums").into(), own(false)),
+                    (lang::t("Single'lar ve EP'ler", "Singles and EPs").into(), own(true)),
                 ],
                 sections: vec![
                     (
-                        "Hayranların beğendikleri".into(),
+                        lang::t("Hayranların beğendikleri", "Fans also like").into(),
                         (0..ARTISTS.len()).filter(|&j| j != i).map(artist_card).collect(),
                     ),
-                    ("Yer aldığı albümler".into(), own(false)),
+                    (lang::t("Yer aldığı albümler", "Appears On").into(), own(false)),
                 ],
                 saved: Some(i % 3 == 0),
-                bio: format!("{name}, bu demo kitaplığındaki uydurma bir sanatçıdır. Gerçek hesapla girişte burada Spotify'daki biyografi görünür."),
+                bio: tr!(
+                    "{name}, bu demo kitaplığındaki uydurma bir sanatçıdır. Gerçek hesapla girişte burada Spotify'daki biyografi görünür.",
+                    "{name} is a made-up artist of this demo library. With a real account the biography from Spotify shows up here."
+                ),
                 ready: true,
                 ..Default::default()
             });
@@ -479,9 +555,9 @@ impl crate::App {
                 title: name.into(),
                 color: Some(rgb),
                 sections: vec![
-                    ("Popüler çalma listeleri".into(), playlists.clone()),
-                    ("Sanatçılar".into(), artists.clone()),
-                    ("Albümler".into(), albums.clone()),
+                    (lang::t("Popüler çalma listeleri", "Popular playlists").into(), playlists.clone()),
+                    (lang::t("Sanatçılar", "Artists").into(), artists.clone()),
+                    (lang::t("Albümler", "Albums").into(), albums.clone()),
                 ],
                 ready: true,
                 ..Default::default()
@@ -502,13 +578,19 @@ impl crate::App {
         ];
         // What the home page is put together from, with drawn covers.
         let names = |from: usize, n: usize| -> Vec<(String, String)> {
-            (1..=n).map(|k| (from + k) % ARTISTS.len()).map(|k| (format!("dR{k}"), ARTISTS[k].to_string())).collect()
+            (1..=n).map(|k| (from + k) % ARTISTS.len()).map(|k| (format!("dR{k}"), say(ARTISTS[k]).to_string())).collect()
         };
-        let line = |i: usize| format!("{} ve daha fazlası ile", names(i, 3).iter().map(|n| n.1.as_str()).collect::<Vec<_>>().join(", "));
+        let line = |i: usize| {
+            tr!(
+                "{} ve daha fazlası ile",
+                "With {} and more",
+                names(i, 3).iter().map(|n| n.1.as_str()).collect::<Vec<_>>().join(", ")
+            )
+        };
         let mut radio = home::Radios::new();
         for i in 0..ARTISTS.len() {
             let r = home::Radio {
-                name: ARTISTS[i].into(),
+                name: say(ARTISTS[i]).into(),
                 songs: 50,
                 line: line(i),
                 deep: true,
@@ -537,7 +619,7 @@ impl crate::App {
             top_at: now,
             radio,
             mix: (0..16).map(mix).collect(),
-            chart: (0..ARTISTS.len()).rev().map(|i| (format!("dR{i}"), ARTISTS[i].to_string())).collect(),
+            chart: (0..ARTISTS.len()).rev().map(|i| (format!("dR{i}"), say(ARTISTS[i]).to_string())).collect(),
             this_is: (0..ARTISTS.len()).map(|i| (format!("dR{i}"), format!("dP{}", i % playlists.len()))).collect(),
             played: recent.iter().enumerate().map(|(k, c)| (c.id.clone(), now - k as i64 * 3600)).collect(),
             top_img: "demo:album2".into(),
@@ -553,7 +635,7 @@ impl crate::App {
             let st = &mut *guard;
             st.user = api::User {
                 id: "demo".into(),
-                name: "Demo Kullanıcı".into(),
+                name: say(DEMO_USER).into(),
                 img: "demo:avatar".into(),
                 img_l: "demo:avatar".into(),
                 followers: 18,
@@ -563,21 +645,25 @@ impl crate::App {
             st.pod_loaded = true;
             st.pod_episodes = (0..10).map(|k| episode(k % 3, k / 3, now)).collect();
             st.home_pod = vec![
-                Shelf::new("podcasts", "Podcast'lerinden yeni bölümler", st.pod_episodes.iter().map(api::episode_card).collect()),
-                Shelf::new("podcasts", "Takip ettiğin podcast'ler", st.shows.clone()),
-                Shelf::new("podcasts", "Popüler podcast'ler", shows.clone()),
+                Shelf::new(
+                    "podcasts",
+                    lang::t("Podcast'lerinden yeni bölümler", "New episodes from your podcasts"),
+                    st.pod_episodes.iter().map(api::episode_card).collect(),
+                ),
+                Shelf::new("podcasts", lang::t("Takip ettiğin podcast'ler", "Podcasts you follow"), st.shows.clone()),
+                Shelf::new("podcasts", lang::t("Popüler podcast'ler", "Popular podcasts"), shows.clone()),
             ];
             st.news = (0..9)
                 .map(|k| News {
                     id: format!("album:dA{k}"),
-                    title: ALBUMS[k].0.into(),
-                    sub: ARTISTS[ALBUMS[k].1].into(),
-                    kind: ALBUMS[k].3.into(),
+                    title: say(ALBUMS[k].0).into(),
+                    sub: say(ARTISTS[ALBUMS[k].1]).into(),
+                    kind: kind_name(ALBUMS[k].3).into(),
                     img_s: format!("demo:album{k}"),
                     img_l: format!("demo:album{k}"),
                     at: now - 86_400 * (k * k) as i64,
                     episode: None,
-                    artist: ARTISTS[ALBUMS[k].1].into(),
+                    artist: say(ARTISTS[ALBUMS[k].1]).into(),
                     artist_id: format!("dR{}", ALBUMS[k].1),
                     artist_img: format!("demo:artist{}", ALBUMS[k].1),
                 })
@@ -635,7 +721,7 @@ impl crate::App {
             for t in &liked_tracks {
                 st.liked.insert(t.uri.clone());
             }
-            let name = "Bu aralar en çok dinlediklerin".to_string();
+            let name = lang::t("Bu aralar en çok dinlediklerin", "Your top songs lately").to_string();
             let list = Arc::new(top_tracks.clone());
             for c in &top_cards {
                 st.track_lists.insert(c.id.clone(), (name.clone(), list.clone()));
@@ -662,7 +748,7 @@ impl crate::App {
             let profile = App::profile_page(st, top_tracks.clone(), artists.clone(), public, private, artists.clone());
             st.put_page(profile);
             for (i, a) in ARTISTS.iter().enumerate() {
-                st.artist_info.insert(format!("dR{i}"), (a.to_string(), format!("demo:artist{i}")));
+                st.artist_info.insert(format!("dR{i}"), (say(*a).to_string(), format!("demo:artist{i}")));
             }
             st.history = vec![Nav::Home];
             st.hist_pos = 0;
@@ -671,13 +757,21 @@ impl crate::App {
             st.ctx_len = queue.len();
             st.qpos = qpos;
             st.ctx_id = "playlist:dP0".into();
-            st.ctx_name = PLAYLISTS[0].0.into();
+            st.ctx_name = say(PLAYLISTS[0].0).into();
             // Made-up lines, only to look at the lyrics views.
             st.lyrics = cur.as_ref().map(|t| {
                 let lines = (0..24)
                     .map(|i| crate::spot::LyricLine {
                         start_ms: i * 7000,
-                        text: if i % 8 == 7 { String::new() } else { format!("Deneme satırı {}: burada şarkının sözü yazar", i + 1) },
+                        text: if i % 8 == 7 {
+                            String::new()
+                        } else {
+                            tr!(
+                                "Deneme satırı {}: burada şarkının sözü yazar",
+                                "Sample line {}: the words of the song go here",
+                                i + 1
+                            )
+                        },
                     })
                     .collect();
                 let l = crate::spot::Lyrics {
@@ -696,7 +790,7 @@ impl crate::App {
             st.pos_at = Some(Instant::now());
         }
         let g = ui.global::<AppState>();
-        g.set_user_name("Demo Kullanıcı".into());
+        g.set_user_name(say(DEMO_USER).into());
         g.set_user_initial("D".into());
         if let Some(i) = with_ui(|u| {
             u.avatar = "demo:avatar".into();

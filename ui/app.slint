@@ -58,7 +58,7 @@ component LibraryPanel inherits Rectangle {
         x: 8px; y: 12px; width: ht.preferred-width + 16px; height: 32px;
         clicked => { AppState.lib-collapsed = true; }
         ht := Text {
-            x: 8px; text: "Kitaplığın"; font-size: 16px; font-weight: 700;
+            x: 8px; text: @tr("Kitaplığın"); font-size: 16px; font-weight: 700;
             color: Theme.text;
         }
     }
@@ -71,7 +71,7 @@ component LibraryPanel inherits Rectangle {
             padding-right: 16px;
             spacing: 6px;
             VerticalLayout { alignment: center; IcPlus { color: Theme.text; } }
-            Text { text: "Oluştur"; font-size: 14px; font-weight: 700; color: Theme.text; vertical-alignment: center; }
+            Text { text: @tr("Oluştur"); font-size: 14px; font-weight: 700; color: Theme.text; vertical-alignment: center; }
         }
         crta := TouchArea { clicked => { AppState.new-playlist(); } }
     }
@@ -102,7 +102,7 @@ component LibraryPanel inherits Rectangle {
             }
         }
         if AppState.has-playlists && (AppState.lib-filter == "" || AppState.lib-filter == "playlist"): Chip {
-            text: "Çalma listeleri";
+            text: @tr("Çalma listeleri");
             selected: AppState.lib-filter == "playlist";
             clicked => {
                 AppState.lib-filter = AppState.lib-filter == "playlist" ? "" : "playlist";
@@ -110,7 +110,7 @@ component LibraryPanel inherits Rectangle {
             }
         }
         if AppState.has-artists && (AppState.lib-filter == "" || AppState.lib-filter == "artist"): Chip {
-            text: "Sanatçılar";
+            text: @tr("Sanatçılar");
             selected: AppState.lib-filter == "artist";
             clicked => {
                 AppState.lib-filter = AppState.lib-filter == "artist" ? "" : "artist";
@@ -118,7 +118,7 @@ component LibraryPanel inherits Rectangle {
             }
         }
         if AppState.has-albums && (AppState.lib-filter == "" || AppState.lib-filter == "album"): Chip {
-            text: "Albümler";
+            text: @tr("Albümler");
             selected: AppState.lib-filter == "album";
             clicked => {
                 AppState.lib-filter = AppState.lib-filter == "album" ? "" : "album";
@@ -126,7 +126,7 @@ component LibraryPanel inherits Rectangle {
             }
         }
         if AppState.has-shows && (AppState.lib-filter == "" || AppState.lib-filter == "show"): Chip {
-            text: "Podcast'ler";
+            text: @tr("Podcast'ler");
             selected: AppState.lib-filter == "show";
             clicked => {
                 AppState.lib-filter = AppState.lib-filter == "show" ? "" : "show";
@@ -139,7 +139,7 @@ component LibraryPanel inherits Rectangle {
     if !root.folded && AppState.login-state == "ready": FindBox {
         x: 16px; y: 100px;
         open-width: max(120px, root.width - 32px - sortb.width - 8px);
-        placeholder: "Kitaplığında ara";
+        placeholder: @tr("Kitaplığında ara");
         text <=> AppState.lib-query;
         edited => { AppState.lib-changed(); }
     }
@@ -147,8 +147,8 @@ component LibraryPanel inherits Rectangle {
         x: root.width - self.width - 8px; y: 100px;
         visible: !root.folded && AppState.login-state == "ready";
         bold: true;
-        text: AppState.lib-sort == "alpha" ? "Alfabetik" : AppState.lib-sort == "added" ? "Yeni eklenenler"
-            : AppState.lib-sort == "creator" ? "Oluşturan" : "Son çalınanlar";
+        text: AppState.lib-sort == "alpha" ? @tr("Alfabetik") : AppState.lib-sort == "added" ? @tr("Yeni eklenenler")
+            : AppState.lib-sort == "creator" ? @tr("Oluşturan") : @tr("sort" => "Son çalınanlar");
         icon: AppState.lib-view == 0 ? Ico.rows-compact : AppState.lib-view == 1 ? Ico.rows
             : AppState.lib-view == 2 ? Ico.grid-compact : Ico.grid;
         opened(mx, my) => {
@@ -180,7 +180,7 @@ component LibraryPanel inherits Rectangle {
         }
         if root.n == 0 && AppState.lib-query != "": Text {
             x: 16px; y: 24px; width: root.width - 32px;
-            text: "“" + AppState.lib-query + "” bulunamadı"; font-size: 16px; font-weight: 700; color: Theme.text;
+            text: @tr("“{}” bulunamadı", AppState.lib-query); font-size: 16px; font-weight: 700; color: Theme.text;
             horizontal-alignment: center; wrap: word-wrap;
         }
     }
@@ -209,7 +209,7 @@ component HomeView inherits Rectangle {
         content-height: root.sec-top + secs.preferred-height + 48px;
         if root.podcast && AppState.sections.length == 0: Text {
             x: root.pad; y: root.sec-top + 8px; width: root.inner;
-            text: AppState.home-loading ? "Yükleniyor…" : "Takip ettiğin podcast'ler ve yeni bölümleri burada görünür.";
+            text: AppState.home-loading ? @tr("Yükleniyor…") : @tr("Takip ettiğin podcast'ler ve yeni bölümleri burada görünür.");
             font-size: 16px; color: Theme.sub; wrap: word-wrap;
         }
         for i in root.nsc: Shortcut {
@@ -245,9 +245,9 @@ component HomeView inherits Rectangle {
                 x: root.pad; y: 20px; height: 32px;
                 spacing: 8px;
                 alignment: start;
-                Chip { text: "Tümü"; selected: AppState.home-chip == "all"; clicked => { sf.content-y = 0px; AppState.home-chip = "all"; AppState.home-chip-changed(); } }
-                Chip { text: "Müzik"; selected: AppState.home-chip == "music"; clicked => { sf.content-y = 0px; AppState.home-chip = "music"; AppState.home-chip-changed(); } }
-                Chip { text: "Podcast'ler"; selected: AppState.home-chip == "podcast"; clicked => { sf.content-y = 0px; AppState.home-chip = "podcast"; AppState.home-chip-changed(); } }
+                Chip { text: @tr("Tümü"); selected: AppState.home-chip == "all"; clicked => { sf.content-y = 0px; AppState.home-chip = "all"; AppState.home-chip-changed(); } }
+                Chip { text: @tr("Müzik"); selected: AppState.home-chip == "music"; clicked => { sf.content-y = 0px; AppState.home-chip = "music"; AppState.home-chip-changed(); } }
+                Chip { text: @tr("Podcast'ler"); selected: AppState.home-chip == "podcast"; clicked => { sf.content-y = 0px; AppState.home-chip = "podcast"; AppState.home-chip-changed(); } }
             }
         }
     }
@@ -328,7 +328,7 @@ component PageView inherits Rectangle {
             if AppState.page-can-save && root.is-artist: VerticalLayout {
                 alignment: center;
                 PillButton {
-                    text: AppState.page-saved ? "Takip ediliyor" : "Takip et";
+                    text: AppState.page-saved ? @tr("Takip ediliyor") : @tr("Takip et");
                     clicked => { AppState.page-save(); }
                 }
             }
@@ -341,9 +341,9 @@ component PageView inherits Rectangle {
         vbtn := ViewButton {
             x: root.width - root.pad - self.width + 8px; y: root.action-y + 12px;
             visible: !root.is-artist && (root.n > 0 || AppState.page-query != "");
-            text: AppState.page-sort == "title" ? "Başlık" : AppState.page-sort == "artist" ? "Sanatçı"
-                : AppState.page-sort == "album" ? "Albüm" : AppState.page-sort == "added" ? "Eklenme tarihi"
-                : AppState.page-sort == "duration" ? "Süre" : AppState.page-compact ? "Kompakt" : "Liste";
+            text: AppState.page-sort == "title" ? @tr("Başlık") : AppState.page-sort == "artist" ? @tr("Sanatçı")
+                : AppState.page-sort == "album" ? @tr("Albüm") : AppState.page-sort == "added" ? @tr("Eklenme tarihi")
+                : AppState.page-sort == "duration" ? @tr("Süre") : AppState.page-compact ? @tr("Kompakt") : @tr("Liste");
             icon: AppState.page-compact ? Ico.rows-compact : Ico.rows;
             opened(mx, my) => {
                 AppState.menu-at(mx, my, true, false);
@@ -354,7 +354,7 @@ component PageView inherits Rectangle {
         fbox := FindBox {
             x: vbtn.x - self.width - 8px; y: root.action-y + 12px;
             visible: AppState.page-can-sort && (root.n > 0 || AppState.page-query != "");
-            placeholder: AppState.page-kind == "liked" ? "Beğenilenlerde ara" : "Çalma listesinde ara";
+            placeholder: AppState.page-kind == "liked" ? @tr("Beğenilenlerde ara") : @tr("Çalma listesinde ara");
             text <=> AppState.page-query;
             edited => { AppState.page-view-changed(); }
         }
@@ -367,11 +367,11 @@ component PageView inherits Rectangle {
         }
         if root.n > 0 && root.is-artist: Title {
             x: root.pad; y: root.thead-y - 8px;
-            text: "Popüler"; font-size: 24px;
+            text: @tr("Popüler"); font-size: 24px;
         }
         if root.is-artist && root.n > 5: Link {
             x: root.pad + 16px; y: root.rows-top + root.shown * root.row-h + 16px;
-            text: root.artist-more ? "Daha az göster" : "Daha fazla göster";
+            text: root.artist-more ? @tr("Daha az göster") : @tr("Daha fazla göster");
             font-size: 14px; font-weight: 700;
             clicked => { root.artist-more = !root.artist-more; }
         }
@@ -397,8 +397,8 @@ component PageView inherits Rectangle {
 
         if root.n == 0 && (AppState.page-loading || AppState.page-note != "" || AppState.page-query != ""): Text {
             x: root.pad + 16px; y: root.thead-y + 8px; width: root.width - 2 * root.pad - 32px;
-            text: AppState.page-loading ? "Yükleniyor…"
-                : AppState.page-query != "" ? "“" + AppState.page-query + "” için sonuç bulunamadı" : AppState.page-note;
+            text: AppState.page-loading ? @tr("Yükleniyor…")
+                : AppState.page-query != "" ? @tr("“{}” için sonuç bulunamadı", AppState.page-query) : AppState.page-note;
             color: Theme.sub; font-size: 16px; wrap: word-wrap;
         }
         if root.n > 0 && AppState.page-note != "": Text {
@@ -439,7 +439,7 @@ component PageView inherits Rectangle {
             height: root.has-bio ? self.preferred-height : 0px;
             visible: root.has-bio;
             spacing: 16px;
-            Title { text: "Hakkında"; font-size: 24px; }
+            Title { text: @tr("Hakkında"); font-size: 24px; }
             Rectangle {
                 border-radius: 8px;
                 background: #ffffff12;
@@ -551,19 +551,19 @@ component SearchView inherits Rectangle {
                 x: 0px; y: 0px; height: 32px; width: max(self.preferred-width, frow.width);
                 spacing: 8px;
                 alignment: start;
-                Chip { text: "Tümü"; selected: root.f == "all"; clicked => { AppState.search-filter = "all"; } }
-                Chip { text: "Şarkılar"; selected: root.f == "tracks"; clicked => { AppState.search-filter = "tracks"; } }
-                Chip { text: "Sanatçılar"; selected: root.f == "artists"; clicked => { AppState.search-filter = "artists"; } }
-                Chip { text: "Albümler"; selected: root.f == "albums"; clicked => { AppState.search-filter = "albums"; } }
-                Chip { text: "Çalma listeleri"; selected: root.f == "playlists"; clicked => { AppState.search-filter = "playlists"; } }
-                Chip { text: "Podcast'ler ve Programlar"; selected: root.f == "shows"; clicked => { AppState.search-filter = "shows"; } }
+                Chip { text: @tr("Tümü"); selected: root.f == "all"; clicked => { AppState.search-filter = "all"; } }
+                Chip { text: @tr("Şarkılar"); selected: root.f == "tracks"; clicked => { AppState.search-filter = "tracks"; } }
+                Chip { text: @tr("Sanatçılar"); selected: root.f == "artists"; clicked => { AppState.search-filter = "artists"; } }
+                Chip { text: @tr("Albümler"); selected: root.f == "albums"; clicked => { AppState.search-filter = "albums"; } }
+                Chip { text: @tr("Çalma listeleri"); selected: root.f == "playlists"; clicked => { AppState.search-filter = "playlists"; } }
+                Chip { text: @tr("Podcast'ler ve Programlar"); selected: root.f == "shows"; clicked => { AppState.search-filter = "shows"; } }
             }
         }
         body := VerticalLayout {
             x: root.pad; y: 76px; width: root.width - 2 * root.pad; height: self.preferred-height;
             spacing: 32px;
             if AppState.search-loading && root.nt == 0 && !AppState.has-top: Text {
-                text: "Aranıyor…"; color: Theme.sub; font-size: 16px;
+                text: @tr("Aranıyor…"); color: Theme.sub; font-size: 16px;
             }
             // The best result and the songs: side by side, or one below the other in a narrow window.
             if root.f == "all" && (AppState.has-top || root.nt > 0): Rectangle {
@@ -576,13 +576,13 @@ component SearchView inherits Rectangle {
                 if AppState.has-top: VerticalLayout {
                     x: 0px; y: 0px; width: parent.top-w; height: 284px;
                     spacing: 8px;
-                    Title { text: "En iyi sonuç"; font-size: 24px; height: 40px; vertical-alignment: center; }
+                    Title { text: @tr("En iyi sonuç"); font-size: 24px; height: 40px; vertical-alignment: center; }
                     TopResult { height: 236px; item: AppState.top-result; kind: AppState.top-kind; }
                 }
                 if root.nt > 0: VerticalLayout {
                     x: parent.songs-x; y: parent.songs-y; width: parent.width - parent.songs-x; height: parent.songs-h;
                     alignment: start;
-                    Title { text: "Şarkılar"; font-size: 24px; height: 40px; vertical-alignment: center; }
+                    Title { text: @tr("Şarkılar"); font-size: 24px; height: 40px; vertical-alignment: center; }
                     Rectangle { height: 8px; }
                     for i in min(4, root.nt): TrackRow {
                         item: AppState.search-tracks[i];
@@ -620,7 +620,7 @@ component SearchView inherits Rectangle {
             }
             if (root.f == "shows" || root.f == "all") && AppState.search-episodes.length > 0: VerticalLayout {
                 spacing: 2px;
-                Title { text: "Bölümler"; font-size: 24px; height: 44px; vertical-alignment: top; }
+                Title { text: @tr("Bölümler"); font-size: 24px; height: 44px; vertical-alignment: top; }
                 // As on the podcast page, the rows stick out so the pictures line up with the heading.
                 for ep[i] in AppState.search-episodes: Rectangle {
                     height: 222px;
@@ -628,7 +628,7 @@ component SearchView inherits Rectangle {
                 }
             }
             if root.f == "shows" && !AppState.search-loading && AppState.search-episodes.length == 0 && (AppState.search-sections.length <= 3 || AppState.search-sections[3].items.length == 0): Text {
-                text: "“" + AppState.search-text + "” için podcast bulunamadı"; color: Theme.sub; font-size: 16px;
+                text: @tr("“{}” için podcast bulunamadı", AppState.search-text); color: Theme.sub; font-size: 16px;
             }
         }
     }
@@ -689,6 +689,12 @@ component SmallPill inherits Rectangle {
 
 // Setup shown on the sign-in screen when there is no Client ID (or while it is being changed): the
 // user connects their own Spotify developer app without dealing with the config file.
+component LangPick inherits HorizontalLayout {
+    spacing: 8px;
+    Chip { text: "Türkçe"; selected: AppState.lang == "tr"; clicked => { AppState.set-lang("tr"); } }
+    Chip { text: "English"; selected: AppState.lang == "en"; clicked => { AppState.set-lang("en"); } }
+}
+
 component ClientSetup inherits ScrollFrame {
     property <bool> copied;
     content-height: col.preferred-height;
@@ -702,15 +708,17 @@ component ClientSetup inherits ScrollFrame {
         height: max(root.view-height, self.preferred-height);
         alignment: center;
         padding: 40px;
+        // In a narrow window the title starts below the language buttons.
+        padding-top: root.width < 640px ? 72px : 40px;
         padding-left: max(40px, (root.width - 520px) / 2);
         padding-right: max(40px, (root.width - 520px) / 2);
         spacing: 16px;
         Title {
-            text: "Spotify uygulamanı bağla";
+            text: @tr("Spotify uygulamanı bağla");
             font-size: 32px; font-weight: 800; wrap: word-wrap;
         }
         Text {
-            text: "spotify-rs, Spotify'a kendi geliştirici uygulamanla bağlanır. Bunu bir kez yaparsın, birkaç dakika sürer.";
+            text: @tr("spotify-rs, Spotify'a kendi geliştirici uygulamanla bağlanır. Bunu bir kez yaparsın, birkaç dakika sürer.");
             font-size: 16px; color: Theme.sub; wrap: word-wrap;
             line-height-factor: Theme.leading;
         }
@@ -718,13 +726,13 @@ component ClientSetup inherits ScrollFrame {
             spacing: 14px;
             padding-top: 8px;
             padding-bottom: 8px;
-            SetupStep { num: "1"; text: "Spotify geliştirici panelini aç, Spotify hesabınla gir ve Create app'e bas. Ad ve açıklama istediğin gibi olabilir."; }
+            SetupStep { num: "1"; text: @tr("Spotify geliştirici panelini aç, Spotify hesabınla gir ve Create app'e bas. Ad ve açıklama istediğin gibi olabilir."); }
             HorizontalLayout {
                 padding-left: 36px;
                 alignment: start;
-                SmallPill { text: "Geliştirici panelini aç"; clicked => { AppState.open-dashboard(); } }
+                SmallPill { text: @tr("Geliştirici panelini aç"); clicked => { AppState.open-dashboard(); } }
             }
-            SetupStep { num: "2"; text: "Redirect URIs alanına bu adresi ekle (Add'e bas):"; }
+            SetupStep { num: "2"; text: @tr("Redirect URIs alanına bu adresi ekle (Add'e bas):"); }
             HorizontalLayout {
                 padding-left: 36px;
                 spacing: 8px;
@@ -743,7 +751,7 @@ component ClientSetup inherits ScrollFrame {
                 VerticalLayout {
                     alignment: center;
                     SmallPill {
-                        text: root.copied ? "Kopyalandı" : "Kopyala";
+                        text: root.copied ? @tr("Kopyalandı") : @tr("Kopyala");
                         clicked => {
                             uri.select-all();
                             uri.copy();
@@ -753,8 +761,8 @@ component ClientSetup inherits ScrollFrame {
                     }
                 }
             }
-            SetupStep { num: "3"; text: "\"Which API/SDKs are you planning to use?\" sorusunda Web API ve Web Playback SDK'yı işaretle, koşulları kabul edip Save'e bas."; }
-            SetupStep { num: "4"; text: "Açılan uygulama sayfasındaki Client ID'yi kopyalayıp aşağıya yapıştır."; }
+            SetupStep { num: "3"; text: @tr("\"Which API/SDKs are you planning to use?\" sorusunda Web API ve Web Playback SDK'yı işaretle, koşulları kabul edip Save'e bas."); }
+            SetupStep { num: "4"; text: @tr("Açılan uygulama sayfasındaki Client ID'yi kopyalayıp aşağıya yapıştır."); }
         }
         Text { text: "Client ID"; font-size: 14px; font-weight: 700; color: Theme.text; }
         Rectangle {
@@ -766,7 +774,7 @@ component ClientSetup inherits ScrollFrame {
             cta := TouchArea { mouse-cursor: text; clicked => { cid.focus(); } }
             if AppState.client-id-input == "": Text {
                 x: 14px;
-                text: "32 karakterlik kod, ör. 1a2b3c4d5e…";
+                text: @tr("32 karakterlik kod, ör. 1a2b3c4d5e…");
                 font-size: 16px; color: #ffffff59; vertical-alignment: center;
             }
             cid := TextInput {
@@ -790,7 +798,7 @@ component ClientSetup inherits ScrollFrame {
             Rectangle {
                 width: st.preferred-width + 64px; height: 48px; border-radius: 24px;
                 background: AppState.client-id-input == "" ? #1ed76080 : (sta.has-hover ? Theme.green-hi : Theme.green);
-                st := Text { text: "Kaydet ve giriş yap"; font-size: 16px; font-weight: 700; color: #000000; }
+                st := Text { text: @tr("Kaydet ve giriş yap"); font-size: 16px; font-weight: 700; color: #000000; }
                 sta := TouchArea {
                     enabled: AppState.client-id-input != "";
                     mouse-cursor: pointer;
@@ -798,15 +806,20 @@ component ClientSetup inherits ScrollFrame {
                 }
             }
             if AppState.has-client: Text {
-                text: "Vazgeç";
+                text: @tr("Vazgeç");
                 font-size: 14px; font-weight: 700; vertical-alignment: center;
                 color: bta.has-hover ? Theme.text : Theme.sub;
                 bta := TouchArea { mouse-cursor: pointer; clicked => { AppState.client-back(); } }
             }
         }
     }
+    LangPick {
+        x: root.width - self.width - 24px; y: 24px;
+        width: self.preferred-width; height: 32px;
+    }
 }
 
+// The languages have their own names in every language, so that anyone finds theirs.
 component LoginView inherits Rectangle {
     background: @linear-gradient(180deg, #1f1f1f 0%, #121212 100%);
     if AppState.login-state == "need-client": ClientSetup { }
@@ -815,7 +828,7 @@ component LoginView inherits Rectangle {
         padding: 48px;
         spacing: 16px;
         Title {
-            text: AppState.login-state == "waiting" ? "Tarayıcıda onayla" : AppState.login-state == "boot" ? "Bağlanıyor…" : "Spotify hesabınla bağlan";
+            text: AppState.login-state == "waiting" ? @tr("Tarayıcıda onayla") : AppState.login-state == "boot" ? @tr("Bağlanıyor…") : @tr("Spotify hesabınla bağlan");
             font-size: 32px;
             horizontal-alignment: center; wrap: word-wrap;
         }
@@ -831,7 +844,7 @@ component LoginView inherits Rectangle {
                 width: lt.preferred-width + 64px; height: 48px; border-radius: 24px;
                 background: lta.has-hover ? Theme.green-hi : Theme.green;
                 lt := Text {
-                    text: AppState.login-state == "waiting" ? "Tarayıcıyı yeniden aç" : "Giriş yap";
+                    text: AppState.login-state == "waiting" ? @tr("Tarayıcıyı yeniden aç") : @tr("Giriş yap");
                     font-size: 16px; font-weight: 700; color: #000000;
                 }
                 lta := TouchArea { clicked => { AppState.login(); } }
@@ -840,7 +853,7 @@ component LoginView inherits Rectangle {
         if AppState.login-state == "waiting": HorizontalLayout {
             alignment: center;
             Text {
-                text: "Vazgeç";
+                text: @tr("Vazgeç");
                 font-size: 14px; font-weight: 700;
                 color: cta.has-hover ? Theme.text : Theme.sub;
                 cta := TouchArea { clicked => { AppState.login-cancel(); } }
@@ -849,12 +862,16 @@ component LoginView inherits Rectangle {
         if AppState.login-state == "login": HorizontalLayout {
             alignment: center;
             Text {
-                text: "Client ID'yi değiştir";
+                text: @tr("Client ID'yi değiştir");
                 font-size: 14px; font-weight: 700;
                 color: chta.has-hover ? Theme.text : Theme.sub;
                 chta := TouchArea { mouse-cursor: pointer; clicked => { AppState.change-client-id(); } }
             }
         }
+    }
+    if AppState.login-state == "login": LangPick {
+        x: root.width - self.width - 24px; y: 24px;
+        width: self.preferred-width; height: 32px;
     }
 }
 
@@ -883,7 +900,7 @@ component NowPlayingPanel inherits Rectangle {
         }
         if !AppState.np-has: Text {
             x: root.pad; y: 80px; width: root.cw;
-            text: "Bir şey çaldığında burada görünecek.";
+            text: @tr("Bir şey çaldığında burada görünecek.");
             font-size: 14px; color: Theme.sub; wrap: word-wrap;
             line-height-factor: Theme.leading;
         }
@@ -931,7 +948,7 @@ component NowPlayingPanel inherits Rectangle {
                         x: 0px; y: 0px; height: 80px;
                         background: @linear-gradient(180deg, #00000099 0%, #00000000 100%);
                     }
-                    Text { x: 16px; y: 16px; text: "Sanatçı hakkında"; font-size: 16px; font-weight: 700; color: Theme.text; }
+                    Text { x: 16px; y: 16px; text: @tr("Sanatçı hakkında"); font-size: 16px; font-weight: 700; color: Theme.text; }
                 }
                 Text {
                     x: 16px; y: root.img-h + 14px; width: root.cw - 32px;
@@ -939,7 +956,7 @@ component NowPlayingPanel inherits Rectangle {
                 }
                 Text {
                     x: 16px; y: root.img-h + 40px;
-                    text: "Sanatçı profilini aç"; font-size: 14px;
+                    text: @tr("Sanatçı profilini aç"); font-size: 14px;
                     color: ata.has-hover ? Theme.text : Theme.sub;
                 }
             }
@@ -950,10 +967,10 @@ component NowPlayingPanel inherits Rectangle {
             visible: self.height > 0px;
             border-radius: 8px;
             background: #1f1f1f;
-            Text { x: 16px; y: 16px; text: "Sıradaki"; font-size: 16px; font-weight: 700; color: Theme.text; }
+            Text { x: 16px; y: 16px; text: @tr("Sıradaki"); font-size: 16px; font-weight: 700; color: Theme.text; }
             Link {
                 x: root.cw - 16px - self.width; y: 18px; width: self.preferred-width;
-                text: "Sırayı aç"; font-size: 14px; font-weight: 700;
+                text: @tr("Sırayı aç"); font-size: 14px; font-weight: 700;
                 clicked => { AppState.right-mode = "queue"; }
             }
             if AppState.queue-next.length > 0: Rectangle {
@@ -1057,8 +1074,8 @@ component QueuePanel inherits Rectangle {
         HorizontalLayout {
             x: 16px; y: 0px; height: 64px; width: self.preferred-width;
             spacing: 20px;
-            QTab { text: "Sıra"; active: !root.recent; clicked => { AppState.queue-tab = "queue"; AppState.queue-tab-changed(); } }
-            QTab { text: "Son çalınanlar"; active: root.recent; clicked => { AppState.queue-tab = "recent"; AppState.queue-tab-changed(); } }
+            QTab { text: @tr("Sıra"); active: !root.recent; clicked => { AppState.queue-tab = "queue"; AppState.queue-tab-changed(); } }
+            QTab { text: @tr("Son çalınanlar"); active: root.recent; clicked => { AppState.queue-tab = "recent"; AppState.queue-tab-changed(); } }
         }
         IconBtn {
             x: root.width - 48px; y: 16px; round-hover: true;
@@ -1069,11 +1086,11 @@ component QueuePanel inherits Rectangle {
             x: 0px; y: 0px; width: root.width; height: root.end-y + 24px;
             if !AppState.np-has: Text {
                 x: 16px; y: 72px; width: root.width - 32px;
-                text: "Sıra boş. Bir liste ya da şarkı çal.";
+                text: @tr("Sıra boş. Bir liste ya da şarkı çal.");
                 font-size: 14px; color: Theme.sub; wrap: word-wrap;
                 line-height-factor: Theme.leading;
             }
-            if AppState.np-has: Text { x: 16px; y: 72px; text: "Şu anda çalan"; font-size: 16px; font-weight: 700; color: Theme.text; }
+            if AppState.np-has: Text { x: 16px; y: 72px; text: @tr("Şu anda çalan"); font-size: 16px; font-weight: 700; color: Theme.text; }
             if AppState.np-has: Rectangle {
                 x: 8px; y: 100px; width: root.width - 16px; height: 64px;
                 Cover { x: 8px; y: 8px; width: 48px; height: 48px; source: AppState.np-cover; radius: 4px; }
@@ -1088,29 +1105,29 @@ component QueuePanel inherits Rectangle {
             }
             if root.uq > 0: Text {
                 x: 16px; y: root.y0; height: 40px; width: root.width - 140px;
-                text: "Sıradaki"; font-size: 16px; font-weight: 700; color: Theme.text;
+                text: @tr("Sıradaki"); font-size: 16px; font-weight: 700; color: Theme.text;
                 vertical-alignment: center; overflow: elide;
             }
             if root.uq > 0: Link {
                 x: root.width - 16px - self.width; y: root.y0 + (40px - self.height) / 2; width: self.preferred-width;
-                text: "Sırayı temizle"; font-size: 14px; font-weight: 700;
+                text: @tr("Sırayı temizle"); font-size: 14px; font-weight: 700;
                 clicked => { AppState.clear-queue(); }
             }
             if root.ae > root.uq: Text {
                 x: 16px; y: root.y1; height: 40px; width: root.width - 32px;
-                text: AppState.np-context-name != "" ? "Sıradaki: " + AppState.np-context-name : "Sıradaki";
+                text: AppState.np-context-name != "" ? @tr("Sıradaki: {}", AppState.np-context-name) : @tr("empty name" => "Sıradaki");
                 font-size: 16px; font-weight: 700; color: Theme.text;
                 vertical-alignment: center; overflow: elide;
             }
             if root.auto-head: Text {
                 x: 16px; y: root.y2; height: 40px; width: root.width - 32px;
-                text: "Otomatik çalma: benzer şarkılar";
+                text: @tr("Otomatik çalma: benzer şarkılar");
                 font-size: 16px; font-weight: 700; color: Theme.text;
                 vertical-alignment: center; overflow: elide;
             }
             if root.auto-head && root.ae >= root.n: Text {
                 x: 16px; y: root.y2 + 40px; height: 32px;
-                text: "Hazırlanıyor…"; font-size: 14px; color: Theme.sub; vertical-alignment: center;
+                text: @tr("Hazırlanıyor…"); font-size: 14px; color: Theme.sub; vertical-alignment: center;
             }
             for t[i] in AppState.queue-next: QueueRow {
                 x: 8px; y: root.row-y(i); width: root.width - 16px;
@@ -1122,7 +1139,7 @@ component QueuePanel inherits Rectangle {
             x: 0px; y: 0px; width: root.width; height: 64px + AppState.recent-tracks.length * 64px + 72px;
             if AppState.recent-tracks.length == 0: Text {
                 x: 16px; y: 72px; width: root.width - 32px;
-                text: "Son çalınan bir şey yok.";
+                text: @tr("Son çalınan bir şey yok.");
                 font-size: 14px; color: Theme.sub; wrap: word-wrap;
             }
             for t[i] in AppState.recent-tracks: QueueRow {
@@ -1296,16 +1313,15 @@ component SettingsRow inherits Rectangle {
     in property <string> sub;
     height: 64px;
     Text {
-        x: 0px; y: 12px; width: max(0px, root.width - 150px);
+        x: 0px; y: 12px; width: max(0px, root.width - end.width - 24px);
         text: root.text; font-size: 16px; color: Theme.text; overflow: elide;
     }
     Text {
-        x: 0px; y: 36px; width: max(0px, root.width - 150px);
+        x: 0px; y: 36px; width: max(0px, root.width - end.width - 24px);
         text: root.sub; font-size: 14px; color: Theme.sub; overflow: elide;
     }
-    HorizontalLayout {
-        x: root.width - 140px; y: 0px; width: 140px; height: root.height;
-        alignment: end;
+    end := HorizontalLayout {
+        x: root.width - self.width; y: 0px; width: self.preferred-width; height: root.height;
         VerticalLayout {
             alignment: center;
             @children
@@ -1327,22 +1343,22 @@ component SettingsView inherits Rectangle {
         sc := VerticalLayout {
             x: 32px; y: 24px; width: min(root.width - 64px, 800px); height: self.preferred-height;
             spacing: 4px;
-            Title { text: "Ayarlar"; font-size: 32px; font-weight: 800; height: 56px; }
-            SettingsHead { text: "Çalma"; }
+            Title { text: @tr("Ayarlar"); font-size: 32px; font-weight: 800; height: 56px; }
+            SettingsHead { text: @tr("Çalma"); }
             SettingsRow {
-                text: "Otomatik çalma";
-                sub: "Dinlediğin şey bitince benzer şarkıları çalmaya devam et";
+                text: @tr("Otomatik çalma");
+                sub: @tr("Dinlediğin şey bitince benzer şarkıları çalmaya devam et");
                 Toggle { checked: AppState.autoplay; toggled(v) => { AppState.set-autoplay(v); } }
             }
             SettingsRow {
-                text: "Şu anda çalan görünümü";
-                sub: "Bir şey çalmaya başlayınca sağda \"Şu anda çalan\" görünümünü aç";
+                text: @tr("Şu anda çalan görünümü");
+                sub: @tr("Bir şey çalmaya başlayınca sağda \"Şu anda çalan\" görünümünü aç");
                 Toggle { checked: AppState.np-on-play; toggled(v) => { AppState.set-np-on-play(v); } }
             }
-            SettingsHead { text: "Görünüm"; }
+            SettingsHead { text: @tr("Görünüm"); }
             SettingsRow {
-                text: "Kompakt kitaplık";
-                sub: "Kitaplığını kapaksız, tek satırlık bir listede göster";
+                text: @tr("Kompakt kitaplık");
+                sub: @tr("Kitaplığını kapaksız, tek satırlık bir listede göster");
                 Toggle {
                     checked: AppState.lib-view == 0;
                     toggled(v) => {
@@ -1352,32 +1368,46 @@ component SettingsView inherits Rectangle {
                 }
             }
             SettingsRow {
-                text: "Kompakt şarkı listeleri";
-                sub: "Çalma listelerini ve albümleri kapaksız, sık satırlarla göster";
+                text: @tr("Kompakt şarkı listeleri");
+                sub: @tr("Çalma listelerini ve albümleri kapaksız, sık satırlarla göster");
                 Toggle { checked: AppState.page-compact; toggled(v) => { AppState.page-compact = v; } }
             }
-            SettingsHead { text: "Başlangıç"; }
+            SettingsHead { text: @tr("Dil"); }
             SettingsRow {
-                text: "Bilgisayarı açınca başlat";
-                sub: "Oturum açtığında spotify-rs kendiliğinden açılsın";
+                text: @tr("Uygulama dili");
+                sub: @tr("Değişiklik, uygulama yeniden başlayınca geçerli olur");
+                LangPick { }
+            }
+            if AppState.lang != AppState.lang-now: HorizontalLayout {
+                height: 48px;
+                alignment: end;
+                VerticalLayout {
+                    alignment: center;
+                    PillButton { text: @tr("Yeniden başlat"); green: true; clicked => { AppState.restart(); } }
+                }
+            }
+            SettingsHead { text: @tr("Başlangıç"); }
+            SettingsRow {
+                text: @tr("Bilgisayarı açınca başlat");
+                sub: @tr("Oturum açtığında spotify-rs kendiliğinden açılsın");
                 Toggle { checked: AppState.start-win; toggled(v) => { AppState.set-start-win(v); } }
             }
-            SettingsHead { text: "Klavye"; }
+            SettingsHead { text: @tr("Klavye"); }
             SettingsRow {
-                text: "Klavye kısayolları";
-                sub: "Ctrl + / ile de açılır";
-                PillButton { text: "Göster"; clicked => { AppState.dialog = "keys"; } }
+                text: @tr("Klavye kısayolları");
+                sub: @tr("Ctrl + / ile de açılır");
+                PillButton { text: @tr("Göster"); clicked => { AppState.dialog = "keys"; } }
             }
-            SettingsHead { text: "Hesap"; }
+            SettingsHead { text: @tr("Hesap"); }
             SettingsRow {
-                text: AppState.user-name != "" ? AppState.user-name : "Spotify hesabı";
-                sub: "Bu bilgisayarda oturum açık";
-                PillButton { text: "Çıkış yap"; clicked => { AppState.logout(); } }
+                text: AppState.user-name != "" ? AppState.user-name : @tr("Spotify hesabı");
+                sub: @tr("Bu bilgisayarda oturum açık");
+                PillButton { text: @tr("Çıkış yap"); clicked => { AppState.logout(); } }
             }
-            SettingsHead { text: "Hakkında"; }
+            SettingsHead { text: @tr("Hakkında"); }
             SettingsRow {
                 text: "spotify-rs " + AppState.app-version;
-                sub: "Spotify'ın Web API'si ve Web Playback SDK'sıyla çalışan bağımsız istemci";
+                sub: @tr("Spotify'ın Web API'si ve Web Playback SDK'sıyla çalışan bağımsız istemci");
             }
         }
     }
@@ -1401,7 +1431,7 @@ component DeviceRow inherits Rectangle {
     }
     Text {
         x: 44px; y: 31px; width: root.width - 56px;
-        text: root.active ? (root.kind != "" ? "Çalıyor · " + root.kind : "Çalıyor") : root.kind;
+        text: root.active ? (root.kind != "" ? @tr("Çalıyor · {}", root.kind) : @tr("Çalıyor")) : root.kind;
         font-size: 13px; overflow: elide;
         color: root.active ? Theme.green : Theme.sub;
     }
@@ -1416,11 +1446,11 @@ component DevicesPanel inherits MenuPanel {
         padding: 12px;
         spacing: 2px;
         Text {
-            text: "Bir cihaza bağlan"; font-size: 16px; font-weight: 700; color: Theme.text;
+            text: @tr("Bir cihaza bağlan"); font-size: 16px; font-weight: 700; color: Theme.text;
             height: 36px; vertical-alignment: center;
         }
         DeviceRow {
-            name: "Bu bilgisayar"; kind: "spotify-rs"; active: AppState.remote-name == "";
+            name: @tr("Bu bilgisayar"); kind: "spotify-rs"; active: AppState.remote-name == "";
             clicked => { AppState.pick-device("", ""); }
         }
         for d in AppState.devices: DeviceRow {
@@ -1428,11 +1458,11 @@ component DevicesPanel inherits MenuPanel {
             clicked => { AppState.pick-device(d.id, d.name); }
         }
         if AppState.devices-busy: Text {
-            text: "Cihazlar aranıyor…"; font-size: 14px; color: Theme.sub;
+            text: @tr("Cihazlar aranıyor…"); font-size: 14px; color: Theme.sub;
             height: 32px; vertical-alignment: center;
         }
         if !AppState.devices-busy && AppState.devices.length == 0: Text {
-            text: "Başka cihaz bulunamadı. Spotify'ı aynı hesapla telefonunda ya da başka bir cihazda açınca burada görünür.";
+            text: @tr("Başka cihaz bulunamadı. Spotify'ı aynı hesapla telefonunda ya da başka bir cihazda açınca burada görünür.");
             font-size: 13px; color: Theme.sub; wrap: word-wrap;
             line-height-factor: Theme.leading;
         }
@@ -1602,7 +1632,7 @@ export component AppWindow inherits Window {
                 }
                 if AppState.search-text == "": Text {
                     x: 48px; width: max(0px, parent.width - 48px - 68px); height: 100%;
-                    text: "Ne çalmak istiyorsun?"; color: Theme.sub; font-size: 16px;
+                    text: @tr("Ne çalmak istiyorsun?"); color: Theme.sub; font-size: 16px;
                     vertical-alignment: center; overflow: elide;
                 }
                 Rectangle { x: parent.width - 60px; y: 12px; width: 1px; height: 24px; background: #7c7c7c; }
@@ -1641,10 +1671,10 @@ export component AppWindow inherits Window {
                         IcDownload { color: #000000; }
                     }
                     Text {
-                        text: AppState.update-state == "downloading" ? "İndiriliyor %" + round(AppState.update-progress * 100)
-                            : AppState.update-state == "installing" ? "Kuruluyor…"
-                            : AppState.update-state == "error" ? "Tekrar dene"
-                            : "Güncelleme var";
+                        text: AppState.update-state == "downloading" ? @tr("İndiriliyor %{}", round(AppState.update-progress * 100))
+                            : AppState.update-state == "installing" ? @tr("Kuruluyor…")
+                            : AppState.update-state == "error" ? @tr("Tekrar dene")
+                            : @tr("Güncelleme var");
                         color: #000000; font-size: 14px; font-weight: 700; vertical-alignment: center;
                     }
                 }
@@ -1762,7 +1792,7 @@ export component AppWindow inherits Window {
                     alignment: end;
                     VerticalLayout { alignment: center; IcDevices { color: #000000; } }
                     Text {
-                        text: AppState.remote-name + " cihazında çalıyor";
+                        text: @tr("{} cihazında çalıyor", AppState.remote-name);
                         color: #000000; font-size: 14px; font-weight: 700; vertical-alignment: center;
                     }
                 }

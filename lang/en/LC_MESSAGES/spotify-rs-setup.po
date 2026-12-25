@@ -1,0 +1,95 @@
+# English texts of the interface. The Turkish ones are in the .slint files.
+msgid ""
+msgstr ""
+"Language: en\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "spotify-rs kurulumu"
+msgstr "spotify-rs setup"
+
+msgid "spotify-rs'i kur"
+msgstr "Install spotify-rs"
+
+msgid "spotify-rs'i yeniden kur"
+msgstr "Reinstall spotify-rs"
+
+msgid "spotify-rs'i güncelle"
+msgstr "Update spotify-rs"
+
+msgid "Hızlı ve hafif bir Spotify istemcisi. Kurulum birkaç saniye sürer, yönetici izni istemez."
+msgstr "A fast and light Spotify client. Setup takes a few seconds and doesn't ask for administrator rights."
+
+msgid "Yüklü sürüm {}, yeni sürüm {}. Ayarların ve oturumun olduğu gibi kalır."
+msgstr "Installed version {}, new version {}. Your settings and login are kept."
+
+msgid "Kurulacağı klasör"
+msgstr "Install to"
+
+msgid "Değiştir"
+msgstr "Change"
+
+msgid "Masaüstüne kısayol koy"
+msgstr "Put a shortcut on the desktop"
+
+msgid "Başlat menüsüne ekle"
+msgstr "Add to the Start menu"
+
+msgid "spotify-rs açık; kurulum başlayınca kapatılacak."
+msgstr "spotify-rs is open; it will be closed when setup starts."
+
+msgid "Sürüm {}"
+msgstr "Version {}"
+
+msgid "İptal"
+msgstr "Cancel"
+
+msgid "Kur"
+msgstr "Install"
+
+msgid "Yeniden kur"
+msgstr "Reinstall"
+
+msgid "Güncelle"
+msgstr "Update"
+
+msgid "spotify-rs kuruluyor"
+msgstr "Installing spotify-rs"
+
+msgid "spotify-rs güncelleniyor"
+msgstr "Updating spotify-rs"
+
+msgid "Kurulum tamamlandı"
+msgstr "Setup is complete"
+
+msgid "spotify-rs {} kuruldu"
+msgstr "spotify-rs {} is installed"
+
+msgid "spotify-rs'i Başlat menüsünden ya da masaüstündeki kısayoldan açabilirsin."
+msgstr "You can open spotify-rs from the Start menu or the shortcut on the desktop."
+
+msgid "spotify-rs'i Başlat menüsünden açabilirsin."
+msgstr "You can open spotify-rs from the Start menu."
+
+msgid "spotify-rs'i masaüstündeki kısayoldan açabilirsin."
+msgstr "You can open spotify-rs from the shortcut on the desktop."
+
+msgid "Uygulama şu klasörde: {}"
+msgstr "The app is in this folder: {}"
+
+msgid "spotify-rs'i şimdi aç"
+msgstr "Open spotify-rs now"
+
+msgid "Bitir"
+msgstr "Finish"
+
+msgid "Kurulum tamamlanamadı"
+msgstr "Setup could not be completed"
+
+msgid "Güncelleme tamamlanamadı"
+msgstr "The update could not be completed"
+
+msgid "Kapat"
+msgstr "Close"
+
+msgid "Tekrar dene"
+msgstr "Try again"

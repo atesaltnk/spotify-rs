@@ -104,14 +104,16 @@ fn spotify_link(uri: &str) -> String {
 
 fn device_kind(kind: &str) -> String {
     match kind.to_ascii_lowercase().as_str() {
-        "computer" => "Bilgisayar".into(),
-        "smartphone" => "Telefon".into(),
+        "computer" => lang::t("Bilgisayar", "Computer").into(),
+        "smartphone" => lang::t("Telefon", "Phone").into(),
         "tablet" => "Tablet".into(),
-        "speaker" => "Hoparlör".into(),
-        "tv" => "Televizyon".into(),
-        "avr" | "stb" | "audio_dongle" | "castaudio" | "castvideo" | "cast_audio" | "cast_video" => "Yayın cihazı".into(),
-        "gameconsole" | "game_console" => "Oyun konsolu".into(),
-        "automobile" => "Araç".into(),
+        "speaker" => lang::t("Hoparlör", "Speaker").into(),
+        "tv" => lang::t("Televizyon", "TV").into(),
+        "avr" | "stb" | "audio_dongle" | "castaudio" | "castvideo" | "cast_audio" | "cast_video" => {
+            lang::t("Yayın cihazı", "Cast device").into()
+        }
+        "gameconsole" | "game_console" => lang::t("Oyun konsolu", "Game console").into(),
+        "automobile" => lang::t("Araç", "Car").into(),
         "" | "unknown" => String::new(),
         other => other.to_string(),
     }
@@ -195,7 +197,11 @@ impl App {
             }
             self.resend_if_loaded();
         }
-        self.toast_any(if n == 1 { "Sıraya eklendi".to_string() } else { format!("{n} şarkı sıraya eklendi") });
+        self.toast_any(if n == 1 {
+            lang::t("Sıraya eklendi", "Added to queue").to_string()
+        } else {
+            tr!("{n} şarkı sıraya eklendi", "{n} songs added to queue")
+        });
         self.ui_do(|app, ui| {
             app.render_np(ui);
             app.render_queue(ui);
@@ -229,7 +235,11 @@ impl App {
             }
         }
         self.resend_if_loaded();
-        self.toast_any(if n == 1 { "Sonraki olarak çalınacak".to_string() } else { format!("{n} şarkı sonraki olarak çalınacak") });
+        self.toast_any(if n == 1 {
+            lang::t("Sonraki olarak çalınacak", "Will play next").to_string()
+        } else {
+            tr!("{n} şarkı sonraki olarak çalınacak", "{n} songs will play next")
+        });
         self.ui_do(|app, ui| app.render_queue(ui));
     }
 
@@ -341,7 +351,10 @@ impl App {
             (ctx_uri(&st), st.cur.as_ref().map(|t| t.uri.clone()).unwrap_or_default(), recent, more, have)
         };
         let result: Result<(Vec<Track>, String)> = async {
-            let session = self.wait_session(Duration::from_secs(20)).await.ok_or_else(|| anyhow!("Spotify oturumu hazır değil"))?;
+            let session = self
+                .wait_session(Duration::from_secs(20))
+                .await
+                .ok_or_else(|| anyhow!(lang::t("Spotify oturumu hazır değil", "the Spotify session isn't ready")))?;
             let (mut uris, next) = match more {
                 Some(url) => spot::autoplay_more(&session, &url).await?,
                 None => match spot::autoplay(&session, &ctx, &recent).await {
@@ -557,7 +570,14 @@ impl App {
             }
             "copy" => {
                 let ok = copy_text(self.debug.as_deref(), &spotify_link(&first.uri));
-                self.toast(ui, if ok { "Bağlantı panoya kopyalandı" } else { "Bağlantı kopyalanamadı" });
+                self.toast(
+                    ui,
+                    if ok {
+                        lang::t("Bağlantı panoya kopyalandı", "Link copied to clipboard")
+                    } else {
+                        lang::t("Bağlantı kopyalanamadı", "The link couldn't be copied")
+                    },
+                );
             }
             "remove-playlist" => {
                 let pid = self.st().page_id.strip_prefix("playlist:").map(String::from);
@@ -646,10 +666,13 @@ impl App {
                 let (app, next) = (self.clone(), action == "next");
                 self.rt.spawn(async move {
                     match app.item_tracks(&id).await {
-                        Ok(tracks) if tracks.is_empty() => app.toast_any("Burada sıraya eklenecek şarkı yok"),
+                        Ok(tracks) if tracks.is_empty() => app.toast_any(lang::t(
+                            "Burada sıraya eklenecek şarkı yok",
+                            "There are no songs here to add to the queue",
+                        )),
                         Ok(tracks) if next => app.play_next(tracks),
                         Ok(tracks) => app.add_to_queue(tracks),
-                        Err(e) => app.toast_any(format!("Sıraya eklenemedi: {e}")),
+                        Err(e) => app.toast_any(tr!("Sıraya eklenemedi: {e}", "Couldn't add to queue: {e}")),
                     }
                 });
             }
@@ -667,7 +690,14 @@ impl App {
             }
             "copy" => {
                 let ok = page_uri(&id).is_some_and(|u| copy_text(self.debug.as_deref(), &spotify_link(&u)));
-                self.toast(ui, if ok { "Bağlantı panoya kopyalandı" } else { "Bağlantı kopyalanamadı" });
+                self.toast(
+                    ui,
+                    if ok {
+                        lang::t("Bağlantı panoya kopyalandı", "Link copied to clipboard")
+                    } else {
+                        lang::t("Bağlantı kopyalanamadı", "The link couldn't be copied")
+                    },
+                );
             }
             "edit" | "delete" => {
                 let (title, desc) = {
@@ -697,7 +727,14 @@ impl App {
                     was.is_none()
                 };
                 self.render_library(ui);
-                self.toast(ui, if pinned { "Kitaplığın en üstüne sabitlendi" } else { "Sabitleme kaldırıldı" });
+                self.toast(
+                    ui,
+                    if pinned {
+                        lang::t("Kitaplığın en üstüne sabitlendi", "Pinned to the top of the library")
+                    } else {
+                        lang::t("Sabitleme kaldırıldı", "Unpinned")
+                    },
+                );
             }
             _ => {}
         }
@@ -717,7 +754,7 @@ impl App {
             }
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
-        Err(anyhow!("liste zamanında yüklenemedi"))
+        Err(anyhow!(lang::t("liste zamanında yüklenemedi", "the playlist wasn't loaded in time")))
     }
 
     fn toggle_public(self: &Arc<Self>, id: String) {
@@ -743,9 +780,13 @@ impl App {
                             p.edit(|p| p.public = Some(!now));
                         }
                     }
-                    app.toast_any(if now { "Liste artık gizli" } else { "Liste artık herkese açık" });
+                    app.toast_any(if now {
+                        lang::t("Liste artık gizli", "The playlist is private now")
+                    } else {
+                        lang::t("Liste artık herkese açık", "The playlist is public now")
+                    });
                 }
-                Err(e) => app.toast_any(format!("Değiştirilemedi: {e}")),
+                Err(e) => app.toast_any(tr!("Değiştirilemedi: {e}", "Couldn't change it: {e}")),
             }
         });
     }
@@ -757,7 +798,7 @@ impl App {
             return Some(api);
         }
         let cid = self.client_id()?;
-        self.toast_any("Bu işlem için Spotify bir kez izin isteyecek");
+        self.toast_any(lang::t("Bu işlem için Spotify bir kez izin isteyecek", "Spotify will ask for permission for this once"));
         match self.oauth_flow(&cid, api::WEB_REDIRECT, api::SCOPES).await {
             Ok(tok) => {
                 api.set_token(tok).await;
@@ -765,7 +806,7 @@ impl App {
             }
             Err(e) => {
                 if e.downcast_ref::<Cancelled>().is_none() {
-                    self.toast_any(format!("İzin alınamadı: {e}"));
+                    self.toast_any(tr!("İzin alınamadı: {e}", "Couldn't get permission: {e}"));
                 }
                 None
             }
@@ -779,7 +820,11 @@ impl App {
             let name = app.st().known.get(&format!("playlist:{pid}")).map(|c| c.title.clone()).unwrap_or_default();
             match api.add_to_playlist(&pid, &uris).await {
                 Ok(()) => {
-                    app.toast_any(if name.is_empty() { "Çalma listesine eklendi".to_string() } else { format!("{name} listesine eklendi") });
+                    app.toast_any(if name.is_empty() {
+                        lang::t("Çalma listesine eklendi", "Added to playlist").to_string()
+                    } else {
+                        tr!("{name} listesine eklendi", "Added to {name}")
+                    });
                     // Reload the open page if it is this playlist.
                     let id = format!("playlist:{pid}");
                     {
@@ -791,7 +836,7 @@ impl App {
                         app.ui_do(move |app, ui| app.open_page(ui, id));
                     }
                 }
-                Err(e) => app.toast_any(format!("Eklenemedi: {e}")),
+                Err(e) => app.toast_any(tr!("Eklenemedi: {e}", "Couldn't add: {e}")),
             }
         });
     }
@@ -811,12 +856,12 @@ impl App {
                         p.next = None;
                     });
                     app.toast_any(if n == 1 {
-                        "Bu çalma listesinden kaldırıldı".to_string()
+                        lang::t("Bu çalma listesinden kaldırıldı", "Removed from this playlist").to_string()
                     } else {
-                        format!("{n} şarkı bu çalma listesinden kaldırıldı")
+                        tr!("{n} şarkı bu çalma listesinden kaldırıldı", "{n} songs removed from this playlist")
                     });
                 }
-                Err(e) => app.toast_any(format!("Kaldırılamadı: {e}")),
+                Err(e) => app.toast_any(tr!("Kaldırılamadı: {e}", "Couldn't remove: {e}")),
             }
         });
     }
@@ -827,15 +872,20 @@ impl App {
         self.rt.spawn(async move {
             let Some(api) = app.ensure_modify().await else { return };
             let name = name.unwrap_or_else(|| {
-                let n = app.st().playlists.iter().filter(|c| c.title.starts_with("Çalma listem #")).count() + 1;
-                format!("Çalma listem #{n}")
+                let n =
+                    app.st().playlists.iter().filter(|c| c.title.starts_with(lang::t("Çalma listem #", "My Playlist #"))).count()
+                        + 1;
+                tr!("Çalma listem #{n}", "My Playlist #{n}")
             });
             match api.create_playlist(&name).await {
                 Ok(card) => {
                     let pid = card.id.strip_prefix("playlist:").unwrap_or("").to_string();
                     if !uris.is_empty() && !pid.is_empty() {
                         if let Err(e) = api.add_to_playlist(&pid, &uris).await {
-                            app.toast_any(format!("Liste oluşturuldu ama şarkı eklenemedi: {e}"));
+                            app.toast_any(tr!(
+                                "Liste oluşturuldu ama şarkı eklenemedi: {e}",
+                                "The playlist was created, but the song couldn't be added: {e}"
+                            ));
                         }
                     }
                     let id = card.id.clone();
@@ -844,13 +894,13 @@ impl App {
                         st.playlists.insert(0, card.clone());
                         st.remember(&[card]);
                     }
-                    app.toast_any(format!("{name} oluşturuldu"));
+                    app.toast_any(tr!("{name} oluşturuldu", "{name} created"));
                     app.ui_do(move |app, ui| {
                         app.render_library(ui);
                         app.navigate(ui, Nav::Page(id));
                     });
                 }
-                Err(e) => app.toast_any(format!("Liste oluşturulamadı: {e}")),
+                Err(e) => app.toast_any(tr!("Liste oluşturulamadı: {e}", "Couldn't create the playlist: {e}")),
             }
         });
     }
@@ -900,17 +950,17 @@ impl App {
             let api = if needs_follow { app.ensure_modify().await } else { app.api() };
             let res = match api {
                 Some(api) => api.set_saved(&uri, want).await,
-                None => Err(anyhow!("izin yok")),
+                None => Err(anyhow!(lang::t("izin yok", "no permission"))),
             };
             match res {
                 Ok(()) => {
                     let msg = match (uri.split(':').nth(1).unwrap_or(""), want) {
-                        ("artist", true) => "Sanatçı takip ediliyor",
-                        ("artist", false) => "Sanatçı takipten çıkarıldı",
-                        ("show", true) => "Podcast takip ediliyor",
-                        ("show", false) => "Podcast takipten çıkarıldı",
-                        (_, true) => "Kitaplığına eklendi",
-                        (_, false) => "Kitaplığından kaldırıldı",
+                        ("artist", true) => lang::t("Sanatçı takip ediliyor", "Following the artist"),
+                        ("artist", false) => lang::t("Sanatçı takipten çıkarıldı", "Unfollowed the artist"),
+                        ("show", true) => lang::t("Podcast takip ediliyor", "Following the podcast"),
+                        ("show", false) => lang::t("Podcast takipten çıkarıldı", "Unfollowed the podcast"),
+                        (_, true) => lang::t("Kitaplığına eklendi", "Added to Your Library"),
+                        (_, false) => lang::t("Kitaplığından kaldırıldı", "Removed from Your Library"),
                     };
                     app.toast_any(msg);
                     app.load_library().await;
@@ -924,7 +974,7 @@ impl App {
                             ui.global::<AppState>().set_page_saved(!want);
                         }
                     });
-                    app.toast_any("Spotify bu değişikliği kabul etmedi");
+                    app.toast_any(lang::t("Spotify bu değişikliği kabul etmedi", "Spotify didn't accept this change"));
                 }
             }
         });
@@ -938,7 +988,7 @@ impl App {
         let desc = g.get_dialog_desc().trim().to_string();
         if kind == "edit" && name.is_empty() {
             // The dialog stays open, as on Spotify.
-            self.toast(ui, "Liste adı boş olamaz");
+            self.toast(ui, lang::t("Liste adı boş olamaz", "The playlist needs a name"));
             return;
         }
         g.set_dialog("".into());
@@ -972,9 +1022,9 @@ impl App {
                                 app.sync_page(ui, &id);
                                 app.render_library(ui);
                             });
-                            app.toast_any("Liste güncellendi");
+                            app.toast_any(lang::t("Liste güncellendi", "Playlist updated"));
                         }
-                        Err(e) => app.toast_any(format!("Kaydedilemedi: {e}")),
+                        Err(e) => app.toast_any(tr!("Kaydedilemedi: {e}", "Couldn't save: {e}")),
                     }
                 });
             }
@@ -984,7 +1034,7 @@ impl App {
                     match api.set_saved(&format!("spotify:playlist:{pid}"), false).await {
                         Ok(()) => {
                             app.st().playlists.retain(|c| c.id != id);
-                            app.toast_any("Kitaplığından silindi");
+                            app.toast_any(lang::t("Kitaplığından silindi", "Deleted from Your Library"));
                             app.ui_do(move |app, ui| {
                                 app.render_library(ui);
                                 if app.st().page_id == id && ui.global::<AppState>().get_view().as_str() == "page" {
@@ -992,7 +1042,7 @@ impl App {
                                 }
                             });
                         }
-                        Err(e) => app.toast_any(format!("Silinemedi: {e}")),
+                        Err(e) => app.toast_any(tr!("Silinemedi: {e}", "Couldn't delete: {e}")),
                     }
                 });
             }
@@ -1108,7 +1158,7 @@ impl App {
         self.rt.spawn(async move {
             let res = match app.wait_session(Duration::from_secs(20)).await {
                 Some(s) => spot::lyrics(&s, &uri).await,
-                None => Err(anyhow!("Spotify oturumu hazır değil")),
+                None => Err(anyhow!(lang::t("Spotify oturumu hazır değil", "the Spotify session isn't ready"))),
             };
             let l = match res {
                 Ok(l) => l,
@@ -1185,10 +1235,10 @@ impl App {
             st.sleep_at = (minutes > 0).then(|| Instant::now() + Duration::from_secs(minutes as u64 * 60));
         }
         let msg = match minutes {
-            0 => "Uyku zamanlayıcısı kapatıldı".to_string(),
-            -1 => "Çalma bu parçanın sonunda duracak".to_string(),
-            m if m % 60 == 0 => format!("Çalma {} saat sonra duracak", m / 60),
-            m => format!("Çalma {m} dakika sonra duracak"),
+            0 => lang::t("Uyku zamanlayıcısı kapatıldı", "Sleep timer turned off").to_string(),
+            -1 => lang::t("Çalma bu parçanın sonunda duracak", "Playback will stop at the end of this track").to_string(),
+            m if m % 60 == 0 => tr!("Çalma {} saat sonra duracak", "Playback will stop in {} hr", m / 60),
+            m => tr!("Çalma {m} dakika sonra duracak", "Playback will stop in {m} min"),
         };
         self.toast_any(msg);
         self.ui_do(|app, ui| app.sleep_tick(ui));
@@ -1199,7 +1249,7 @@ impl App {
         let (label, fire) = {
             let mut st = self.st();
             if st.sleep_eot {
-                ("Parçanın sonunda".to_string(), false)
+                (lang::t("Parçanın sonunda", "End of track").to_string(), false)
             } else if let Some(at) = st.sleep_at {
                 let now = Instant::now();
                 if now >= at {
@@ -1207,7 +1257,7 @@ impl App {
                     (String::new(), st.playing)
                 } else {
                     let left = (at - now).as_secs();
-                    (format!("{} dk kaldı", left.div_ceil(60)), false)
+                    (tr!("{} dk kaldı", "{} min left", left.div_ceil(60)), false)
                 }
             } else {
                 (String::new(), false)
@@ -1273,7 +1323,10 @@ impl App {
                 return;
             }
             if own.is_empty() {
-                self.toast(ui, "Bu bilgisayardaki çalıcı henüz hazır değil");
+                self.toast(
+                    ui,
+                    lang::t("Bu bilgisayardaki çalıcı henüz hazır değil", "The player on this computer isn't ready yet"),
+                );
                 return;
             }
         }
@@ -1283,7 +1336,7 @@ impl App {
         self.rt.spawn(async move {
             let Some(api) = app.api() else { return };
             if let Err(e) = api.transfer(&target, true).await {
-                app.toast_any(format!("Cihaza geçilemedi: {e}"));
+                app.toast_any(tr!("Cihaza geçilemedi: {e}", "Couldn't switch to the device: {e}"));
                 return;
             }
             if to_self {
@@ -1379,7 +1432,7 @@ impl App {
         self.rt.spawn(async move {
             if let Some(api) = app.api() {
                 if let Err(e) = api.remote(cmd).await {
-                    app.toast_any(format!("Diğer cihaz komutu almadı: {e}"));
+                    app.toast_any(tr!("Diğer cihaz komutu almadı: {e}", "The other device didn't take the command: {e}"));
                 }
             }
         });
@@ -1410,7 +1463,7 @@ impl App {
                         Ok(info) => Card {
                             id: format!("artist:{rid}"),
                             title: if info.name.is_empty() { name.clone() } else { info.name },
-                            subtitle: "Sanatçı".into(),
+                            subtitle: lang::t("Sanatçı", "Artist").into(),
                             img_s: info.img_s,
                             img_l: info.img_l,
                             round: true,
@@ -1419,7 +1472,7 @@ impl App {
                         Err(_) => Card {
                             id: format!("artist:{rid}"),
                             title: name.clone(),
-                            subtitle: "Sanatçı".into(),
+                            subtitle: lang::t("Sanatçı", "Artist").into(),
                             round: true,
                             ..Default::default()
                         },
@@ -1429,8 +1482,8 @@ impl App {
             }
             if !cards.is_empty() {
                 let mut secs = app.st().pages.get(&id).map(|p| p.sections.clone()).unwrap_or_default();
-                secs.retain(|(t, _)| t != "Hayranların beğendikleri");
-                secs.insert(0, ("Hayranların beğendikleri".into(), cards));
+                secs.retain(|(t, _)| t != lang::t("Hayranların beğendikleri", "Fans also like"));
+                secs.insert(0, (lang::t("Hayranların beğendikleri", "Fans also like").into(), cards));
                 app.set_page_sections(&id, secs);
             }
             app.ui_do(move |app, ui| {

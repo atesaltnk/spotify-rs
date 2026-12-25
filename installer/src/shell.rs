@@ -66,7 +66,7 @@ pub fn pick_folder(start: &Path) -> Option<PathBuf> {
         let dlg: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
         let opts = dlg.GetOptions().ok()?;
         dlg.SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM).ok()?;
-        let _ = dlg.SetTitle(&HSTRING::from("spotify-rs'in kurulacağı klasörü seç"));
+        let _ = dlg.SetTitle(&HSTRING::from(crate::lang::t("spotify-rs'in kurulacağı klasörü seç", "Choose the folder to install spotify-rs in")));
         let mut p = Some(start);
         while let Some(dir) = p {
             if dir.is_dir() {

@@ -3,7 +3,7 @@ name = "spotify-rs-setup"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "spotify-rs kurulum sihirbazı"
+description = "spotify-rs setup wizard"
 
 [dependencies]
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }

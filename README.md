@@ -25,9 +25,9 @@ itself what none of them offers.
 |---|---|
 | **Platform** | Windows, with Microsoft Edge installed (used for audio) |
 | **Account** | Spotify Premium, and your own free Spotify developer app |
-| **Interface language** | Turkish |
+| **Interface language** | English and Turkish. The first start follows the language of Windows; you can change it in Settings or on the sign-in screen |
 | **Built with** | Rust 2024, Slint, Tokio, reqwest, librespot |
-| **Size** | about 22,000 lines of Rust and Slint, including the setup wizard |
+| **Size** | about 23,000 lines of Rust and Slint, including the setup wizard |
 | **Delivery** | setup wizard without administrator rights, updates from inside the app |
 
 > Spotify is a trademark of Spotify AB. This project is not affiliated with or endorsed by Spotify.
@@ -63,7 +63,7 @@ The pictures show the app's built-in demo data. All names and covers in them are
 - **Player**: queue with "play next", autoplay, song/artist/album/playlist radio, time-synced lyrics,
   song credits, sleep timer, Spotify Connect devices, full screen view (F11) and a mini player that
   stays on top (Alt+Shift+M).
-- **Settings**: start with Windows, compact library, autoplay. Press Ctrl+/ for all keyboard shortcuts.
+- **Settings**: language, start with Windows, compact library, autoplay. Press Ctrl+/ for all keyboard shortcuts.
 
 ### Keyboard shortcuts
 
@@ -164,6 +164,7 @@ variable.
 | `src/web.rs`, `src/player.html` | the hidden browser player and its local server |
 | `src/player.rs` | librespot session and the optional librespot audio engine |
 | `src/update.rs`, `src/setupkit.rs`, `src/uninstall.rs` | updates, install and uninstall |
+| `src/lang.rs`, `lang/` | interface language: Turkish texts sit in the code, English ones next to them or in the `.po` files |
 | `src/debug.rs`, `src/demo.rs` | test hook for scripted screenshots, with made-up data |
 | `ui/` | Slint interface, icons and the Figtree font |
 | `installer/` | setup wizard (`spotify-rs-setup`) |

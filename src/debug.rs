@@ -332,6 +332,8 @@ fn call(ui: &AppWindow, name: &str, arg: &str) -> String {
         "lyrics" => g.invoke_toggle_lyrics(),
         "lyrics-seek" => g.invoke_lyrics_seek(arg.parse().unwrap_or(0)),
         "settings" => g.invoke_open_settings(),
+        "set-lang" => g.invoke_set_lang(arg.into()),
+        "restart" => g.invoke_restart(),
         "autoplay" => g.invoke_set_autoplay(arg != "false"),
         "np-on-play" => g.invoke_set_np_on_play(arg == "true"),
         "clear-queue" => g.invoke_clear_queue(),

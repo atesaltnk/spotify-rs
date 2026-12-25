@@ -14,6 +14,9 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[path = "../../src/lang.rs"]
+#[macro_use]
+mod lang;
 #[path = "../../src/setupkit.rs"]
 mod setupkit;
 #[path = "../../src/winicon.rs"]
@@ -45,6 +48,8 @@ struct Args {
     no_launch: bool,
     wait_pid: Option<u32>,
     dir: Option<PathBuf>,
+    /// Language of the app that started the update ("tr" or "en").
+    lang: Option<String>,
 }
 
 fn args() -> Args {
@@ -57,6 +62,7 @@ fn args() -> Args {
             "--no-launch" => a.no_launch = true,
             "--pid" => a.wait_pid = it.next().and_then(|v| v.parse().ok()),
             "--dir" => a.dir = it.next().map(PathBuf::from),
+            "--lang" => a.lang = it.next(),
             _ => {}
         }
     }
@@ -84,6 +90,14 @@ fn log(msg: &str) {
 fn main() {
     shell::init();
     let a = args();
+    // That of the app if it says so or if it was used before, otherwise that of Windows.
+    lang::set(match a.lang.as_deref() {
+        Some(l) => l == "en",
+        None => {
+            let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default();
+            lang::wanted(std::fs::read_to_string(base.join(setupkit::APP).join("settings.json")).ok().as_deref())
+        }
+    });
     let installed = setupkit::installed();
     let dir = a
         .dir
@@ -119,6 +133,7 @@ fn main() {
 
 fn run_ui(a: Args, installed: Option<setupkit::Installed>, dir: PathBuf) -> Result<(), slint::PlatformError> {
     let ui = SetupWindow::new()?;
+    lang::show();
     let mode = if a.update {
         "update"
     } else if installed.is_some() {
@@ -151,7 +166,7 @@ fn run_ui(a: Args, installed: Option<setupkit::Installed>, dir: PathBuf) -> Resu
                 wait_pid,
             };
             ui.set_progress(0.0);
-            ui.set_status("Hazırlanıyor…".into());
+            ui.set_status(lang::t("Hazırlanıyor…", "Getting ready…").into());
             ui.set_page("progress".into());
             let w = w.clone();
             std::thread::spawn(move || {
@@ -249,7 +264,9 @@ fn replace_exe(dir: &Path, new: &Path, exe: &Path) -> Result<(), String> {
         if o.exists() && std::fs::remove_file(&o).is_err() {
             o = dir.join(format!("spotify-rs.old-{}.exe", std::process::id()));
         }
-        std::fs::rename(exe, &o).map_err(|e| format!("Eski sürüm değiştirilemedi: {} ({e})", exe.display()))?;
+        std::fs::rename(exe, &o).map_err(|e| {
+            tr!("Eski sürüm değiştirilemedi: {} ({e})", "The old version couldn't be replaced: {} ({e})", exe.display())
+        })?;
         old = Some(o);
     }
     let mut last = None;
@@ -264,7 +281,7 @@ fn replace_exe(dir: &Path, new: &Path, exe: &Path) -> Result<(), String> {
         let _ = std::fs::rename(&o, exe);
     }
     let e = last.map(|e| e.to_string()).unwrap_or_default();
-    Err(format!("Dosya yerine konamadı: {} ({e})", exe.display()))
+    Err(tr!("Dosya yerine konamadı: {} ({e})", "The file couldn't be put in place: {} ({e})", exe.display()))
 }
 
 fn install(p: &Plan, report: &dyn Fn(f32, &str)) -> Result<(), String> {
@@ -277,54 +294,70 @@ fn install(p: &Plan, report: &dyn Fn(f32, &str)) -> Result<(), String> {
     // while it still belongs to spotify-rs.exe: Windows can give an exited process's id to another
     // process (e.g. when "Try again" is pressed minutes later). If it doesn't exit, the next step closes it.
     if let Some(pid) = p.wait_pid.filter(|pid| setupkit::running(None).contains(pid)) {
-        step(0.05, "spotify-rs'in kapanması bekleniyor…");
+        step(0.05, lang::t("spotify-rs'in kapanması bekleniyor…", "Waiting for spotify-rs to close…"));
         setupkit::wait_exit(pid, Duration::from_secs(20));
     }
     // Every copy still open is closed: two copies can't use the same player profile.
     let others = setupkit::running(None);
     if !others.is_empty() {
-        step(0.08, "spotify-rs kapatılıyor…");
+        step(0.08, lang::t("spotify-rs kapatılıyor…", "Closing spotify-rs…"));
         if !setupkit::close_and_wait(&others, Duration::from_secs(10)) {
-            return Err("spotify-rs kapatılamadı. Uygulamayı kapatıp tekrar dene.".into());
+            return Err(lang::t(
+                "spotify-rs kapatılamadı. Uygulamayı kapatıp tekrar dene.",
+                "spotify-rs couldn't be closed. Close the app and try again.",
+            )
+            .into());
         }
     }
 
-    step(0.15, "Dosyalar açılıyor…");
+    step(0.15, lang::t("Dosyalar açılıyor…", "Unpacking the files…"));
     let size: usize = PAYLOAD_SIZE.parse().unwrap_or(0);
-    let data = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(PAYLOAD, size)
-        .map_err(|e| format!("Kurulum dosyası bozuk ({:?}). Yeniden indirip dene.", e.status))?;
+    let data = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(PAYLOAD, size).map_err(|e| {
+        tr!(
+            "Kurulum dosyası bozuk ({:?}). Yeniden indirip dene.",
+            "The setup file is damaged ({:?}). Download it again.",
+            e.status
+        )
+    })?;
     if data.len() != size {
-        return Err("Kurulum dosyası bozuk (boyut tutmuyor). Yeniden indirip dene.".into());
+        return Err(lang::t(
+            "Kurulum dosyası bozuk (boyut tutmuyor). Yeniden indirip dene.",
+            "The setup file is damaged (its size is wrong). Download it again.",
+        )
+        .into());
     }
 
-    step(0.45, "Dosyalar kopyalanıyor…");
+    step(0.45, lang::t("Dosyalar kopyalanıyor…", "Copying the files…"));
     let dir = &p.dir;
-    std::fs::create_dir_all(dir).map_err(|e| format!("Klasör oluşturulamadı: {} ({e})", dir.display()))?;
+    std::fs::create_dir_all(dir)
+        .map_err(|e| tr!("Klasör oluşturulamadı: {} ({e})", "The folder couldn't be created: {} ({e})", dir.display()))?;
     let exe = dir.join(setupkit::EXE);
     let new = dir.join("spotify-rs.exe.new");
-    std::fs::write(&new, &data).map_err(|e| format!("Dosya yazılamadı: {} ({e})", new.display()))?;
+    std::fs::write(&new, &data)
+        .map_err(|e| tr!("Dosya yazılamadı: {} ({e})", "The file couldn't be written: {} ({e})", new.display()))?;
     replace_exe(dir, &new, &exe)?;
     let lic = dir.join("licenses");
     let _ = std::fs::create_dir_all(&lic);
     let _ = std::fs::write(lic.join("Figtree-OFL.txt"), FONT_LICENSE);
 
     if p.shortcuts {
-        step(0.75, "Kısayollar oluşturuluyor…");
+        step(0.75, lang::t("Kısayollar oluşturuluyor…", "Creating the shortcuts…"));
         for (want, link) in [(p.start_menu, setupkit::start_menu_link()), (p.desktop, setupkit::desktop_link())] {
             let Some(link) = link else { continue };
             if want {
                 if let Some(parent) = link.parent() {
                     let _ = std::fs::create_dir_all(parent);
                 }
-                shell::create_link(&link, &exe, dir, "spotify-rs")
-                    .map_err(|e| format!("Kısayol oluşturulamadı: {} ({e})", link.display()))?;
+                shell::create_link(&link, &exe, dir, "spotify-rs").map_err(|e| {
+                    tr!("Kısayol oluşturulamadı: {} ({e})", "The shortcut couldn't be created: {} ({e})", link.display())
+                })?;
             } else {
                 let _ = std::fs::remove_file(&link);
             }
         }
     }
 
-    step(0.9, "Uygulamalar listesine ekleniyor…");
+    step(0.9, lang::t("Uygulamalar listesine ekleniyor…", "Adding it to the list of apps…"));
     let size_kb = (data.len() / 1024) as u32 + 64;
     setupkit::register(&Registration { dir, version: VERSION, size_kb })?;
     // The icon may have changed: make the taskbar pin and the other shortcuts show the new one.
@@ -335,7 +368,7 @@ fn install(p: &Plan, report: &dyn Fn(f32, &str)) -> Result<(), String> {
     let mut paths: Vec<&Path> = vec![&exe];
     paths.extend(links.iter().filter(|l| l.exists()).map(|l| l.as_path()));
     shell::refresh_icons(&paths);
-    report(1.0, "Tamamlandı");
+    report(1.0, lang::t("Tamamlandı", "Done"));
     std::thread::sleep(Duration::from_millis(300));
     Ok(())
 }

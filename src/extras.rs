@@ -19,7 +19,7 @@ pub(crate) struct News {
     pub id: String,
     pub title: String,
     pub sub: String,
-    /// "Albüm", "Single", "EP" or "Podcast"
+    /// "Albüm" ("Album"), "Single", "EP" or "Podcast"
     pub kind: String,
     pub img_s: String,
     pub img_l: String,
@@ -143,77 +143,82 @@ pub(crate) fn view_order(tracks: &[Track], query: &str, sort: &str, desc: bool) 
     v
 }
 
-/// A category of the Browse page: name, colour, what is searched for playlists, Spotify's genre name
-/// (for the artists; "" if it isn't a genre).
-type Category = (&'static str, (u8, u8, u8), &'static str, &'static str);
+/// A category of the Browse page: Turkish and English name, colour, what is searched for playlists in
+/// each language, Spotify's genre name (for the artists; "" if it isn't a genre).
+type Category = (&'static str, &'static str, (u8, u8, u8), &'static str, &'static str, &'static str);
+
+/// The first ones aren't genres and have pages of their own.
+const PODCASTS: usize = 0;
+const MADE_FOR_YOU: usize = 1;
+const NEW: usize = 2;
 
 const CATEGORIES: [Category; 52] = [
-    ("Podcast'ler", (0, 100, 80), "podcast", ""),
-    ("Senin için Hazırlandı", (30, 50, 100), "", ""),
-    ("Yeni Çıkanlar", (96, 129, 8), "yeni müzik", ""),
-    ("Türkçe", (230, 30, 50), "türkçe", "turkish pop"),
-    ("Listeler", (141, 103, 171), "top 50", ""),
-    ("Pop", (140, 25, 50), "pop", "pop"),
-    ("Hip Hop", (45, 70, 185), "hip hop", "hip hop"),
-    ("Türkçe Rap", (233, 20, 41), "türkçe rap", "turkish hip hop"),
-    ("Rock", (0, 100, 80), "rock", "rock"),
-    ("Dans ve Elektronik", (220, 20, 140), "dance electronic", "edm"),
-    ("Ruh Hali", (225, 17, 140), "ruh hali", ""),
-    ("Indie", (233, 20, 41), "indie", "indie"),
-    ("Fitness Müzikleri", (119, 119, 119), "spor", ""),
-    ("RnB", (186, 93, 7), "r&b", "r&b"),
-    ("Chill", (176, 98, 57), "chill", ""),
-    ("Uyku", (30, 50, 100), "uyku", ""),
-    ("Parti", (141, 103, 171), "parti", ""),
-    ("Dönem müzikleri", (165, 103, 82), "90lar", ""),
-    ("Aşk", (220, 20, 140), "aşk", ""),
-    ("K-pop", (230, 30, 50), "k-pop", "k-pop"),
-    ("Metal", (233, 20, 41), "metal", "metal"),
-    ("Caz", (141, 103, 171), "jazz", "jazz"),
-    ("Odaklan", (13, 115, 236), "odaklan", ""),
-    ("Klasik", (125, 75, 50), "klasik müzik", "classical"),
-    ("Latin", (13, 115, 236), "latin", "latin"),
-    ("Arabesk", (71, 125, 149), "arabesk", "arabesk"),
-    ("Türk Halk Müziği", (39, 133, 106), "türkü", "turkish folk"),
-    ("Folk ve Akustik", (140, 25, 50), "akustik", "folk"),
-    ("Country", (216, 64, 0), "country", "country"),
-    ("Soul", (220, 20, 140), "soul", "soul"),
-    ("Alternatif", (71, 125, 149), "alternatif", "alternative"),
-    ("Enstrümantal", (83, 122, 161), "enstrümantal", ""),
-    ("Oyunlar", (232, 17, 91), "gaming", ""),
-    ("Anime", (13, 115, 236), "anime", "anime"),
-    ("TV ve Filmler", (175, 40, 150), "film müzikleri", "soundtrack"),
-    ("Yemek Yaparken ve Yerken", (39, 133, 106), "yemek", ""),
-    ("Seyahat", (13, 114, 237), "yol şarkıları", ""),
-    ("Evde", (81, 121, 161), "evde", ""),
-    ("Çocuklar ve Aile", (13, 115, 236), "çocuk şarkıları", ""),
-    ("Punk", (230, 30, 50), "punk", "punk"),
-    ("Ambient", (20, 138, 8), "ambient", "ambient"),
-    ("Blues", (13, 115, 236), "blues", "blues"),
-    ("Funk", (175, 40, 150), "funk", "funk"),
-    ("Reggae", (0, 100, 80), "reggae", "reggae"),
-    ("Afro", (140, 25, 50), "afrobeats", "afrobeats"),
-    ("Doğa ve Gürültü", (71, 125, 149), "doğa sesleri", ""),
-    ("Sağlık", (20, 138, 8), "meditasyon", ""),
-    ("Flamenko", (233, 20, 41), "flamenco", "flamenco"),
-    ("Salsa", (225, 51, 0), "salsa", "salsa"),
-    ("Samba ve Pagode", (96, 129, 8), "samba", "samba"),
-    ("Karaoke", (30, 50, 100), "karaoke", ""),
-    ("Mutlu Tatiller", (140, 25, 50), "yılbaşı", ""),
+    ("Podcast'ler", "Podcasts", (0, 100, 80), "podcast", "podcast", ""),
+    ("Senin için Hazırlandı", "Made For You", (30, 50, 100), "", "", ""),
+    ("Yeni Çıkanlar", "New Releases", (96, 129, 8), "yeni müzik", "new music", ""),
+    ("Türkçe", "Turkish", (230, 30, 50), "türkçe", "türkçe", "turkish pop"),
+    ("Listeler", "Charts", (141, 103, 171), "top 50", "top 50", ""),
+    ("Pop", "Pop", (140, 25, 50), "pop", "pop", "pop"),
+    ("Hip Hop", "Hip-Hop", (45, 70, 185), "hip hop", "hip hop", "hip hop"),
+    ("Türkçe Rap", "Turkish Rap", (233, 20, 41), "türkçe rap", "türkçe rap", "turkish hip hop"),
+    ("Rock", "Rock", (0, 100, 80), "rock", "rock", "rock"),
+    ("Dans ve Elektronik", "Dance/Electronic", (220, 20, 140), "dance electronic", "dance electronic", "edm"),
+    ("Ruh Hali", "Mood", (225, 17, 140), "ruh hali", "mood", ""),
+    ("Indie", "Indie", (233, 20, 41), "indie", "indie", "indie"),
+    ("Fitness Müzikleri", "Workout", (119, 119, 119), "spor", "workout", ""),
+    ("RnB", "R&B", (186, 93, 7), "r&b", "r&b", "r&b"),
+    ("Chill", "Chill", (176, 98, 57), "chill", "chill", ""),
+    ("Uyku", "Sleep", (30, 50, 100), "uyku", "sleep", ""),
+    ("Parti", "Party", (141, 103, 171), "parti", "party", ""),
+    ("Dönem müzikleri", "Decades", (165, 103, 82), "90lar", "90s", ""),
+    ("Aşk", "Love", (220, 20, 140), "aşk", "love songs", ""),
+    ("K-pop", "K-pop", (230, 30, 50), "k-pop", "k-pop", "k-pop"),
+    ("Metal", "Metal", (233, 20, 41), "metal", "metal", "metal"),
+    ("Caz", "Jazz", (141, 103, 171), "jazz", "jazz", "jazz"),
+    ("Odaklan", "Focus", (13, 115, 236), "odaklan", "focus", ""),
+    ("Klasik", "Classical", (125, 75, 50), "klasik müzik", "classical music", "classical"),
+    ("Latin", "Latin", (13, 115, 236), "latin", "latin", "latin"),
+    ("Arabesk", "Arabesque", (71, 125, 149), "arabesk", "arabesk", "arabesk"),
+    ("Türk Halk Müziği", "Turkish Folk", (39, 133, 106), "türkü", "türkü", "turkish folk"),
+    ("Folk ve Akustik", "Folk & Acoustic", (140, 25, 50), "akustik", "acoustic", "folk"),
+    ("Country", "Country", (216, 64, 0), "country", "country", "country"),
+    ("Soul", "Soul", (220, 20, 140), "soul", "soul", "soul"),
+    ("Alternatif", "Alternative", (71, 125, 149), "alternatif", "alternative", "alternative"),
+    ("Enstrümantal", "Instrumental", (83, 122, 161), "enstrümantal", "instrumental", ""),
+    ("Oyunlar", "Gaming", (232, 17, 91), "gaming", "gaming", ""),
+    ("Anime", "Anime", (13, 115, 236), "anime", "anime", "anime"),
+    ("TV ve Filmler", "TV & Movies", (175, 40, 150), "film müzikleri", "soundtracks", "soundtrack"),
+    ("Yemek Yaparken ve Yerken", "Cooking & Dining", (39, 133, 106), "yemek", "dinner", ""),
+    ("Seyahat", "Travel", (13, 114, 237), "yol şarkıları", "road trip", ""),
+    ("Evde", "At Home", (81, 121, 161), "evde", "at home", ""),
+    ("Çocuklar ve Aile", "Kids & Family", (13, 115, 236), "çocuk şarkıları", "kids songs", ""),
+    ("Punk", "Punk", (230, 30, 50), "punk", "punk", "punk"),
+    ("Ambient", "Ambient", (20, 138, 8), "ambient", "ambient", "ambient"),
+    ("Blues", "Blues", (13, 115, 236), "blues", "blues", "blues"),
+    ("Funk", "Funk", (175, 40, 150), "funk", "funk", "funk"),
+    ("Reggae", "Reggae", (0, 100, 80), "reggae", "reggae", "reggae"),
+    ("Afro", "Afro", (140, 25, 50), "afrobeats", "afrobeats", "afrobeats"),
+    ("Doğa ve Gürültü", "Nature & Noise", (71, 125, 149), "doğa sesleri", "nature sounds", ""),
+    ("Sağlık", "Wellness", (20, 138, 8), "meditasyon", "meditation", ""),
+    ("Flamenko", "Flamenco", (233, 20, 41), "flamenco", "flamenco", "flamenco"),
+    ("Salsa", "Salsa", (225, 51, 0), "salsa", "salsa", "salsa"),
+    ("Samba ve Pagode", "Samba & Pagode", (96, 129, 8), "samba", "samba", "samba"),
+    ("Karaoke", "Karaoke", (30, 50, 100), "karaoke", "karaoke", ""),
+    ("Mutlu Tatiller", "Happy Holidays", (140, 25, 50), "yılbaşı", "christmas", ""),
 ];
 
 /// Name and colour of the genre page `genre:<n>`.
 pub(crate) fn genre(id: &str) -> Option<(&'static str, (u8, u8, u8))> {
     let i: usize = id.strip_prefix("genre:")?.parse().ok()?;
-    CATEGORIES.get(i).map(|c| (c.0, c.1))
+    CATEGORIES.get(i).map(|c| (lang::t(c.0, c.1), c.2))
 }
 
 pub(crate) fn tile_items() -> Vec<TileItem> {
     CATEGORIES
         .iter()
-        .map(|(name, (r, g, b), _, _)| TileItem {
-            name: (*name).into(),
-            color: Color::from_rgb_u8(*r, *g, *b),
+        .map(|&(tr, en, (r, g, b), ..)| TileItem {
+            name: lang::t(tr, en).into(),
+            color: Color::from_rgb_u8(r, g, b),
             cover: Image::default(),
         })
         .collect()
@@ -293,8 +298,10 @@ fn episode_item(u: &mut UiState, e: &Episode, liked: bool, now: i64) -> EpisodeI
 impl App {
     /// At startup: what earlier sessions left in the config folder.
     pub(crate) fn load_extras(&self) {
-        let news: NewsFile = read_json("news.json");
-        let searches: Vec<Card> = read_json("searches.json");
+        let mut news: NewsFile = read_json("news.json");
+        news.items.iter_mut().for_each(|n| n.kind = crate::home::relabeled(&n.kind));
+        let mut searches: Vec<Card> = read_json("searches.json");
+        searches.iter_mut().for_each(crate::home::relabel);
         let mut st = self.st();
         st.news = news.items;
         st.news_at = news.fetched;
@@ -434,8 +441,11 @@ impl App {
                 p.recs.iter().chain(p.tracks.iter().rev()).take(20).map(|t| t.uri.clone()).collect()
             };
             let res: Result<Vec<Track>> = async {
-                let session = app.wait_session(Duration::from_secs(30)).await.context("oturum hazır değil")?;
-                let ctx = page_uri(&id).context("liste yok")?;
+                let session = app
+                    .wait_session(Duration::from_secs(30))
+                    .await
+                    .context(lang::t("oturum hazır değil", "the session isn't ready"))?;
+                let ctx = page_uri(&id).context(lang::t("liste yok", "there is no playlist"))?;
                 let (mut uris, _) = spot::autoplay(&session, &ctx, &recent).await?;
                 uris.truncate(40);
                 let list = uris.iter().filter_map(|u| SpotifyUri::from_uri(u).ok().map(|x| (x, 0))).collect();
@@ -509,7 +519,7 @@ impl App {
         self.rt.spawn(async move {
             let Some(api) = app.ensure_modify().await else { return };
             if let Err(e) = api.add_to_playlist(&pid, &[t.uri.clone()]).await {
-                app.toast_any(format!("Eklenemedi: {e}"));
+                app.toast_any(tr!("Eklenemedi: {e}", "Couldn't add: {e}"));
                 return;
             }
             let empty = {
@@ -529,7 +539,7 @@ impl App {
             t.added = util::now_secs();
             app.append_tracks(&id, vec![t]);
             app.show_recs(&id);
-            app.toast_any("Listeye eklendi");
+            app.toast_any(lang::t("Listeye eklendi", "Added to the playlist"));
             if empty {
                 app.recommend_later(&id);
             }
@@ -538,7 +548,12 @@ impl App {
 
     pub(crate) fn rec_play(self: &Arc<Self>, i: usize) {
         if let Some((_, t)) = self.rec_at(i) {
-            self.play_context(format!("track:{}:{}", t.id, t.album_id), "Önerilen şarkılar".into(), vec![t], 0);
+            self.play_context(
+                format!("track:{}:{}", t.id, t.album_id),
+                lang::t("Önerilen şarkılar", "Recommended songs").into(),
+                vec![t],
+                0,
+            );
         }
     }
 
@@ -586,11 +601,11 @@ impl App {
     /// "Popular releases": the releases the artist's most played songs are on. The songs and the
     /// releases arrive separately; whichever comes second fills the tab.
     pub(crate) fn popular_releases(self: &Arc<Self>, id: &str) {
-        const NAME: &str = "Popüler yayınlar";
+        let name = lang::t("Popüler yayınlar", "Popular releases");
         let disco = {
             let st = self.st();
             let Some(p) = st.pages.get(id) else { return };
-            if p.tracks.is_empty() || p.disco.is_empty() || p.disco[0].0 == NAME {
+            if p.tracks.is_empty() || p.disco.is_empty() || p.disco[0].0 == name {
                 return;
             }
             let mut seen = HashSet::new();
@@ -605,7 +620,7 @@ impl App {
                 return;
             }
             let mut disco = p.disco.clone();
-            disco.insert(0, (NAME.into(), popular));
+            disco.insert(0, (name.into(), popular));
             disco
         };
         self.set_disco(id, disco);
@@ -622,9 +637,12 @@ impl App {
             let pid = match known {
                 Some(p) => p,
                 None => {
-                    app.toast_any("Radyo hazırlanıyor");
+                    app.toast_any(lang::t("Radyo hazırlanıyor", "Getting the radio ready"));
                     let Some(session) = app.wait_session(Duration::from_secs(20)).await else {
-                        app.toast_any("Spotify oturumu hazır değil; birazdan yeniden dene");
+                        app.toast_any(lang::t(
+                            "Spotify oturumu hazır değil; birazdan yeniden dene",
+                            "The Spotify session isn't ready; try again in a moment",
+                        ));
                         return;
                     };
                     match spot::radio_playlist(&session, &uri).await {
@@ -634,7 +652,7 @@ impl App {
                         }
                         Err(e) => {
                             log(format!("could not get the radio ({id}): {e:#}"));
-                            app.toast_any("Bunun için radyo bulunamadı");
+                            app.toast_any(lang::t("Bunun için radyo bulunamadı", "No radio was found for this"));
                             return;
                         }
                     }
@@ -656,7 +674,7 @@ impl App {
             let Some(api) = app.api() else { return };
             match api.track(&tid).await {
                 Ok(t) => app.play_context(id, t.title.clone(), vec![t], 0),
-                Err(e) => app.toast_any(format!("Çalınamadı: {e}")),
+                Err(e) => app.toast_any(tr!("Çalınamadı: {e}", "Couldn't play: {e}")),
             }
         });
     }
@@ -722,12 +740,19 @@ impl App {
         episodes.sort_by_key(|e: &Episode| std::cmp::Reverse(e.at));
         episodes.truncate(20);
         if !episodes.is_empty() {
-            secs.push(("Podcast'lerinden yeni bölümler".into(), episodes.iter().map(api::episode_card).collect()));
+            secs.push((
+                lang::t("Podcast'lerinden yeni bölümler", "New episodes from your podcasts").into(),
+                episodes.iter().map(api::episode_card).collect(),
+            ));
         }
         if !shows.is_empty() {
-            secs.push(("Takip ettiğin podcast'ler".into(), shows.clone()));
+            secs.push((lang::t("Takip ettiğin podcast'ler", "Podcasts you follow").into(), shows.clone()));
         }
-        for (title, q) in [("Popüler podcast'ler", "podcast türkçe"), ("Sohbet ve komedi", "komedi sohbet"), ("Bilim ve tarih", "tarih bilim")] {
+        for (title, q) in [
+            (lang::t("Popüler podcast'ler", "Popular podcasts"), lang::t("podcast türkçe", "podcast")),
+            (lang::t("Sohbet ve komedi", "Talk & Comedy"), lang::t("komedi sohbet", "comedy talk")),
+            (lang::t("Bilim ve tarih", "Science & History"), lang::t("tarih bilim", "history science")),
+        ] {
             match api.search_types(q, "show").await {
                 Ok(r) => {
                     answered = true;
@@ -773,8 +798,8 @@ impl App {
         if let Some(mut c) = card {
             // As on Spotify, the kind is shown below the name.
             let kind = match c.id.split(':').next().unwrap_or("") {
-                "track" => format!("Şarkı • {}", c.subtitle),
-                "episode" => format!("Bölüm • {}", c.subtitle),
+                "track" => tr!("Şarkı • {}", "Song • {}", c.subtitle),
+                "episode" => tr!("Bölüm • {}", "Episode • {}", c.subtitle),
                 "show" => "Podcast".into(),
                 _ => c.subtitle.clone(),
             };
@@ -888,9 +913,9 @@ impl App {
                 if st.tile_queue.is_empty() { None } else { Some(st.tile_queue.remove(0)) }
             };
             let (Some(i), Some(api)) = (next, self.api()) else { break };
-            let (name, _, q, _) = CATEGORIES[i];
+            let q = lang::t(CATEGORIES[i].3, CATEGORIES[i].4);
             let q = if q.is_empty() { "mix" } else { q };
-            let kind = if name == "Podcast'ler" { "show" } else { "playlist" };
+            let kind = if i == PODCASTS { "show" } else { "playlist" };
             match api.search_types(q, kind).await {
                 Ok(r) => {
                     let url = r.shows.iter().chain(&r.playlists).map(|c| c.img_l.clone()).find(|u| !u.is_empty()).unwrap_or_default();
@@ -924,30 +949,34 @@ impl App {
 
     pub(crate) async fn fetch_genre(self: &Arc<Self>, api: &Arc<Api>, id: &str) -> Result<()> {
         let i: usize = id.strip_prefix("genre:").and_then(|x| x.parse().ok()).unwrap_or(usize::MAX);
-        let (name, rgb, q, artists) = *CATEGORIES.get(i).context("kategori yok")?;
+        let (tr, en, rgb, q_tr, q_en, artists) = *CATEGORIES.get(i).context("no such category")?;
+        let (name, q) = (lang::t(tr, en), lang::t(q_tr, q_en));
         let mut secs: Vec<(String, Vec<Card>)> = Vec::new();
         let mut add = |title: &str, cards: Vec<Card>| {
             if !cards.is_empty() {
                 secs.push((title.to_string(), cards));
             }
         };
-        match name {
-            "Podcast'ler" => {
+        match i {
+            PODCASTS => {
                 let shows = self.st().shows.clone();
-                add("Takip ettiğin podcast'ler", shows);
+                add(lang::t("Takip ettiğin podcast'ler", "Podcasts you follow"), shows);
                 for (title, q) in [
-                    ("Popüler podcast'ler", "podcast türkçe"),
-                    ("Komedi", "komedi"),
-                    ("Tarih", "tarih"),
-                    ("Bilim ve teknoloji", "bilim teknoloji"),
-                    ("İş ve kişisel gelişim", "girişimcilik gelişim"),
-                    ("Spor", "futbol spor"),
-                    ("Suç ve gizem", "suç gizem"),
+                    (lang::t("Popüler podcast'ler", "Popular podcasts"), lang::t("podcast türkçe", "podcast")),
+                    (lang::t("Komedi", "Comedy"), lang::t("komedi", "comedy")),
+                    (lang::t("Tarih", "History"), lang::t("tarih", "history")),
+                    (lang::t("Bilim ve teknoloji", "Science & Technology"), lang::t("bilim teknoloji", "science technology")),
+                    (
+                        lang::t("İş ve kişisel gelişim", "Business & Self-improvement"),
+                        lang::t("girişimcilik gelişim", "business self improvement"),
+                    ),
+                    (lang::t("Spor", "Sports"), lang::t("futbol spor", "sports")),
+                    (lang::t("Suç ve gizem", "True crime"), lang::t("suç gizem", "true crime")),
                 ] {
                     add(title, api.search_types(q, "show").await?.shows);
                 }
             }
-            "Senin için Hazırlandı" => {
+            MADE_FOR_YOU => {
                 let (ta, own, home) = {
                     let st = self.st();
                     let own: Vec<Card> = st.playlists.iter().filter(|c| c.owner_id == "spotify").cloned().collect();
@@ -959,24 +988,33 @@ impl App {
                         .collect();
                     (st.artists.clone(), own, home)
                 };
-                add("Spotify'ın senin için hazırladıkları", own);
+                add(lang::t("Spotify'ın senin için hazırladıkları", "Made by Spotify for you"), own);
                 for (t, c) in home {
                     add(&t, c);
                 }
-                add("Takip ettiğin sanatçıların radyoları", stations(&ta));
+                add(lang::t("Takip ettiğin sanatçıların radyoları", "Radio of artists you follow"), stations(&ta));
             }
-            "Yeni Çıkanlar" => {
-                add("Yeni albümler ve single'lar", api.search_types("tag:new", "album").await?.albums);
-                add("Yeni müzik listeleri", api.search_types(q, "playlist").await?.playlists);
-                add("Bu yıl çıkanlar", api.search_types(&format!("year:{}", util::year_now()), "album").await?.albums);
+            NEW => {
+                add(
+                    lang::t("Yeni albümler ve single'lar", "New albums and singles"),
+                    api.search_types("tag:new", "album").await?.albums,
+                );
+                add(lang::t("Yeni müzik listeleri", "New music playlists"), api.search_types(q, "playlist").await?.playlists);
+                add(
+                    lang::t("Bu yıl çıkanlar", "Released this year"),
+                    api.search_types(&format!("year:{}", util::year_now()), "album").await?.albums,
+                );
             }
             _ => {
-                add("Popüler çalma listeleri", api.search_types(q, "playlist").await?.playlists);
+                add(lang::t("Popüler çalma listeleri", "Popular playlists"), api.search_types(q, "playlist").await?.playlists);
                 if !artists.is_empty() {
-                    add("Sanatçılar", api.search_types(&format!("genre:\"{artists}\""), "artist").await?.artists);
+                    add(
+                        lang::t("Sanatçılar", "Artists"),
+                        api.search_types(&format!("genre:\"{artists}\""), "artist").await?.artists,
+                    );
                 }
-                add("Karışımlar", api.search_types(&format!("{q} mix"), "playlist").await?.playlists);
-                add("Albümler", api.search_types(q, "album").await?.albums);
+                add(lang::t("Karışımlar", "Mixes"), api.search_types(&format!("{q} mix"), "playlist").await?.playlists);
+                add(lang::t("Albümler", "Albums"), api.search_types(q, "album").await?.albums);
             }
         }
         let empty = secs.is_empty();
@@ -988,7 +1026,11 @@ impl App {
             title: name.into(),
             color: Some(rgb),
             sections: secs,
-            note: if empty { "Burada gösterilecek bir şey bulunamadı.".into() } else { String::new() },
+            note: if empty {
+                lang::t("Burada gösterilecek bir şey bulunamadı.", "There is nothing to show here.").into()
+            } else {
+                String::new()
+            },
             ready: true,
             ..Default::default()
         });
@@ -1067,7 +1109,7 @@ impl App {
                         }
                     });
                 }
-                Err(e) => app.toast_any(format!("Bölümler alınamadı: {e}")),
+                Err(e) => app.toast_any(tr!("Bölümler alınamadı: {e}", "Couldn't load the episodes: {e}")),
             }
         });
     }
@@ -1145,7 +1187,7 @@ impl App {
             let Some(api) = app.api() else { return };
             match api.episode(&id).await {
                 Ok(e) => app.play_one_episode(e),
-                Err(e) => app.toast_any(format!("Bölüm açılamadı: {e}")),
+                Err(e) => app.toast_any(tr!("Bölüm açılamadı: {e}", "Couldn't open the episode: {e}")),
             }
         });
     }
@@ -1169,7 +1211,7 @@ impl App {
             let Some(api) = app.api() else { return };
             match api.episode(&id).await {
                 Ok(e) => app.ui_do(move |app, ui| app.episode_dialog(ui, e)),
-                Err(e) => app.toast_any(format!("Bölüm açılamadı: {e}")),
+                Err(e) => app.toast_any(tr!("Bölüm açılamadı: {e}", "Couldn't open the episode: {e}")),
             }
         });
     }
@@ -1235,26 +1277,28 @@ impl App {
     ) -> PageData {
         let mut meta = Vec::new();
         if !public.is_empty() {
-            meta.push(format!("{} herkese açık çalma listesi", public.len()));
+            meta.push(util::count(public.len() as u64, "herkese açık çalma listesi", "public playlist"));
         }
         if st.user.followers > 0 {
-            meta.push(format!("{} takipçi", util::num(st.user.followers as u64)));
+            meta.push(util::count(st.user.followers as u64, "takipçi", "follower"));
         }
         if !following.is_empty() {
-            meta.push(format!("{} takip edilen", following.len()));
+            meta.push(tr!("{} takip edilen", "{} following", following.len()));
         }
         // The first section is always the top artists (the page's layout counts on it).
-        let mut sections = vec![("En çok dinlediğin sanatçılar".to_string(), artists)];
-        for (title, cards) in
-            [("Herkese açık çalma listeleri", public), ("Çalma listelerin", private), ("Takip edilenler", following)]
-        {
+        let mut sections = vec![(lang::t("En çok dinlediğin sanatçılar", "Top artists").to_string(), artists)];
+        for (title, cards) in [
+            (lang::t("Herkese açık çalma listeleri", "Public Playlists"), public),
+            (lang::t("Çalma listelerin", "Your playlists"), private),
+            (lang::t("Takip edilenler", "Following"), following),
+        ] {
             if !cards.is_empty() {
                 sections.push((title.into(), cards));
             }
         }
         PageData {
             id: PROFILE.into(),
-            label: "Profil".into(),
+            label: lang::t("Profil", "Profile").into(),
             title: st.user.name.clone(),
             year: meta.join(" • "),
             cover: st.user.img_l.clone(),
@@ -1284,7 +1328,7 @@ impl App {
             let r = app.fetch_profile(&api).await;
             app.ui_do(move |app, ui| {
                 if let Err(e) = r {
-                    app.toast(ui, &format!("Liste alınamadı: {e}"));
+                    app.toast(ui, &tr!("Liste alınamadı: {e}", "Couldn't load the playlist: {e}"));
                     return;
                 }
                 let page = {
@@ -1421,9 +1465,21 @@ impl App {
         g.set_feed_kind(kind.into());
         g.set_feed_filter(SharedString::new());
         if kind == "news" {
-            g.set_feed_title("Yenilikler".into());
-            g.set_feed_sub("Takip ettiğin sanatçılardan, podcast'lerden ve programlardan yeni çıkanlar.".into());
-            g.set_feed_note("Takip ettiğin sanatçılar ve podcast'ler yeni bir şey yayınladığında burada görünür.".into());
+            g.set_feed_title(lang::t("Yenilikler", "What's New").into());
+            g.set_feed_sub(
+                lang::t(
+                    "Takip ettiğin sanatçılardan, podcast'lerden ve programlardan yeni çıkanlar.",
+                    "The latest releases from artists, podcasts, and shows you follow.",
+                )
+                .into(),
+            );
+            g.set_feed_note(
+                lang::t(
+                    "Takip ettiğin sanatçılar ve podcast'ler yeni bir şey yayınladığında burada görünür.",
+                    "When artists and podcasts you follow release something new, it shows up here.",
+                )
+                .into(),
+            );
             g.set_feed_loading(self.st().news_busy);
             g.set_news_dot(false);
             {
@@ -1434,9 +1490,15 @@ impl App {
             let app = self.clone();
             self.rt.spawn(async move { app.load_news().await });
         } else {
-            g.set_feed_title("Son çalınanlar".into());
+            g.set_feed_title(lang::t("Son çalınanlar", "Recently played").into());
             g.set_feed_sub(SharedString::new());
-            g.set_feed_note("Çaldığın şarkılar, albümler ve listeler burada görünür.".into());
+            g.set_feed_note(
+                lang::t(
+                    "Çaldığın şarkılar, albümler ve listeler burada görünür.",
+                    "The songs, albums and playlists you play show up here.",
+                )
+                .into(),
+            );
             g.set_feed_loading(self.st().recent_tracks.is_empty() && self.api().is_some());
             let app = self.clone();
             self.rt.spawn(async move {
@@ -1489,10 +1551,10 @@ impl App {
             .filter(|n| filter.is_empty() || (filter == "podcast") == n.episode.is_some())
             .map(|n| {
                 let group = match day(now) - day(n.at) {
-                    i64::MIN..=0 => "Bugün",
-                    1..=6 => "Bu hafta",
-                    7..=30 => "Bu ay",
-                    _ => "Daha önce",
+                    i64::MIN..=0 => lang::t("Bugün", "Today"),
+                    1..=6 => lang::t("Bu hafta", "This week"),
+                    7..=30 => lang::t("Bu ay", "This month"),
+                    _ => lang::t("Daha önce", "Earlier"),
                 };
                 let head = if group == last { "" } else { group };
                 last = group;
@@ -1541,16 +1603,17 @@ impl App {
             match card {
                 Some(c) if list.len() > 1 => {
                     let kind = match c.id.split(':').next().unwrap_or("") {
-                        "album" => "Albüm",
-                        "artist" => "Sanatçı",
+                        "album" => lang::t("Albüm", "Album"),
+                        "artist" => lang::t("Sanatçı", "Artist"),
                         "show" => "Podcast",
-                        _ => "Çalma listesi",
+                        _ => lang::t("Çalma listesi", "Playlist"),
                     };
                     let item = FeedItem {
                         id: c.id.as_str().into(),
                         uri: c.id.as_str().into(),
                         title: c.title.as_str().into(),
-                        sub: format!("{kind} • {} şarkı çalındı", list.len()).into(),
+                        sub: tr!("{kind} • {} çalındı", "{kind} • {} played", util::count(list.len() as u64, "şarkı", "song"))
+                            .into(),
                         meta: time.into(),
                         cover: Image::default(),
                         round: c.round,
@@ -1568,7 +1631,7 @@ impl App {
                             id: format!("track:{}:{}", t.id, t.album_id).into(),
                             uri: t.uri.as_str().into(),
                             title: t.title.as_str().into(),
-                            sub: format!("Şarkı • {}", t.artist_line()).into(),
+                            sub: tr!("Şarkı • {}", "Song • {}", t.artist_line()).into(),
                             meta: util::clock(x.2, off).into(),
                             cover: Image::default(),
                             round: false,
@@ -1644,7 +1707,11 @@ impl App {
                 }
             }
             if credits.is_empty() {
-                credits = t.artists.iter().map(|(id, name)| ("Seslendirenler".to_string(), name.clone(), id.clone())).collect();
+                credits = t
+                    .artists
+                    .iter()
+                    .map(|(id, name)| (lang::t("Seslendirenler", "Performed by").to_string(), name.clone(), id.clone()))
+                    .collect();
             }
             app.ui_do(move |_, ui| {
                 let g = ui.global::<AppState>();
@@ -1746,12 +1813,12 @@ impl App {
             let exe = std::env::current_exe().ok();
             let r = match (&exe, on) {
                 (Some(p), true) => setupkit::set_autostart(Some(p)),
-                (None, true) => Err("programın yeri bulunamadı".into()),
+                (None, true) => Err(lang::t("programın yeri bulunamadı", "the program wasn't found").into()),
                 _ => setupkit::set_autostart(None),
             };
             if let Err(e) = r {
                 log(format!("could not change the start with Windows setting: {e}"));
-                self.toast(ui, "Bu ayar kaydedilemedi");
+                self.toast(ui, lang::t("Bu ayar kaydedilemedi", "This setting couldn't be saved"));
                 g.set_start_win(!on);
                 return;
             }

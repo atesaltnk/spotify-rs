@@ -2,11 +2,12 @@
 //! give new apps: autoplay (similar songs), song radio, time-synced lyrics, artist biography and
 //! similar artists.
 
+use crate::lang;
+use crate::meta::patient;
 use anyhow::{Result, anyhow};
 use librespot_core::{session::Session, spotify_uri::SpotifyUri};
 use librespot_metadata::{Artist, Metadata};
 use librespot_protocol::autoplay_context_request::AutoplayContextRequest;
-use crate::meta::patient;
 use serde_json::Value;
 
 /// Similar songs to play when a context (playlist, album, artist or a single song) ends.
@@ -55,7 +56,7 @@ pub async fn radio_playlist(session: &Session, track_uri: &str) -> Result<String
         .and_then(|a| a.iter().find_map(|m| m["uri"].as_str()))
         .and_then(|u| u.strip_prefix("spotify:playlist:"))
         .map(String::from)
-        .ok_or_else(|| anyhow!("Spotify bunun için radyo vermedi"))
+        .ok_or_else(|| anyhow!(lang::t("Spotify bunun için radyo vermedi", "Spotify has no radio for this")))
 }
 
 /// When playlists were added to the library: `spotify:playlist:ID` → Unix seconds. The Web API doesn't
@@ -87,9 +88,9 @@ pub async fn credits(session: &Session, track_id: &str) -> Result<(Vec<Credit>, 
     let mut out = Vec::new();
     for role in v["roleCredits"].as_array().into_iter().flatten() {
         let title = match role["roleTitle"].as_str().unwrap_or("") {
-            "Performers" => "Seslendirenler",
-            "Writers" | "Songwriters" | "Composition & Lyrics" => "Yazanlar",
-            "Producers" | "Production & Engineering" => "Prodüktörler",
+            "Performers" => lang::t("Seslendirenler", "Performed by"),
+            "Writers" | "Songwriters" | "Composition & Lyrics" => lang::t("Yazanlar", "Written by"),
+            "Producers" | "Production & Engineering" => lang::t("Prodüktörler", "Produced by"),
             other => other,
         };
         for a in role["artists"].as_array().into_iter().flatten() {
@@ -101,7 +102,7 @@ pub async fn credits(session: &Session, track_id: &str) -> Result<(Vec<Credit>, 
         }
     }
     let sources: Vec<&str> = v["sourceNames"].as_array().into_iter().flatten().filter_map(|s| s.as_str()).collect();
-    let source = if sources.is_empty() { String::new() } else { format!("Kaynak: {}", sources.join(", ")) };
+    let source = if sources.is_empty() { String::new() } else { tr!("Kaynak: {}", "Source: {}", sources.join(", ")) };
     Ok((out, source))
 }
 

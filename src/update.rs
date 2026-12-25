@@ -5,7 +5,7 @@
 //! downloads the installer, verifies its size and SHA-256, starts the wizard with `--update` and
 //! closes the app. The wizard replaces the files and reopens the app.
 
-use crate::{App, AppState, AppWindow, lock, setupkit, util::log};
+use crate::{App, AppState, AppWindow, lang, lock, setupkit, util::log};
 use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
 use slint::ComponentHandle;
@@ -107,7 +107,13 @@ impl App {
                     log(format!("update failed: {e:#}"));
                     app.ui_do(|app, ui| {
                         ui.global::<AppState>().set_update_state("error".into());
-                        app.toast(ui, "Güncelleme indirilemedi. Tekrar denemek için düğmeye bas.");
+                        app.toast(
+                            ui,
+                            lang::t(
+                                "Güncelleme indirilemedi. Tekrar denemek için düğmeye bas.",
+                                "The update couldn't be downloaded. Press the button to try again.",
+                            ),
+                        );
                     });
                 }
             }
@@ -127,14 +133,14 @@ async fn latest(http: &reqwest::Client) -> Result<Option<Release>> {
 async fn download(http: &reqwest::Client, r: &Release, progress: impl Fn(f32)) -> Result<PathBuf> {
     let prefix = format!("https://github.com/{}/releases/download/", setupkit::REPO);
     if !r.url.starts_with(&prefix) {
-        bail!("beklenmeyen indirme adresi: {}", r.url);
+        bail!("unexpected download address: {}", r.url);
     }
     let dir = std::env::temp_dir().join("spotify-rs-update");
-    std::fs::create_dir_all(&dir).context("geçici klasör oluşturulamadı")?;
+    std::fs::create_dir_all(&dir).context("could not create the temporary folder")?;
     let path = dir.join(format!("spotify-rs-setup-{}.exe", r.build));
     let mut resp = http.get(&r.url).timeout(Duration::from_secs(900)).send().await?.error_for_status()?;
     let total = resp.content_length().unwrap_or(r.size).max(1);
-    let mut file = std::fs::File::create(&path).with_context(|| format!("{} yazılamadı", path.display()))?;
+    let mut file = std::fs::File::create(&path).with_context(|| format!("could not write {}", path.display()))?;
     let mut hash = Sha256::new();
     let mut got = 0u64;
     while let Some(chunk) = resp.chunk().await? {
@@ -148,18 +154,18 @@ async fn download(http: &reqwest::Client, r: &Release, progress: impl Fn(f32)) -
     let hex: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
     if got != r.size || !hex.eq_ignore_ascii_case(r.sha256.trim()) {
         let _ = std::fs::remove_file(&path);
-        bail!("indirilen dosya doğrulanamadı ({got} bayt, beklenen {})", r.size);
+        bail!("the downloaded file is not the right one ({got} bytes, expected {})", r.size);
     }
     Ok(path)
 }
 
 /// Starts the wizard in update mode: once this process exits, it installs into this exe's folder.
 fn start_setup(setup: &Path) -> Result<()> {
-    let exe = std::env::current_exe().context("exe yolu alınamadı")?;
-    let dir = exe.parent().context("exe klasörü yok")?.to_path_buf();
+    let exe = std::env::current_exe().context("could not get the path of the exe")?;
+    let dir = exe.parent().context("the exe has no folder")?.to_path_buf();
     let spawn = |flags: u32| {
         let mut c = std::process::Command::new(setup);
-        c.arg("--update").arg("--pid").arg(std::process::id().to_string()).arg("--dir").arg(&dir);
+        c.arg("--update").arg("--pid").arg(std::process::id().to_string()).arg("--dir").arg(&dir).arg("--lang").arg(lang::code());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -169,7 +175,7 @@ fn start_setup(setup: &Path) -> Result<()> {
     };
     // If the app runs in a job object, the wizard must not close with it (opens normally if that isn't allowed).
     const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
-    spawn(CREATE_BREAKAWAY_FROM_JOB).or_else(|_| spawn(0)).context("kurulum sihirbazı başlatılamadı")?;
+    spawn(CREATE_BREAKAWAY_FROM_JOB).or_else(|_| spawn(0)).context("could not start the setup wizard")?;
     Ok(())
 }
 

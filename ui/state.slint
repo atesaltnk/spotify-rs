@@ -105,6 +105,12 @@ export global AppState {
     callback change-client-id();
     callback client-back();
     callback open-dashboard();
+    // Language: the one that is chosen ("tr" | "en") and the one the texts are in now. In the
+    // settings the choice applies after a restart, on the sign-in screen at once.
+    in-out property <string> lang: "tr";
+    in-out property <string> lang-now: "tr";
+    callback set-lang(string);
+    callback restart();
     in-out property <string> toast;
     in-out property <string> user-name;
     in-out property <string> user-initial;
