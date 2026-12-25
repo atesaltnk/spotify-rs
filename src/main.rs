@@ -32,7 +32,7 @@ use std::{
     rc::Rc,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -101,6 +101,18 @@ impl std::fmt::Display for Cancelled {
 
 impl std::error::Error for Cancelled {}
 
+/// Spotify couldn't be reached. That says nothing about the saved credential.
+#[derive(Debug)]
+struct Offline;
+
+impl std::fmt::Display for Offline {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Spotify'a ulaşılamıyor")
+    }
+}
+
+impl std::error::Error for Offline {}
+
 // ---------------------------------------------------------------- data
 
 #[derive(Clone, Default)]
@@ -150,9 +162,39 @@ struct PageData {
     rec_pool: Vec<Track>,
     /// "" | "loading" | "ready"
     rec_state: &'static str,
+    /// When it was read (Unix seconds).
+    at: i64,
+    /// The list is being read again: what has arrived of the new version. The old songs stay until all
+    /// of the new ones are there.
+    next: Option<Box<PageData>>,
+    /// Which reading it comes from. What an older one still brings is not for this page.
+    seq: u64,
+}
+
+/// For how many seconds a page can be shown without asking for it again.
+fn page_life(id: &str, empty: bool) -> i64 {
+    let list = id.starts_with("playlist:") || id.starts_with("mix:");
+    match id {
+        _ if list && empty => 5,
+        // Its popular songs couldn't be read.
+        _ if id.starts_with("artist:") && empty => 60,
+        _ if id.starts_with("playlist:37i9dQZ") => 1800,
+        _ if list || id == LIKED => 2 * 3600,
+        _ if id.starts_with("artist:") => 12 * 3600,
+        _ => i64::MAX,
+    }
 }
 
 impl PageData {
+    /// A change to the list itself. It also goes for the version that is just being read, which may be
+    /// from before it.
+    fn edit(&mut self, f: impl Fn(&mut PageData)) {
+        f(self);
+        if let Some(new) = self.next.as_deref_mut() {
+            f(new);
+        }
+    }
+
     fn meta(&self) -> String {
         if self.id.starts_with("artist:") || self.id.starts_with("genre:") {
             return String::new();
@@ -214,6 +256,10 @@ struct State {
     /// What the home page is built from (kept on disk) and when it was last brought up to date.
     hd: home::HomeData,
     home_checked: i64,
+    /// What the home page is made of is being collected.
+    home_busy: bool,
+    /// When the podcast rows were read.
+    pod_at: i64,
     /// The user's top songs: of the last four weeks, and of the year without those.
     top_tracks: Vec<Track>,
     old_tracks: Vec<Track>,
@@ -227,6 +273,8 @@ struct State {
     hist_pos: usize,
     page_id: String,
     page_gen: u64,
+    /// Numbers the readings of pages.
+    page_seq: u64,
     pages: HashMap<String, PageData>,
     page_order: VecDeque<String>,
     loading: HashSet<String>,
@@ -355,7 +403,89 @@ impl State {
         }
     }
 
-    fn put_page(&mut self, p: PageData) {
+    /// Whether a page that was read earlier can still be shown. Spotify changes its own lists all the
+    /// time, and other playlists may have been changed elsewhere; one that came empty is asked for again.
+    fn page_fresh(&self, id: &str) -> bool {
+        let Some(p) = self.pages.get(id).filter(|p| p.ready) else { return false };
+        let empty = p.tracks.is_empty();
+        // The songs of the list that is playing are the queue, too.
+        if p.busy || p.next.is_some() || (id == self.ctx_id && !empty) {
+            return true;
+        }
+        util::now_secs() - p.at < page_life(id, empty)
+    }
+
+    /// Puts the new version of a list in the place of the one that was there. What is only known of the
+    /// old one stays. True if the songs are others.
+    fn renew_page(&mut self, mut p: PageData) -> bool {
+        let mut other = true;
+        if let Some(old) = self.pages.get_mut(&p.id) {
+            other = !old.tracks.iter().map(|t| &t.uri).eq(p.tracks.iter().map(|t| &t.uri));
+            if p.owner_img.is_empty() {
+                p.owner_img = std::mem::take(&mut old.owner_img);
+            }
+            p.saved = p.saved.or(old.saved);
+            p.recs = std::mem::take(&mut old.recs);
+            p.rec_pool = std::mem::take(&mut old.rec_pool);
+            // Other songs ask for other recommendations.
+            if !other {
+                p.rec_state = old.rec_state;
+            }
+        }
+        self.put_page(p);
+        other
+    }
+
+    /// Stores a page that was read. A list whose songs are known already keeps them until the new ones
+    /// have all arrived (`page_done`). `None`: there was nothing before; else whether the shown songs are
+    /// others now.
+    fn store_page(&mut self, mut p: PageData) -> Option<bool> {
+        self.page_seq += 1;
+        p.seq = self.page_seq;
+        match self.pages.get_mut(&p.id).filter(|old| old.ready && !old.tracks.is_empty() && !p.id.starts_with("artist:")) {
+            Some(old) if p.busy => {
+                old.next = Some(Box::new(p));
+                Some(false)
+            }
+            Some(_) => Some(self.renew_page(p)),
+            None => {
+                self.put_page(p);
+                None
+            }
+        }
+    }
+
+    /// The page, or the new version of it, that is being filled by this reading. None if the page is gone
+    /// or was changed here meanwhile.
+    fn being_read(&mut self, id: &str, seq: u64) -> Option<&mut PageData> {
+        let p = self.pages.get_mut(id)?;
+        if p.seq == seq {
+            return Some(p);
+        }
+        p.next.as_deref_mut().filter(|n| n.seq == seq)
+    }
+
+    /// All of a page has been read that could be; `good` if nothing is missing. True if the shown songs are
+    /// others now.
+    fn finish_page(&mut self, id: &str, seq: u64, good: bool) -> bool {
+        let playing = self.ctx_id == id;
+        let Some(p) = self.pages.get_mut(id) else { return false };
+        if p.seq == seq {
+            p.busy = false;
+            return false;
+        }
+        let Some(mut new) = p.next.take_if(|n| n.seq == seq) else { return false };
+        if !good || new.tracks.is_empty() || playing {
+            // The old songs are better than none, or than half of them. Another try in a minute.
+            p.at = util::now_secs() - page_life(id, false).min(1 << 40) + 60;
+            return false;
+        }
+        new.busy = false;
+        self.renew_page(*new)
+    }
+
+    fn put_page(&mut self, mut p: PageData) {
+        p.at = util::now_secs();
         let id = p.id.clone();
         self.pages.insert(id.clone(), p);
         self.page_order.retain(|x| x != &id);
@@ -874,6 +1004,9 @@ struct App {
     login_gen: AtomicU64,
     auth_url: Mutex<String>,
     player_starting: AtomicBool,
+    /// When the playback session is worth another try (Unix seconds), after Spotify couldn't be reached.
+    /// 0: not without the user.
+    player_again: AtomicI64,
     debug: Option<PathBuf>,
     /// A newer version than this one, found on GitHub (update.rs).
     update: Mutex<Option<update::Release>>,
@@ -1300,6 +1433,7 @@ impl App {
         self.cancel_login();
         Api::forget();
         player::forget_credentials();
+        self.player_again.store(0, Ordering::SeqCst);
         *lock(&self.api) = None;
         let old = lock(&self.engine).take();
         if let Some(e) = old {
@@ -1380,6 +1514,8 @@ impl App {
             return;
         }
         let r = self.connect_player().await;
+        let offline = r.as_ref().is_err_and(|e| e.is::<Offline>());
+        self.player_again.store(if offline { util::now_secs() + 10 } else { 0 }, Ordering::SeqCst);
         self.player_starting.store(false, Ordering::SeqCst);
         let session = match r {
             Ok(s) => s,
@@ -1466,6 +1602,11 @@ impl App {
                         log(format!("playback session: saved credential ({who})"));
                         return Ok(s);
                     }
+                    Err(e) if !player::refused(&e) => {
+                        // E.g. the computer woke up and the network isn't there yet.
+                        log(format!("no playback session, the saved credential is kept ({who}): {e:#}"));
+                        return Err(Offline.into());
+                    }
                     Err(e) => log(format!("saved playback credential rejected ({who}): {e:#}")),
                 }
             }
@@ -1478,6 +1619,10 @@ impl App {
                         log("playback session: Web API token");
                         return Ok(s);
                     }
+                    Err(e) if !player::refused(&e) => {
+                        log(format!("no playback session: {e:#}"));
+                        return Err(Offline.into());
+                    }
                     Err(e) => log(format!("playback connection with the Web API token failed: {e:#}")),
                 }
             }
@@ -1489,6 +1634,20 @@ impl App {
         Ok(s)
     }
 
+    /// Tries the playback session again if Spotify couldn't be reached the last time: when it is time for
+    /// it, or at once if the user is waiting (`now`). Not after signing out, as that would ask for
+    /// permission on the sign-in screen.
+    fn retry_player(self: &Arc<Self>, now: bool) {
+        if self.engine().is_some() || self.api().is_none() {
+            return;
+        }
+        let at = self.player_again.load(Ordering::SeqCst);
+        if at != 0 && (now || util::now_secs() >= at) && self.player_again.swap(0, Ordering::SeqCst) != 0 {
+            let me = self.clone();
+            self.rt.spawn(async move { me.start_player().await });
+        }
+    }
+
     async fn wait_session(self: &Arc<Self>, max: Duration) -> Option<Session> {
         let until = Instant::now() + max;
         loop {
@@ -1497,13 +1656,19 @@ impl App {
                 if !s.is_invalid() {
                     return Some(s);
                 }
-                // The session dropped: set it up again (the event loop does this too when librespot audio is used).
-                log("librespot session dropped, reconnecting");
-                *lock(&self.session) = None;
-                if self.engine().is_none() {
-                    let me = self.clone();
-                    self.rt.spawn(async move { me.start_player().await });
+                // The session dropped: the first one to notice sets it up again.
+                if lock(&self.session).take_if(|s| s.is_invalid()).is_some() {
+                    log("librespot session dropped, reconnecting");
+                    if self.engine().is_some() {
+                        // The player hangs on the old session as well.
+                        self.reconnect();
+                    } else {
+                        let me = self.clone();
+                        self.rt.spawn(async move { me.start_player().await });
+                    }
                 }
+            } else {
+                self.retry_player(false);
             }
             if Instant::now() >= until {
                 return None;
@@ -2356,7 +2521,7 @@ impl App {
         match nav {
             Nav::Home => {
                 g.set_view("home".into());
-                self.home_opened();
+                self.home_opened(ui);
             }
             Nav::Lyrics => self.show_lyrics(ui),
             Nav::Settings => g.set_view("settings".into()),
@@ -2601,14 +2766,16 @@ impl App {
     }
 
     fn open_page(self: &Arc<Self>, ui: &AppWindow, id: String) {
-        let (page, ready, seq) = {
+        let (page, ready, old, seq) = {
             let mut st = self.st();
             st.page_gen += 1;
             st.page_id = id.clone();
             let seq = st.page_gen;
             match st.pages.get(&id) {
-                Some(p) if p.ready => (p.clone(), true, seq),
-                _ => (Self::skeleton(&st, &id), false, seq),
+                Some(p) if st.page_fresh(&id) => (p.clone(), true, false, seq),
+                // A list that is known already is shown at once; the new songs take the place of the old ones.
+                Some(p) if p.ready && !p.tracks.is_empty() && !id.starts_with("artist:") => (p.clone(), false, true, seq),
+                _ => (Self::skeleton(&st, &id), false, false, seq),
             }
         };
         ui.global::<AppState>().set_view("page".into());
@@ -2618,7 +2785,10 @@ impl App {
         }
         let app = self.clone();
         self.rt.spawn(async move {
-            let r = app.ensure_page(&id).await;
+            let r = app.load_page(&id, true).await;
+            if old {
+                return;
+            }
             app.ui_do(move |app, ui| {
                 let page = {
                     let st = app.st();
@@ -2804,6 +2974,70 @@ impl App {
         self.ui_do(move |app, ui| app.sync_page(ui, &id));
     }
 
+    /// Stores a page that was read, and shows it if it takes the place of the one on the screen. The
+    /// number is for the parts that come later.
+    fn put_read(self: &Arc<Self>, p: PageData) -> u64 {
+        let id = p.id.clone();
+        let (other, seq) = {
+            let mut st = self.st();
+            let was = st.pages.contains_key(&id);
+            (st.store_page(p).or(was.then_some(false)), st.page_seq)
+        };
+        if let Some(other) = other {
+            self.page_renewed(&id, other);
+        }
+        seq
+    }
+
+    /// More of what is being read. False if it is no longer needed.
+    fn page_part(self: &Arc<Self>, id: &str, seq: u64, f: impl FnOnce(&mut PageData)) -> bool {
+        match self.st().being_read(id, seq) {
+            Some(p) => f(p),
+            None => return false,
+        }
+        let id = id.to_string();
+        self.ui_do(move |app, ui| app.sync_page(ui, &id));
+        true
+    }
+
+    /// More songs of a list that is being read. False if they are no longer needed.
+    fn append_read(self: &Arc<Self>, id: &str, seq: u64, tracks: Vec<Track>) -> bool {
+        {
+            let mut st = self.st();
+            match st.pages.get_mut(id) {
+                Some(p) if p.seq == seq => {}
+                _ => {
+                    let Some(new) = st.being_read(id, seq) else { return false };
+                    new.tracks.extend(tracks);
+                    return true;
+                }
+            }
+        }
+        self.append_tracks(id, tracks);
+        true
+    }
+
+    fn page_done(self: &Arc<Self>, id: &str, seq: u64, good: bool) {
+        let other = self.st().finish_page(id, seq, good);
+        self.page_renewed(id, other);
+    }
+
+    /// The rows on the screen stand for the stored songs by their place, so they are drawn again at once
+    /// when those are others.
+    fn page_renewed(self: &Arc<Self>, id: &str, other: bool) {
+        let id = id.to_string();
+        self.ui_do(move |app, ui| {
+            let page = {
+                let st = app.st();
+                if other && st.page_id == id { st.pages.get(&id).cloned() } else { None }
+            };
+            match page {
+                Some(p) => app.show_page(ui, &p, false),
+                None => app.sync_page(ui, &id),
+            }
+        });
+    }
+
     fn set_page_sections(self: &Arc<Self>, id: &str, secs: Vec<(String, Vec<Card>)>) {
         {
             let mut st = self.st();
@@ -2823,15 +3057,10 @@ impl App {
         });
     }
 
-    fn append_tracks(self: &Arc<Self>, id: &str, tracks: Vec<Track>, liked: bool) {
+    fn append_tracks(self: &Arc<Self>, id: &str, tracks: Vec<Track>) {
         {
             let mut guard = self.st();
             let st = &mut *guard;
-            if liked {
-                for t in &tracks {
-                    st.liked.insert(t.uri.clone());
-                }
-            }
             let Some(p) = st.pages.get_mut(id) else { return };
             p.tracks.extend(tracks.iter().cloned());
             if st.ctx_id == id {
@@ -2853,11 +3082,18 @@ impl App {
         });
     }
 
+    /// Sees to it that the songs of a page are there, or on their way.
     async fn ensure_page(self: &Arc<Self>, id: &str) -> Result<()> {
+        self.load_page(id, false).await
+    }
+
+    async fn load_page(self: &Arc<Self>, id: &str, opened: bool) -> Result<()> {
         loop {
             {
                 let mut st = self.st();
-                if st.pages.get(id).is_some_and(|p| p.ready) {
+                // An artist's page is only built again when it is opened; its songs hardly change.
+                let known = !opened && id.starts_with("artist:") && st.pages.get(id).is_some_and(|p| p.ready && !p.tracks.is_empty());
+                if known || st.page_fresh(id) {
                     return Ok(());
                 }
                 if !st.loading.contains(id) {
@@ -2875,8 +3111,16 @@ impl App {
             }
         }
         let r = self.fetch_page(id).await;
-        self.st().loading.remove(id);
-        r
+        let mut st = self.st();
+        st.loading.remove(id);
+        match r {
+            // What was read before is better than nothing.
+            Err(e) if st.pages.get(id).is_some_and(|p| p.ready && !p.tracks.is_empty()) => {
+                log(format!("could not read {id} again: {e:#}"));
+                Ok(())
+            }
+            r => r,
+        }
     }
 
     async fn fetch_page(self: &Arc<Self>, id: &str) -> Result<()> {
@@ -2910,14 +3154,14 @@ impl App {
 
     async fn fetch_liked(self: &Arc<Self>, api: &Arc<Api>) -> Result<()> {
         let (tracks, total) = api.liked_page(0).await?;
-        {
+        let p = {
             let mut st = self.st();
             for t in &tracks {
                 st.liked.insert(t.uri.clone());
             }
             st.liked_total = total;
             let owner = st.user.name.clone();
-            let p = PageData {
+            PageData {
                 id: LIKED.into(),
                 label: "Çalma listesi".into(),
                 title: "Beğenilen Şarkılar".into(),
@@ -2932,9 +3176,9 @@ impl App {
                 ready: true,
                 busy: total > 50,
                 ..Default::default()
-            };
-            st.put_page(p);
-        }
+            }
+        };
+        let seq = self.put_read(p);
         if total > 50 {
             let (app, api) = (self.clone(), api.clone());
             self.rt.spawn(async move {
@@ -2943,8 +3187,9 @@ impl App {
                     match api.liked_page(offset).await {
                         Ok((tracks, _)) => {
                             offset += 50;
-                            if !tracks.is_empty() {
-                                app.append_tracks(LIKED, tracks, true);
+                            app.st().liked.extend(tracks.iter().map(|t| t.uri.clone()));
+                            if !app.append_read(LIKED, seq, tracks) {
+                                return;
                             }
                         }
                         Err(e) => {
@@ -2953,7 +3198,7 @@ impl App {
                         }
                     }
                 }
-                app.page_update(LIKED, |p| p.busy = false);
+                app.page_done(LIKED, seq, offset >= total);
             });
         }
         Ok(())
@@ -2962,13 +3207,16 @@ impl App {
     async fn fetch_playlist(self: &Arc<Self>, api: &Arc<Api>, id: &str, pid: &str) -> Result<()> {
         match api.playlist(pid).await {
             Ok((card, tracks, total, raw)) => {
-                let fallback = raw == 0 && total > 0;
-                let more = !fallback && raw < total;
+                let card = home::local_card(card);
                 let (own_img, mine) = {
                     let st = self.st();
                     (st.user.img.clone(), !card.owner_id.is_empty() && card.owner_id == st.user.id)
                 };
-                if !mine && !card.owner_id.is_empty() {
+                // Of playlists that aren't the user's own the Web API may give the name only. It then says
+                // that there are no songs, so "0" is believed only for the user's own lists.
+                let fallback = raw == 0 && (total > 0 || !mine);
+                let more = !fallback && raw < total;
+                if !mine && !card.owner_id.is_empty() && card.owner_id != "spotify" {
                     let (app, api, id, owner) = (self.clone(), api.clone(), id.to_string(), card.owner_id.clone());
                     self.rt.spawn(async move {
                         if let Ok(url) = api.user_image(&owner).await {
@@ -2997,13 +3245,10 @@ impl App {
                     busy: fallback || more,
                     ..Default::default()
                 };
-                {
-                    let mut st = self.st();
-                    st.remember(&[card]);
-                    st.put_page(p);
-                }
+                self.st().remember(&[card]);
+                let seq = self.put_read(p);
                 if fallback {
-                    self.spawn_librespot_playlist(id, pid);
+                    self.spawn_librespot_playlist(id, pid, seq);
                 } else if more {
                     let (app, api, id, pid) = (self.clone(), api.clone(), id.to_string(), pid.to_string());
                     self.rt.spawn(async move {
@@ -3012,8 +3257,8 @@ impl App {
                             match api.playlist_items(&pid, offset).await {
                                 Ok((tracks, _)) => {
                                     offset += 50;
-                                    if !tracks.is_empty() {
-                                        app.append_tracks(&id, tracks, false);
+                                    if !app.append_read(&id, seq, tracks) {
+                                        return;
                                     }
                                 }
                                 Err(e) => {
@@ -3022,7 +3267,7 @@ impl App {
                                 }
                             }
                         }
-                        app.page_update(&id, |p| p.busy = false);
+                        app.page_done(&id, seq, offset >= total);
                         app.spawn_check_liked(&id);
                         app.recommend_later(&id);
                     });
@@ -3040,56 +3285,77 @@ impl App {
                     p.busy = true;
                     p
                 };
-                self.st().put_page(p);
-                self.spawn_librespot_playlist(id, pid);
+                let seq = self.put_read(p);
+                self.spawn_librespot_playlist(id, pid, seq);
                 Ok(())
             }
             Err(e) => Err(e),
         }
     }
 
-    fn spawn_librespot_playlist(self: &Arc<Self>, id: &str, pid: &str) {
+    fn spawn_librespot_playlist(self: &Arc<Self>, id: &str, pid: &str, seq: u64) {
         let (app, id, pid) = (self.clone(), id.to_string(), pid.to_string());
         self.rt.spawn(async move {
             let Some(session) = app.wait_session(Duration::from_secs(25)).await else {
-                app.page_update(&id, |p| {
-                    p.busy = false;
-                    p.note = "Bu listenin şarkıları çalma bağlantısı kurulunca görünür.".into();
-                });
+                app.page_part(&id, seq, |p| p.note = "Bu listenin şarkıları çalma bağlantısı kurulunca görünür.".into());
+                app.page_done(&id, seq, false);
                 return;
             };
-            match meta::playlist(&session, &pid).await {
-                Ok(info) => {
-                    let total = info.items.len() as u32;
-                    app.page_update(&id, |p| {
-                        if p.title.is_empty() {
-                            p.title = info.name.clone();
-                        }
-                        if p.desc.is_empty() {
-                            p.desc = home::localized(&info.desc);
-                        }
-                        p.total = total;
-                    });
-                    for chunk in info.items.chunks(50) {
-                        let tracks = meta::tracks(&session, chunk.to_vec()).await;
-                        app.append_tracks(&id, tracks, false);
+            let mut r = meta::playlist(&session, &pid).await;
+            if !r.as_ref().is_ok_and(|i| !i.items.is_empty()) {
+                // A radio may still be being put together, and a connection that slept fails at first.
+                tokio::time::sleep(Duration::from_millis(900)).await;
+                r = meta::playlist(&session, &pid).await;
+            }
+            let failed = r.as_ref().err().map(|e| format!("{e:#}"));
+            let mut items = Vec::new();
+            if let Ok(info) = r {
+                app.page_part(&id, seq, |p| {
+                    if p.title.is_empty() {
+                        p.title = info.name.clone();
                     }
-                    app.page_update(&id, |p| {
-                        p.busy = false;
-                        if p.tracks.is_empty() {
-                            p.note = "Bu çalma listesi boş.".into();
-                        }
-                    });
-                    app.spawn_check_liked(&id);
+                    if p.desc.is_empty() {
+                        p.desc = home::localized(&info.desc);
+                    }
+                });
+                items = info.items;
+            }
+            let seed = app.st().radio_seed(&pid);
+            let mut how = "";
+            if let (true, Some(seed)) = (items.is_empty(), seed) {
+                // A radio is never empty: the songs that would follow its artist or song.
+                match spot::autoplay(&session, &seed, &[]).await {
+                    Ok((uris, _)) => items = uris.iter().filter_map(|u| Some((SpotifyUri::from_uri(u).ok()?, 0))).collect(),
+                    Err(e) => log(format!("no similar songs for {seed}: {e:#}")),
                 }
-                Err(e) => {
-                    log(format!("could not open the playlist with librespot either: {e:#}"));
-                    app.page_update(&id, |p| {
-                        p.busy = false;
-                        p.note = "Bu listenin içeriği alınamadı.".into();
-                    });
+                how = " (similar songs, the radio itself was empty)";
+            }
+            let total = items.len() as u32;
+            app.page_part(&id, seq, |p| p.total = total);
+            let mut got = 0;
+            for chunk in items.chunks(50) {
+                let tracks = meta::tracks(&session, chunk.to_vec()).await;
+                got += tracks.len();
+                if !app.append_read(&id, seq, tracks) {
+                    return;
                 }
             }
+            log(format!("{id}: {got} of {total} songs through librespot{how}"));
+            if let Some(e) = &failed {
+                log(format!("could not open the playlist with librespot either: {e}"));
+            }
+            app.page_part(&id, seq, |p| {
+                if p.tracks.is_empty() {
+                    p.note = if failed.is_none() && total == 0 {
+                        "Bu çalma listesi boş.".into()
+                    } else {
+                        "Bu listenin içeriği alınamadı. Birazdan yeniden dene.".into()
+                    };
+                }
+            });
+            // A few songs of a list can always be missing, e.g. those that were withdrawn.
+            app.page_done(&id, seq, got * 10 >= total as usize * 9);
+            app.spawn_check_liked(&id);
         });
     }
 
@@ -3195,7 +3461,7 @@ impl App {
                 match meta::artist_top(&session, &arid).await {
                     Ok(tracks) => {
                         let n = tracks.len() as u32;
-                        app.append_tracks(&id, tracks, false);
+                        app.append_tracks(&id, tracks);
                         app.page_update(&id, |p| {
                             p.busy = false;
                             p.total = n;
@@ -3410,6 +3676,8 @@ impl App {
                 p.tracks.retain(|x| x.uri != uri);
             }
             p.total = total;
+            // What is being read may be from before this.
+            p.next = None;
         }
         if drop_page {
             st.pages.remove(LIKED);
@@ -3484,7 +3752,10 @@ impl App {
                 Ok(uri) => e.player.load(uri, play, 0),
                 Err(err) => log(format!("invalid track address {}: {err:?}", track.uri)),
             },
-            None => self.toast_any("Çalma bağlantısı kuruluyor; hazır olunca başlayacak"),
+            None => {
+                self.retry_player(true);
+                self.toast_any("Çalma bağlantısı kuruluyor; hazır olunca başlayacak");
+            }
         }
         self.ui_do(|app, ui| {
             app.render_np(ui);
@@ -3733,6 +4004,7 @@ impl App {
             return;
         }
         let Some(e) = self.engine() else {
+            self.retry_player(true);
             if self.st().cur.is_some() {
                 self.toast_any("Çalma bağlantısı henüz hazır değil");
             }
@@ -3996,17 +4268,19 @@ impl App {
                 app.toast_any(format!("Çalınamadı: {e}"));
                 return;
             }
-            for _ in 0..150 {
+            for n in 0..150 {
                 let snapshot = {
                     let st = app.st();
                     st.pages.get(&id).map(|p| {
                         // A podcast starts with its newest episode.
                         let list = if p.episodes.is_empty() { p.tracks.clone() } else { p.episodes.iter().map(Episode::to_track).collect() };
-                        (list, p.title.clone(), p.busy, st.shuffle && p.episodes.is_empty())
+                        // The newest version is worth a few seconds.
+                        let wait = p.next.is_some() && n < 25;
+                        (list, p.title.clone(), p.busy || wait, wait, st.shuffle && p.episodes.is_empty())
                     })
                 };
-                let Some((tracks, title, busy, shuffle)) = snapshot else { return };
-                if !tracks.is_empty() {
+                let Some((tracks, title, busy, wait, shuffle)) = snapshot else { return };
+                if !tracks.is_empty() && !wait {
                     let start = if shuffle { app.st().rng.below(tracks.len()) } else { 0 };
                     app.play_context(id.clone(), title, tracks, start);
                     return;
@@ -4121,6 +4395,9 @@ impl PageData {
     /// A copy without tracks and sections (when the UI only needs the header info).
     fn clone_head(&self) -> PageData {
         PageData {
+            at: self.at,
+            next: None,
+            seq: self.seq,
             id: self.id.clone(),
             label: self.label.clone(),
             title: self.title.clone(),
@@ -4519,6 +4796,10 @@ fn watch_presses(ui: &AppWindow) {
     let at = std::cell::Cell::new((0.0f32, 0.0f32));
     let weak = ui.as_weak();
     ui.window().on_winit_window_event(move |w, e| {
+        use winit::event::WindowEvent::{KeyboardInput, MouseInput, MouseWheel};
+        if matches!(e, KeyboardInput { .. } | MouseInput { .. } | MouseWheel { .. }) {
+            home::TOUCHED.store(util::now_secs(), std::sync::atomic::Ordering::Relaxed);
+        }
         match e {
             winit::event::WindowEvent::CursorMoved { position, .. } => {
                 let k = w.scale_factor();
@@ -4577,6 +4858,7 @@ fn main() -> Result<()> {
         login_gen: AtomicU64::new(0),
         auth_url: Mutex::new(String::new()),
         player_starting: AtomicBool::new(false),
+        player_again: AtomicI64::new(0),
         debug: debug::dir(),
         update: Mutex::new(None),
         mini_from: Mutex::new(None),
@@ -4611,6 +4893,11 @@ fn main() -> Result<()> {
         let (a, b) = (app.clone(), app.clone());
         let cmd: debug::AppCmd = Rc::new(move |ui: &AppWindow, c: &str| match c {
             "demo" => b.demo(ui),
+            // The next page of the home view, as after a while.
+            "home-turn" => {
+                b.next_page(ui);
+                "ok".into()
+            }
             // What is playing according to Spotify's own record (the result is written to the log).
             "player" => match b.api() {
                 Some(api) => {

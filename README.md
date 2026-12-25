@@ -12,9 +12,10 @@ in Turkish.
 
 ## Features
 
-- **Home**: the rows you know from Spotify: shortcuts, the newest release of an artist you follow,
+- **Home**: the rows you know from Spotify: shortcuts, a new release of an artist you follow,
   recommended stations, mixes, recently played on any device, popular radios of your country, "for fans
-  of", "made for you", "This Is" lists, and tabs for music and podcasts. Daily mixes and similar lists that
+  of", "made for you", "This Is" lists, and tabs for music and podcasts. The page is put
+  together anew through the day and follows what you played lately. Daily mixes and similar lists that
   Spotify makes for your account are shown when they are in your library or were played lately; otherwise
   the app makes its own from what you listen to.
 - **Your Library**: playlists, albums, artists and podcasts as a list, compact list, grid or compact

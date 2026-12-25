@@ -6,6 +6,7 @@ use anyhow::{Result, anyhow};
 use librespot_core::{session::Session, spotify_uri::SpotifyUri};
 use librespot_metadata::{Artist, Metadata};
 use librespot_protocol::autoplay_context_request::AutoplayContextRequest;
+use crate::meta::patient;
 use serde_json::Value;
 
 /// Similar songs to play when a context (playlist, album, artist or a single song) ends.
@@ -15,7 +16,7 @@ pub async fn autoplay(session: &Session, context_uri: &str, recent: &[String]) -
     let mut req = AutoplayContextRequest::new();
     req.set_context_uri(context_uri.to_string());
     req.recent_track_uri = recent.to_vec();
-    let ctx = session.spclient().get_autoplay_context(&req).await.map_err(|e| anyhow!("{e}"))?;
+    let ctx = patient(|| session.spclient().get_autoplay_context(&req)).await?;
     let mut uris = Vec::new();
     let mut next = String::new();
     for p in &ctx.pages {
@@ -47,7 +48,7 @@ pub async fn autoplay_more(session: &Session, next_url: &str) -> Result<(Vec<Str
 /// Radio of a song, artist, album or playlist: Spotify gives it as a playlist; returns the playlist id.
 pub async fn radio_playlist(session: &Session, track_uri: &str) -> Result<String> {
     let uri = SpotifyUri::from_uri(track_uri)?;
-    let b = session.spclient().get_radio_for_track(&uri).await.map_err(|e| anyhow!("{e}"))?;
+    let b = patient(|| session.spclient().get_radio_for_track(&uri)).await?;
     let v: Value = serde_json::from_slice(&b)?;
     v["mediaItems"]
         .as_array()
@@ -62,7 +63,7 @@ pub async fn radio_playlist(session: &Session, track_uri: &str) -> Result<String
 pub async fn playlist_dates(session: &Session) -> Result<std::collections::HashMap<String, i64>> {
     let user = session.username();
     let path = format!("/playlist/v2/user/{user}/rootlist?decorate=attributes&from=0&length=500");
-    let b = session.spclient().request_as_json(&reqwest::Method::GET, &path, None, None).await.map_err(|e| anyhow!("{e}"))?;
+    let b = patient(|| session.spclient().request_as_json(&reqwest::Method::GET, &path, None, None)).await?;
     let v: Value = serde_json::from_slice(&b)?;
     let mut out = std::collections::HashMap::new();
     for it in v["contents"]["items"].as_array().into_iter().flatten() {
@@ -81,7 +82,7 @@ pub type Credit = (String, String, String);
 /// Who worked on a song, and where the information comes from.
 pub async fn credits(session: &Session, track_id: &str) -> Result<(Vec<Credit>, String)> {
     let path = format!("/track-credits-view/v0/experimental/{track_id}/credits");
-    let b = session.spclient().request_as_json(&reqwest::Method::GET, &path, None, None).await.map_err(|e| anyhow!("{e}"))?;
+    let b = patient(|| session.spclient().request_as_json(&reqwest::Method::GET, &path, None, None)).await?;
     let v: Value = serde_json::from_slice(&b)?;
     let mut out = Vec::new();
     for role in v["roleCredits"].as_array().into_iter().flatten() {
@@ -202,7 +203,7 @@ pub async fn artist_extras(session: &Session, artist_id: &str) -> Result<ArtistE
     let uri_s = format!("spotify:artist:{artist_id}");
     let uri = SpotifyUri::from_uri(&uri_s)?;
     let mut out = ArtistExtras::default();
-    if let Ok(a) = Artist::get(session, &uri).await {
+    if let Ok(a) = patient(|| Artist::get(session, &uri)).await {
         if let Some(b) = a.biographies.first() {
             out.bio = strip_html(&b.text);
         }
@@ -214,7 +215,7 @@ pub async fn artist_extras(session: &Session, artist_id: &str) -> Result<ArtistE
 /// Artists like this one: (id, name).
 pub async fn related(session: &Session, artist_id: &str) -> Result<Vec<(String, String)>> {
     let uri = format!("spotify:artist:{artist_id}");
-    let b = session.spclient().get_apollo_station("stations", &uri, Some(1), vec![], false).await.map_err(|e| anyhow!("{e}"))?;
+    let b = patient(|| session.spclient().get_apollo_station("stations", &uri, Some(1), vec![], false)).await?;
     let v: Value = serde_json::from_slice(&b)?;
     let list = v["related_artists"].as_array().into_iter().flatten();
     Ok(list
@@ -232,7 +233,7 @@ pub async fn played_contexts(session: &Session) -> Result<Vec<(String, i64)>> {
     let path = format!(
         "/recently-played/v3/user/{user}/recently-played?format=json&offset=0&limit=50&filter=default,collection-new-episodes&market=from_token"
     );
-    let b = session.spclient().request_as_json(&reqwest::Method::GET, &path, None, None).await.map_err(|e| anyhow!("{e}"))?;
+    let b = patient(|| session.spclient().request_as_json(&reqwest::Method::GET, &path, None, None)).await?;
     let v: Value = serde_json::from_slice(&b)?;
     let list = v["playContexts"].as_array().into_iter().flatten();
     Ok(list

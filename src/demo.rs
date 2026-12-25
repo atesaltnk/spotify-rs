@@ -500,46 +500,45 @@ impl crate::App {
             albums[3].clone(),
             playlists[4].clone(),
         ];
-        // Rows as they come from Spotify, with drawn covers.
-        let names = |from: usize| -> Vec<(String, String)> {
-            (1..4).map(|k| (from + k) % ARTISTS.len()).map(|k| (format!("dR{k}"), ARTISTS[k].to_string())).collect()
+        // What the home page is put together from, with drawn covers.
+        let names = |from: usize, n: usize| -> Vec<(String, String)> {
+            (1..=n).map(|k| (from + k) % ARTISTS.len()).map(|k| (format!("dR{k}"), ARTISTS[k].to_string())).collect()
         };
-        let line = |i: usize| format!("{} ve daha fazlası ile", names(i).iter().map(|n| n.1.as_str()).collect::<Vec<_>>().join(", "));
-        let radio = |i: usize| home::artist_radio(&artists[i], &line(i));
-        let list = |i: usize, title: String, art: u8| Card {
-            id: format!("playlist:dP{}", i % playlists.len()),
-            title,
-            subtitle: line(i),
-            img_s: format!("demo:artist{i}"),
-            img_l: format!("demo:artist{i}"),
-            art,
-            bare: true,
-            ..Default::default()
+        let line = |i: usize| format!("{} ve daha fazlası ile", names(i, 3).iter().map(|n| n.1.as_str()).collect::<Vec<_>>().join(", "));
+        let mut radio = home::Radios::new();
+        for i in 0..ARTISTS.len() {
+            let r = home::Radio {
+                name: ARTISTS[i].into(),
+                songs: 50,
+                line: line(i),
+                deep: true,
+                near: names(i, 6),
+                albums: (0..3).map(|k| albums[(i * 2 + k) % albums.len()].clone()).collect(),
+                img: format!("demo:artist{i}"),
+                at: now,
+                ..Default::default()
+            };
+            radio.insert(format!("artist:dR{i}"), r);
+        }
+        for (i, t) in top_tracks.iter().enumerate() {
+            let r = home::Radio { name: t.title.clone(), by: t.artist_line(), songs: 50, line: line(i), img: t.img_l.clone(), at: now, ..Default::default() };
+            radio.insert(format!("track:{}", t.id), r);
+        }
+        let mix = |n: usize| home::Mix {
+            n,
+            line: line(n),
+            artists: names(n, 4),
+            songs: top_tracks.iter().skip(n % 7).map(|t| t.id.clone()).collect(),
+            img: format!("demo:artist{}", n % ARTISTS.len()),
         };
-        let mixes = ["Hip Hop Mix", "Türkçe Pop Mix", "2020'ler Mix", "Hype Mix", "Sakin Mix", "Rock Mix", "2010'lar Mix"];
-        let fans = |i: usize| {
-            let cards = (i..i + 4).flat_map(|k| {
-                let k = k % artists.len();
-                [list(k, format!("This Is {}", ARTISTS[k]), 0), radio(k)]
-            });
-            let mut s = Shelf::new("fans", format!("{} hayranları için", ARTISTS[i]), cards.collect());
-            s.pic = artists[i].img_s.clone();
-            s
-        };
-        let mut listeners = Shelf::new("listeners", ARTISTS[3], artists.iter().filter(|a| a.id != artists[3].id).cloned().collect());
-        listeners.eyebrow = "Dinleyicileri arasında popüler:".into();
-        listeners.pic = artists[3].img_s.clone();
         let hd = home::HomeData {
             user: String::new(),
             top: artists.clone(),
-            stations: (0..artists.len()).map(radio).collect(),
-            mixes: mixes.iter().enumerate().map(|(i, m)| list(i, m.to_string(), 2)).collect(),
-            radios: (0..artists.len()).rev().map(radio).collect(),
-            fans: vec![fans(0), fans(1), fans(2), listeners],
-            best: (0..artists.len()).map(|i| list(i, format!("This Is {}", ARTISTS[i]), 0)).collect(),
-            blends: (0..6)
-                .map(|i| home::Blend { artists: names(i), img: format!("demo:artist{}", (i + 1) % ARTISTS.len()) })
-                .collect(),
+            top_at: now,
+            radio,
+            mix: (0..16).map(mix).collect(),
+            chart: (0..ARTISTS.len()).rev().map(|i| (format!("dR{i}"), ARTISTS[i].to_string())).collect(),
+            this_is: (0..ARTISTS.len()).map(|i| (format!("dR{i}"), format!("dP{}", i % playlists.len()))).collect(),
             played: recent.iter().enumerate().map(|(k, c)| (c.id.clone(), now - k as i64 * 3600)).collect(),
             top_img: "demo:album2".into(),
             old_img: "demo:album5".into(),
@@ -613,7 +612,8 @@ impl crate::App {
             st.recent_searches =
                 vec![artists[4].clone(), albums[2].clone(), playlists[3].clone(), artists[6].clone(), shows[1].clone(), albums[0].clone()];
             st.playlists = playlists.clone();
-            st.albums = albums.clone();
+            // The others are what the home page can suggest.
+            st.albums = albums[..2].to_vec();
             st.artists = artists.clone();
             st.liked_total = liked_total;
             st.lib_loaded = true;
@@ -643,6 +643,7 @@ impl crate::App {
             st.hd = hd;
             st.top_tracks = top_tracks.clone();
             st.old_tracks = (0..10).map(|n| track(n * 3 + 1, now)).collect();
+            st.arrange(now);
             st.rebuild_home();
             // The lists the app makes itself.
             let made = st.home.iter().find(|s| s.kind == "made").map(|s| s.cards.clone()).unwrap_or_default();

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use util::fold;
 
 /// How long the "What's new" list is used before it is fetched again.
-const NEWS_TTL: i64 = 12 * 3600;
+const NEWS_TTL: i64 = 6 * 3600;
 const RECS_SHOWN: usize = 10;
 
 // ---------------------------------------------------------------- pure helpers
@@ -515,6 +515,7 @@ impl App {
             let empty = {
                 let mut st = app.st();
                 let Some(p) = st.pages.get_mut(&id) else { return };
+                p.next = None;
                 p.recs.retain(|x| x.uri != t.uri);
                 let have: HashSet<String> = p.tracks.iter().chain(&p.recs).map(|x| x.uri.clone()).chain([t.uri.clone()]).collect();
                 p.rec_pool.retain(|x| !have.contains(&x.uri));
@@ -526,7 +527,7 @@ impl App {
                 p.recs.is_empty()
             };
             t.added = util::now_secs();
-            app.append_tracks(&id, vec![t], false);
+            app.append_tracks(&id, vec![t]);
             app.show_recs(&id);
             app.toast_any("Listeye eklendi");
             if empty {
@@ -617,7 +618,7 @@ impl App {
     pub(crate) fn open_radio(self: &Arc<Self>, uri: String, id: String, play: bool) {
         let app = self.clone();
         self.rt.spawn(async move {
-            let known = app.st().radios.get(&uri).cloned();
+            let known = app.st().radio_pid(&uri);
             let pid = match known {
                 Some(p) => p,
                 None => {
@@ -702,14 +703,19 @@ impl App {
             if std::mem::replace(&mut st.pod_loaded, true) {
                 return;
             }
+            st.pod_at = util::now_secs();
             st.shows.clone()
         };
         let mut secs: Vec<(String, Vec<Card>)> = Vec::new();
         let mut episodes = Vec::new();
+        let mut answered = false;
         for s in shows.iter().take(10) {
             let sid = s.id.strip_prefix("show:").unwrap_or("");
             match api.show_episodes(sid, &s.title, 0, 2).await {
-                Ok((list, _)) => episodes.extend(list),
+                Ok((list, _)) => {
+                    answered = true;
+                    episodes.extend(list);
+                }
                 Err(e) => log(format!("could not get the episodes of a podcast: {e:#}")),
             }
         }
@@ -723,17 +729,26 @@ impl App {
         }
         for (title, q) in [("Popüler podcast'ler", "podcast türkçe"), ("Sohbet ve komedi", "komedi sohbet"), ("Bilim ve tarih", "tarih bilim")] {
             match api.search_types(q, "show").await {
-                Ok(r) if !r.shows.is_empty() => secs.push((title.into(), r.shows)),
-                Ok(_) => {}
+                Ok(r) => {
+                    answered = true;
+                    if !r.shows.is_empty() {
+                        secs.push((title.into(), r.shows));
+                    }
+                }
                 Err(e) => log(format!("could not search podcasts: {e:#}")),
             }
         }
         {
             let mut st = self.st();
-            let all: Vec<Card> = secs.iter().flat_map(|s| s.1.iter().cloned()).collect();
-            st.remember(&all);
-            st.home_pod = secs.into_iter().map(|(t, c)| Shelf::new("podcasts", t, c)).collect();
-            st.pod_episodes = episodes;
+            if answered {
+                let all: Vec<Card> = secs.iter().flat_map(|s| s.1.iter().cloned()).collect();
+                st.remember(&all);
+                st.home_pod = secs.into_iter().map(|(t, c)| Shelf::new("podcasts", t, c)).collect();
+                st.pod_episodes = episodes;
+            } else {
+                // No connection: what was there stays, and it is asked for again the next time.
+                st.pod_loaded = false;
+            }
         }
         self.ui_do(|app, ui| {
             ui.global::<AppState>().set_home_loading(false);

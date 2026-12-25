@@ -710,7 +710,7 @@ impl App {
             let (tracks, busy) = {
                 let st = self.st();
                 let Some(p) = st.pages.get(id) else { return Ok(Vec::new()) };
-                (p.tracks.clone(), p.busy)
+                (p.tracks.clone(), p.busy || p.next.is_some())
             };
             if !busy {
                 return Ok(tracks);
@@ -740,7 +740,7 @@ impl App {
                             c.public = Some(!now);
                         }
                         if let Some(p) = st.pages.get_mut(&id) {
-                            p.public = Some(!now);
+                            p.edit(|p| p.public = Some(!now));
                         }
                     }
                     app.toast_any(if now { "Liste artık gizli" } else { "Liste artık herkese açık" });
@@ -808,6 +808,7 @@ impl App {
                         let before = p.tracks.len();
                         p.tracks.retain(|t| !uris.contains(&t.uri));
                         p.total = p.total.saturating_sub((before - p.tracks.len()) as u32);
+                        p.next = None;
                     });
                     app.toast_any(if n == 1 {
                         "Bu çalma listesinden kaldırıldı".to_string()
@@ -951,8 +952,10 @@ impl App {
                     match api.edit_playlist(&pid, &name, &desc).await {
                         Ok(()) => {
                             app.page_update(&id, |p| {
-                                p.title = name.clone();
-                                p.desc = desc.clone();
+                                p.edit(|p| {
+                                    p.title = name.clone();
+                                    p.desc = desc.clone();
+                                });
                             });
                             {
                                 let mut st = app.st();

@@ -1,7 +1,7 @@
 //! Audio through librespot: session, player and software volume.
 
-use anyhow::{Context, Result, anyhow};
-use librespot_core::{authentication::Credentials, cache::Cache, config::SessionConfig, session::Session};
+use anyhow::{Context, Result};
+use librespot_core::{Error, authentication::Credentials, cache::Cache, config::SessionConfig, error::ErrorKind, session::Session};
 use librespot_playback::{
     audio_backend,
     config::{AudioFormat, Bitrate, NormalisationMethod, PlayerConfig},
@@ -64,10 +64,22 @@ pub async fn connect(creds: Credentials, client_id: Option<&str>) -> Result<Sess
     session.connect(creds, true).await?;
     if let Err(e) = session.login5().auth_token().await {
         session.shutdown();
-        return Err(anyhow!("meta veri anahtarı alınamadı: {e}"));
+        return Err(anyhow::Error::from(e).context("meta veri anahtarı alınamadı"));
     }
     let _ = std::fs::write(client_id_file(), used);
     Ok(session)
+}
+
+/// Whether Spotify refused the credential. Everything else that can go wrong (no network yet after the
+/// computer woke up, a server that is down) says nothing about it.
+pub fn refused(e: &anyhow::Error) -> bool {
+    let Some(e) = e.downcast_ref::<Error>() else { return false };
+    let no = matches!(
+        e.kind,
+        ErrorKind::PermissionDenied | ErrorKind::Unauthenticated | ErrorKind::InvalidArgument | ErrorKind::FailedPrecondition | ErrorKind::Unimplemented
+    );
+    // A firewall can deny permission as well.
+    no && !e.error.is::<std::io::Error>()
 }
 
 pub fn build(session: Session, volume: f32) -> Result<Engine> {
@@ -85,4 +97,21 @@ pub fn build(session: Session, volume: f32) -> Result<Engine> {
         backend(None, AudioFormat::default())
     });
     Ok(Engine { session, player, mixer })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_refusal_costs_the_saved_credential() {
+        let e = |e: Error| refused(&anyhow::Error::from(e).context("no token"));
+        assert!(e(Error::permission_denied("Login failed with reason: Bad credentials")));
+        assert!(e(Error::failed_precondition("Login request was denied")));
+        // The network isn't there (yet), or a firewall is in the way.
+        assert!(!e(Error::unavailable("no route to host")));
+        assert!(!e(Error::deadline_exceeded("timed out")));
+        assert!(!e(Error::from(std::io::Error::from(std::io::ErrorKind::PermissionDenied))));
+        assert!(!refused(&anyhow::anyhow!("something else")));
+    }
 }
