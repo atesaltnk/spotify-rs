@@ -12,6 +12,7 @@ A full Spotify desktop client for Windows, written from scratch in Rust and [Sli
 
 ## About
 
+I obviously know that there is already a spotify client for windows. But it's super slow and I'm not even going to talk about how much CPU and RAM useage it has.
 spotify-rs rebuilds the Spotify desktop experience as a native application: the home page, library,
 search, playlists, artists, podcasts, lyrics, queue and Connect devices, in a layout that follows
 Spotify's own. The interface is drawn by Slint and compiled into the program, not loaded as a web page.
