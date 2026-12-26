@@ -51,8 +51,8 @@ The official Spotify app and spotify-rs on the same PC, with the same account, o
 | While running | Official Spotify | spotify-rs |
 |---|--:|--:|
 | **CPU**: idle, window open | 0.4 % (peak 7 %) | **0.3 %** (peak 10 %) |
-| **CPU**: playing, window open | 4.0 % (peak 28 %) | **1.7 %** (peak 3.5 %) |
-| **CPU**: playing, minimized | **1.0 %** (peak 25 %) | 1.2 % (peak 3.5 %) |
+| **CPU**: playing, window open | 4.0 % (peak **28 %**) | **1.7 %** (peak **3.5 %**) |
+| **CPU**: playing, minimized | 1.0 % (peak **25 %**) | 1.2 % (peak **3.5 %**) |
 | **Memory**: idle / playing / minimized | 424 / 427 / 419 MB | **283 / 297 / 300 MB** |
 | **GPU**: playing, window open / minimized | **0 %** ² | 2.6 % / 0.1 % |
 | **GPU memory**: playing, window open / minimized | **0 MB** ² | 73 / 32 MB |
