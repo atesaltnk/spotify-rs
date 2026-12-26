@@ -16,7 +16,7 @@ of 8, and with a song playing in an open window it uses less than half the CPU o
 
 ## About
 
-I obviously know that there is already a spotify client for windows, yet it's super slow and I'm not even going to talk about how much CPU and RAM useage it has.
+I obviously know that there is already a spotify client for windows, yet it's super slow and I'm not even going to talk about how much CPU and RAM usage it has.
 spotify-rs rebuilds the Spotify desktop experience as a native application: the home page, library,
 search, playlists, artists, podcasts, lyrics, queue and Connect devices, in a layout that follows
 Spotify's own. The interface is drawn by Slint and compiled into the program, not loaded as a web page.
