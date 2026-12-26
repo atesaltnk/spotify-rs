@@ -120,6 +120,9 @@ export global AppState {
     in-out property <string> view: "home"; // home | page | search | grid | feed | lyrics | settings
     in-out property <bool> can-back;
     in-out property <bool> can-forward;
+    // Goes up once per refresh of the screen while something moves (pace.rs), with the time since the last one.
+    in-out property <int> frame;
+    in-out property <float> frame-ms;
     in-out property <int> focus-tick;
     // Where the mouse was last pressed, set by the window before the press is handled (FocusKeeper).
     in-out property <int> press-tick;

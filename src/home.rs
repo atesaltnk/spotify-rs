@@ -1267,34 +1267,34 @@ fn set_rows(u: &mut UiState, rows: Vec<Shelf>) {
 
 /// The model row of a shelf and the list that keeps its covers up to date.
 pub(crate) fn section_row(u: &mut UiState, s: &Shelf) -> (Section, CardList) {
-    let items = card_items(u, &s.cards, IMG_L, 10);
+    let items = card_items(u, &s.cards, IMG_L, Cut::CARD, 10);
     let model = Rc::new(VecModel::from(items));
     let row = Section {
         title: s.title.as_str().into(),
         items: ModelRc::from(model.clone()),
         eyebrow: s.eyebrow.as_str().into(),
-        pic: u.image(&s.pic, IMG_S, true),
+        pic: u.image(&s.pic, IMG_S, Cut::Round, true),
         has_pic: !s.pic.is_empty(),
         pic_round: true,
     };
-    (row, CardList { model, cards: s.cards.clone(), size: IMG_L })
+    (row, CardList { model, cards: s.cards.clone(), size: IMG_L, cut: Cut::CARD })
 }
 
 /// When a picture arrives for the title of a row or for the "New releases" card.
-pub(crate) fn refresh_pics(u: &UiState, g: &AppState, url: &str, size: u32, image: &Image) {
+pub(crate) fn refresh_pics(u: &UiState, g: &AppState, url: &str, size: u32, pic: &mut Picture) {
     if size == IMG_S {
         for (i, _) in u.home_rows.iter().enumerate().filter(|(_, s)| s.pic == url) {
             if let Some(mut row) = u.sections.model.row_data(i) {
-                row.pic = image.clone();
+                row.pic = pic.get(Cut::Round);
                 u.sections.model.set_row_data(i, row);
             }
         }
         if u.feature_pic == url {
-            g.set_feature_pic(image.clone());
+            g.set_feature_pic(pic.get(Cut::Round));
         }
     } else if u.feature_cover == url {
         let mut c = g.get_feature();
-        c.cover = image.clone();
+        c.cover = pic.get(Cut::Plain);
         g.set_feature(c);
     }
 }
@@ -1311,7 +1311,7 @@ impl App {
             (st.shortcuts.clone(), st.home_view.clone(), feature, saved)
         };
         with_ui(|u| {
-            let items = card_items(u, &shortcuts, IMG_S, usize::MAX);
+            let items = card_items(u, &shortcuts, IMG_S, Cut::Plain, usize::MAX);
             u.shortcuts.model.set_vec(items);
             u.shortcuts.cards = shortcuts;
             set_rows(u, rows);
@@ -1325,10 +1325,10 @@ impl App {
                 img_l: n.img_l,
                 ..Default::default()
             };
-            g.set_feature(card_items(u, std::slice::from_ref(&card), IMG_L, 1).remove(0));
+            g.set_feature(card_items(u, std::slice::from_ref(&card), IMG_L, Cut::Plain, 1).remove(0));
             g.set_feature_artist(n.artist.as_str().into());
             g.set_feature_artist_id(n.artist_id.as_str().into());
-            g.set_feature_pic(u.image(&n.artist_img, IMG_S, true));
+            g.set_feature_pic(u.image(&n.artist_img, IMG_S, Cut::Round, true));
             g.set_feature_saved(saved);
             u.feature_cover = card.img_l;
             u.feature_pic = n.artist_img;

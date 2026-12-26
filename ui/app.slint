@@ -978,7 +978,7 @@ component NowPlayingPanel inherits Rectangle {
                 background: qta.has-hover ? #ffffff1a : #ffffff00;
                 qta := TouchArea {
                     clicked => { AppState.play-queue(0); }
-                    Cover { x: 8px; y: 8px; width: 48px; height: 48px; source: AppState.queue-next[0].cover; radius: 4px; }
+                    Cover { x: 8px; y: 8px; width: 48px; height: 48px; source: AppState.queue-next[0].cover; radius: 4px; cut: true; }
                     Text {
                         x: 68px; y: 12px; width: root.cw - 16px - 76px;
                         text: AppState.queue-next[0].title; font-size: 16px; font-weight: 700; color: Theme.text; overflow: elide;
@@ -1009,7 +1009,7 @@ component QueueRow inherits Rectangle {
                 AppState.track-menu(root.item, root.origin, root.index);
             }
         }
-        Cover { x: 8px; y: 8px; width: 48px; height: 48px; source: root.item.cover; radius: 4px; }
+        Cover { x: 8px; y: 8px; width: 48px; height: 48px; source: root.item.cover; radius: 4px; cut: true; }
         Text {
             x: 68px; y: 12px; width: max(0px, root.width - 76px - (qta.has-hover ? 36px : 0px));
             text: root.item.title; font-size: 16px; font-weight: 700; color: Theme.text; overflow: elide;

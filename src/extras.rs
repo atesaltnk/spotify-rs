@@ -262,18 +262,18 @@ pub(crate) fn forget_files() {
 }
 
 /// When a cover arrives for a row of the open feed or for a Browse tile.
-pub(crate) fn refresh_feed_images(u: &UiState, url: &str, size: u32, image: &Image) {
+pub(crate) fn refresh_feed_images(u: &UiState, url: &str, size: u32, pic: &mut Picture) {
     if size == IMG_S {
         for (i, _) in u.feed_urls.iter().enumerate().filter(|(_, x)| *x == url) {
             if let Some(mut it) = u.feed.row_data(i) {
-                it.cover = image.clone();
+                it.cover = pic.get(Cut::Plain);
                 u.feed.set_row_data(i, it);
             }
         }
     } else {
         for (i, _) in u.tile_urls.iter().enumerate().filter(|(_, x)| *x == url) {
             if let Some(mut it) = u.tiles.row_data(i) {
-                it.cover = image.clone();
+                it.cover = pic.get(Cut::Plain);
                 u.tiles.set_row_data(i, it);
             }
         }
@@ -289,7 +289,7 @@ fn episode_item(u: &mut UiState, e: &Episode, liked: bool, now: i64) -> EpisodeI
         desc: e.desc.as_str().into(),
         date: util::fmt_day(e.at, now).into(),
         duration: util::fmt_len(e.duration_ms as u64).into(),
-        cover: u.image(&e.img_l, IMG_L, true),
+        cover: u.image(&e.img_l, IMG_L, Cut::Plain, true),
         explicit: e.explicit,
         liked,
     }
@@ -499,7 +499,7 @@ impl App {
         ui.global::<AppState>().set_page_recs_state(state.into());
         with_ui(|u| {
             let recs = if own { p.recs.clone() } else { Vec::new() };
-            let items = track_items(u, &recs, &flags, true, 0..usize::MAX, 0);
+            let items = track_items(u, &recs, &flags, Some(Cut::TRACK), 0..usize::MAX, 0);
             u.recs.model.set_vec(items);
             u.recs.tracks = recs;
         });
@@ -853,7 +853,7 @@ impl App {
             cards
         };
         with_ui(|u| {
-            let items = card_items(u, &cards, IMG_L, 12);
+            let items = card_items(u, &cards, IMG_L, Cut::CARD, 12);
             u.recent_cards.model.set_vec(items);
             u.recent_cards.cards = cards;
         });
@@ -884,7 +884,7 @@ impl App {
                 if url.is_empty() {
                     wanted.push(i);
                 } else if let Some(mut it) = u.tiles.row_data(i).filter(|it| it.cover.size().width == 0) {
-                    let image = u.image(&url, IMG_L, true);
+                    let image = u.image(&url, IMG_L, Cut::Plain, true);
                     if image.size().width > 0 {
                         it.cover = image;
                         u.tiles.set_row_data(i, it);
@@ -923,7 +923,7 @@ impl App {
                         self.ui_do(move |_, _| {
                             with_ui(|u| {
                                 u.tile_urls[i] = url.clone();
-                                let cover = u.image(&url, IMG_L, true);
+                                let cover = u.image(&url, IMG_L, Cut::Plain, true);
                                 if let Some(mut it) = u.tiles.row_data(i) {
                                     it.cover = cover;
                                     u.tiles.set_row_data(i, it);
@@ -1240,7 +1240,7 @@ impl App {
 
     pub(crate) fn episode_menu_for(self: &Arc<Self>, ui: &AppWindow, e: Episode) {
         let t = e.to_track();
-        let item = with_ui(|u| track_items(u, std::slice::from_ref(&t), &[], true, 0..1, 0).remove(0));
+        let item = with_ui(|u| track_items(u, std::slice::from_ref(&t), &[], Some(Cut::Plain), 0..1, 0).remove(0));
         if let Some(item) = item {
             self.track_menu_for(ui, item, vec![t], "episode", -1);
         }
@@ -1531,7 +1531,7 @@ impl App {
             let mut urls = Vec::new();
             let mut out = Vec::new();
             for (mut it, url) in items {
-                it.cover = u.image(&url, IMG_S, true);
+                it.cover = u.image(&url, IMG_S, Cut::Plain, true);
                 out.push(it);
                 urls.push(url);
             }
@@ -1674,7 +1674,7 @@ impl App {
         match self.feed_row(i) {
             Some(FeedRow { episode: Some(e), .. }) => self.episode_menu_for(ui, e),
             Some(FeedRow { track: Some(t), .. }) => {
-                let item = with_ui(|u| track_items(u, std::slice::from_ref(&t), &[], true, 0..1, 0).remove(0));
+                let item = with_ui(|u| track_items(u, std::slice::from_ref(&t), &[], Some(Cut::Plain), 0..1, 0).remove(0));
                 if let Some(item) = item {
                     self.track_menu_for(ui, item, vec![t], "recents", i as i32);
                 }

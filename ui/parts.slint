@@ -81,11 +81,16 @@ export component Cover inherits Rectangle {
     in property <bool> named;
     in property <color> tint;
     in property <string> label;
+    // The picture comes with its corners cut (covers.rs). A rounded clip needs a texture of its own for
+    // every cover, which makes scrolling stutter when a row of them comes into view.
+    in property <bool> cut;
     border-radius: root.round ? self.width / 2 : root.radius;
-    clip: true;
+    clip: !root.cut;
     property <bool> radio: root.art == 1;
     property <bool> missing: root.source.width == 0;
-    background: root.radio || (root.named && root.missing) ? root.tint : root.liked ? @linear-gradient(135deg, #450af5 0%, #8e8ee5 55%, #c4efd9 100%) : Theme.placeholder;
+    background: root.radio || (root.named && root.missing) ? root.tint
+        : root.liked ? @linear-gradient(135deg, #450af5 0%, #8e8ee5 55%, #c4efd9 100%)
+        : root.cut && !root.missing ? transparent : Theme.placeholder;
     if root.liked: IcHeart { width: root.width * 0.42; height: self.width; color: #ffffff; }
     if !root.radio && !root.named && !root.liked && root.missing && !root.round: IcNote {
         width: root.width * 0.42; height: self.width; thickness: max(1.5px, root.width / 26);
@@ -101,7 +106,7 @@ export component Cover inherits Rectangle {
     if root.radio: Rectangle {
         x: (root.width - self.width) / 2; y: root.height * 0.16;
         width: root.width * 0.52; height: self.width; border-radius: self.width / 2;
-        clip: true;
+        clip: !root.cut;
         background: #00000033;
         if root.source.width > 0: Image { width: 100%; height: 100%; source: root.source; image-fit: cover; }
         if root.source.width == 0: IcUser { width: root.width * 0.2; height: self.width; }
@@ -358,35 +363,42 @@ export component ScrollFrame inherits Rectangle {
     out property <length> scroll-y: -flick.content-y;
     out property <length> view-height: flick.height;
     property <bool> recent;
-    // Smooth wheel scrolling: each notch only moves the target, and every frame the content approaches
-    // the target with exponential easing (half-life 45 ms; settles in ~0.2 s). Slint's own smooth wheel
-    // and `animate` are disabled on Windows when "Show animations" is off (as on this computer), so the
-    // frames are driven by animation-tick(); other animations are not affected.
+    // Smooth wheel scrolling: each notch only moves the target, and every frame the content follows it like
+    // a damped spring (settles in ~0.2 s). It keeps its speed from one notch to the next, so turning the
+    // wheel steadily moves the page steadily. Slint's own smooth wheel and `animate` are disabled on
+    // Windows when "Show animations" is off (as on this computer), so the motion follows AppState.frame;
+    // animation-tick() keeps the frames coming. Other animations are not affected.
     property <length> max-scroll: max(0px, flick.content-height - flick.height);
     property <bool> wheel-on;
     property <length> wheel-target;
     // The position we last wrote: if something else (a page change, the scrollbar, the lyrics following
     // themselves) changed content-y, smoothing stops right there.
     property <length> wheel-set;
-    property <duration> wheel-last;
-    property <duration> wheel-tick: root.wheel-on ? animation-tick() : 0ms;
-    changed wheel-tick => {
-        if !root.wheel-on {
+    property <float> wheel-speed; // px per ms
+    property <int> wheel-last;
+    property <int> wheel-frame: root.wheel-on && animation-tick() >= 0ms ? AppState.frame : -1;
+    changed wheel-frame => {
+        if !root.wheel-on || root.wheel-frame == root.wheel-last {
             return;
         }
+        root.wheel-last = root.wheel-frame;
         if abs(flick.content-y - root.wheel-set) > 0.01px {
             root.wheel-on = false;
             return;
         }
-        let dt = clamp(root.wheel-tick - root.wheel-last, 0ms, 100ms);
-        root.wheel-last = root.wheel-tick;
         let to = clamp(root.wheel-target, -root.max-scroll, 0px);
-        let d = to - flick.content-y;
-        if abs(d) < 0.5px {
+        // Exact step of a critically damped spring, whatever the time between two frames.
+        let k = 0.028; // per ms
+        let d = (flick.content-y - to) / 1px;
+        let m = (root.wheel-speed + k * d) * AppState.frame-ms;
+        let e = exp(-k * AppState.frame-ms);
+        root.wheel-speed = (root.wheel-speed - k * m) * e;
+        let left = (d + m) * e;
+        if abs(left) < 0.5 && abs(root.wheel-speed) < 0.05 {
             flick.content-y = to;
             root.wheel-on = false;
         } else {
-            flick.content-y += d * (1 - pow(0.5, dt / 45ms));
+            flick.content-y = clamp(to + left * 1px, -root.max-scroll, 0px);
         }
         root.wheel-set = flick.content-y;
     }
@@ -412,7 +424,8 @@ export component ScrollFrame inherits Rectangle {
                 let from = root.wheel-on ? root.wheel-target : flick.content-y;
                 root.wheel-target = clamp(from + e.delta-y, -root.max-scroll, 0px);
                 if !root.wheel-on {
-                    root.wheel-last = animation-tick();
+                    root.wheel-last = AppState.frame;
+                    root.wheel-speed = 0;
                     root.wheel-set = flick.content-y;
                     root.wheel-on = true;
                 }
@@ -454,6 +467,9 @@ export component Card inherits Rectangle {
     callback play();
     // On Spotify the button stays visible only while the context is actually playing; when paused, on hover.
     property <bool> show-play: ta.has-hover || (root.playing && AppState.playing);
+    // The button exists only while it can be seen: a transparent one would get a texture for every card.
+    property <float> play-in: root.show-play ? 1 : 0;
+    animate play-in { duration: 250ms; easing: ease-out; }
     border-radius: 6px;
     background: ta.has-hover ? #ffffff14 : #ffffff00;
     animate background { duration: 250ms; }
@@ -465,13 +481,21 @@ export component Card inherits Rectangle {
                 AppState.card-menu(root.item);
             }
         }
-        cv := Cover {
-            x: 12px; y: 12px; width: root.width - 24px; height: self.width;
-            source: root.item.cover; round: root.item.round; liked: root.item.liked; radius: 6px;
-            art: root.item.art; named: root.item.bare; tint: root.item.color; label: root.item.title;
+        // The shadow has a box of its own behind the cover: it is always the same one, so all cards share
+        // a single shadow picture.
+        Rectangle {
+            x: cv.x + 1px; y: cv.y + 1px; width: cv.width - 2px; height: self.width;
+            border-radius: root.item.round ? self.width / 2 : 5px;
+            background: Theme.placeholder;
             drop-shadow-blur: 24px;
+            drop-shadow-spread: 1px;
             drop-shadow-offset-y: 8px;
             drop-shadow-color: #00000080;
+        }
+        cv := Cover {
+            x: 12px; y: 12px; width: root.width - 24px; height: self.width;
+            source: root.item.cover; round: root.item.round; liked: root.item.liked; radius: 6px; cut: true;
+            art: root.item.art; named: root.item.bare; tint: root.item.color; label: root.item.title;
         }
         if !root.item.bare: Text {
             x: 12px; y: cv.y + cv.height + 8px; width: root.width - 24px;
@@ -483,14 +507,13 @@ export component Card inherits Rectangle {
             wrap: root.lines > 1 ? TextWrap.word-wrap : TextWrap.no-wrap; max-lines: root.lines; overflow: elide;
             line-height-factor: Theme.leading;
         }
-        GreenPlay {
+        if root.play-in > 0: GreenPlay {
             size: 48px;
             x: cv.x + cv.width - 56px;
-            y: cv.y + cv.height - 56px + (root.show-play ? 0px : 8px);
-            opacity: root.show-play ? 1 : 0;
+            y: cv.y + cv.height - 56px + (1 - root.play-in) * 8px;
+            opacity: root.play-in;
             enabled: root.show-play;
             playing: root.playing && AppState.playing;
-            animate y, opacity { duration: 250ms; easing: ease-out; }
             clicked => { root.play(); }
         }
     }
@@ -574,30 +597,29 @@ export component Shelf inherits Rectangle {
     property <length> max-off: max(0px, root.n * root.pitch - 24px - root.width);
     property <length> off;
     property <length> pos: clamp(root.off, 0px, root.max-off);
-    // Same frame-driven easing as in ScrollFrame, so it also moves smoothly when Windows' animations are off.
+    // Driven by the frames as in ScrollFrame, so it also moves smoothly when Windows' animations are off.
     property <length> to;
     property <bool> gliding;
-    property <duration> last;
-    property <duration> tick: root.gliding ? animation-tick() : 0ms;
-    changed tick => {
-        if !root.gliding {
+    property <int> last;
+    property <int> frame: root.gliding && animation-tick() >= 0ms ? AppState.frame : -1;
+    changed frame => {
+        if !root.gliding || root.frame == root.last {
             return;
         }
-        let dt = clamp(root.tick - root.last, 0ms, 100ms);
-        root.last = root.tick;
+        root.last = root.frame;
         let to = clamp(root.to, 0px, root.max-off);
         let d = to - root.pos;
         if abs(d) < 0.5px {
             root.off = to;
             root.gliding = false;
         } else {
-            root.off = root.pos + d * (1 - pow(0.5, dt / 60ms));
+            root.off = root.pos + d * (1 - pow(0.5, AppState.frame-ms / 60));
         }
     }
     function glide(d: length) {
         root.to = clamp((root.gliding ? root.to : root.pos) + d, 0px, root.max-off);
         if !root.gliding {
-            root.last = animation-tick();
+            root.last = AppState.frame;
             root.gliding = true;
         }
     }
@@ -613,7 +635,7 @@ export component Shelf inherits Rectangle {
 
     if root.section.has-pic: Cover {
         x: 0px; y: 0px; width: 48px; height: 48px;
-        source: root.section.pic; round: root.section.pic-round;
+        source: root.section.pic; round: root.section.pic-round; cut: true;
     }
     if root.section.eyebrow != "": Text {
         x: root.title-x; y: 0px; width: root.width - root.title-x;
@@ -685,7 +707,7 @@ export component FeatureCard inherits Rectangle {
     height: 274px;
     pic := Cover {
         x: 0px; y: 0px; width: 48px; height: 48px;
-        source: AppState.feature-pic; round: true;
+        source: AppState.feature-pic; round: true; cut: true;
         TouchArea { clicked => { AppState.open-artist(AppState.feature-artist-id); } }
     }
     Text { x: 60px; y: 0px; text: @tr("Yeni çıkanlar:"); font-size: 12px; color: Theme.sub; }
@@ -745,6 +767,8 @@ export component Shortcut inherits Rectangle {
     out property <bool> hovered: ta.has-hover;
     callback open();
     callback play();
+    property <float> play-in: ta.has-hover ? 1 : 0;
+    animate play-in { duration: 200ms; }
     height: 48px;
     border-radius: 4px;
     clip: true;
@@ -771,12 +795,11 @@ export component Shortcut inherits Rectangle {
         if root.playing && AppState.playing && !ta.has-hover: Equalizer {
             x: root.width - 30px; phase: AppState.eq; active: AppState.playing;
         }
-        GreenPlay {
+        if root.play-in > 0: GreenPlay {
             size: 32px; x: root.width - 40px;
-            opacity: ta.has-hover ? 1 : 0;
+            opacity: root.play-in;
             enabled: ta.has-hover;
             playing: root.playing && AppState.playing;
-            animate opacity { duration: 200ms; }
             clicked => { root.play(); }
         }
     }
@@ -805,8 +828,9 @@ export component LibRow inherits Rectangle {
         }
         if !root.compact: cv := Cover {
             x: root.collapsed ? (root.width - 48px) / 2 : 8px; y: 8px; width: 48px; height: 48px;
-            source: root.item.cover; round: root.item.round; liked: root.item.liked; radius: 4px;
+            source: root.item.cover; round: root.item.round; liked: root.item.liked; radius: 4px; cut: true;
             if ta.has-hover: Rectangle {
+                border-radius: parent.border-radius;
                 background: #00000099;
                 if root.running: IcPause { width: 20px; height: 20px; color: #ffffff; }
                 if !root.running: IcPlay { width: 20px; height: 20px; color: #ffffff; }
@@ -859,6 +883,9 @@ export component LibCell inherits Rectangle {
     in property <bool> compact;
     property <length> inset: root.compact ? 8px : 12px;
     property <length> size: root.width - 2 * root.inset;
+    property <bool> show-play: ta.has-hover || (root.playing-ctx && AppState.playing);
+    property <float> play-in: root.show-play ? 1 : 0;
+    animate play-in { duration: 200ms; }
     border-radius: 6px;
     background: root.compact ? #ffffff00 : root.active ? (ta.has-hover ? #ffffff24 : #ffffff1a) : (ta.has-hover ? Theme.card-hover : #ffffff00);
     ta := TouchArea {
@@ -878,14 +905,12 @@ export component LibCell inherits Rectangle {
             border-radius: root.item.round ? self.width / 2 : 6px;
             border-width: 2px; border-color: root.playing-ctx ? Theme.green : #ffffff;
         }
-        GreenPlay {
+        if root.play-in > 0: GreenPlay {
             size: 40px;
-            property <bool> on: ta.has-hover || (root.playing-ctx && AppState.playing);
             x: root.inset + root.size - 48px; y: root.inset + root.size - 48px;
-            opacity: self.on ? 1 : 0;
-            enabled: self.on;
+            opacity: root.play-in;
+            enabled: root.show-play;
             playing: root.playing-ctx && AppState.playing;
-            animate opacity { duration: 200ms; }
             clicked => { AppState.play-item(root.item); }
         }
         if !root.compact: Text {
@@ -1066,7 +1091,7 @@ export component TrackRow inherits Rectangle {
         }
         if root.cover-on: Cover {
             x: root.c.title; y: 8px; width: 40px; height: 40px;
-            source: root.item.cover; radius: 4px;
+            source: root.item.cover; radius: 4px; cut: true;
         }
         if root.cover-on && !root.show-index && root.hov: Rectangle {
             x: root.c.title; y: 8px; width: 40px; height: 40px; border-radius: 4px;

@@ -6,6 +6,7 @@
 use crate::{
     App, AppState, AppWindow, IMG_S, LIKED, Nav, PageData,
     api::{self, Card, Episode, Rgba, Track},
+    covers::Cut,
     extras::{self, News},
     home::{self, Shelf},
     lang, liked_card, util, with_ui,
@@ -794,7 +795,7 @@ impl crate::App {
         g.set_user_initial("D".into());
         if let Some(i) = with_ui(|u| {
             u.avatar = "demo:avatar".into();
-            u.image("demo:avatar", IMG_S, true)
+            u.image("demo:avatar", IMG_S, Cut::Plain, true)
         }) {
             g.set_user_avatar(i);
         }

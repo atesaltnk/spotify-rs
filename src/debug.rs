@@ -94,6 +94,92 @@ pub fn start(ui: &AppWindow, dir: PathBuf, extra: Rc<dyn Fn() -> String>, app_cm
     timer
 }
 
+/// Start of drawing and end of drawing (before the picture is handed to the screen) of every frame.
+#[derive(Default)]
+struct Frames {
+    hooked: bool,
+    on: bool,
+    list: Vec<(Instant, Instant)>,
+}
+
+thread_local! {
+    static FRAMES: RefCell<Frames> = RefCell::default();
+}
+
+fn frames_start(ui: &AppWindow) -> String {
+    let hooked = FRAMES.with_borrow_mut(|f| {
+        f.on = true;
+        f.list.clear();
+        std::mem::replace(&mut f.hooked, true)
+    });
+    if hooked {
+        return "ok".into();
+    }
+    let begin = std::cell::Cell::new(None);
+    let r = ui.window().set_rendering_notifier(move |state, _| match state {
+        slint::RenderingState::BeforeRendering => begin.set(Some(Instant::now())),
+        slint::RenderingState::AfterRendering => {
+            if let Some(b) = begin.take() {
+                FRAMES.with_borrow_mut(|f| {
+                    if f.on {
+                        f.list.push((b, Instant::now()));
+                    }
+                });
+            }
+        }
+        _ => {}
+    });
+    format!("{r:?}")
+}
+
+/// Time between frames and time spent drawing, in ms; pauses over 150 ms are not counted.
+fn frames_stop() -> String {
+    let list = FRAMES.with_borrow_mut(|f| {
+        f.on = false;
+        std::mem::take(&mut f.list)
+    });
+    let ms = |d: Duration| d.as_secs_f64() * 1000.0;
+    let line = |name: &str, mut v: Vec<f64>| {
+        if v.is_empty() {
+            return format!("{name}: none");
+        }
+        v.sort_by(f64::total_cmp);
+        let at = |q: f64| v[((v.len() - 1) as f64 * q) as usize];
+        let mean = v.iter().sum::<f64>() / v.len() as f64;
+        format!("{name}: mean {mean:.2} p50 {:.2} p90 {:.2} p99 {:.2} max {:.2}", at(0.5), at(0.9), at(0.99), at(1.0))
+    };
+    let gaps: Vec<(usize, f64)> =
+        list.windows(2).enumerate().map(|(i, w)| (i, ms(w[1].0 - w[0].0))).filter(|(_, g)| *g < 150.0).collect();
+    let late = |over: f64| gaps.iter().filter(|(_, g)| *g > over).count();
+    let mut s = format!("frames {} late(>20 ms) {} late(>30 ms) {}\n", gaps.len(), late(20.0), late(30.0));
+    let _ = writeln!(s, "{}", line("interval", gaps.iter().map(|(_, g)| *g).collect()));
+    let _ = writeln!(s, "{}", line("drawing", list.iter().map(|(b, a)| ms(*a - *b)).collect()));
+    let rest = gaps.iter().map(|(i, _)| ms(list[*i + 1].0 - list[*i].1)).collect();
+    let _ = writeln!(s, "{}", line("screen + waiting", rest));
+    let first: Vec<String> = list.windows(2).take(12).map(|w| format!("{:.0}", ms(w[1].0 - w[0].0))).collect();
+    let _ = writeln!(s, "first intervals: {}", first.join(" "));
+    let mut worst = gaps.clone();
+    worst.sort_by(|a, b| b.1.total_cmp(&a.1));
+    for (i, g) in worst.iter().take(8) {
+        let _ = writeln!(s, "  #{i} interval {g:.1} drawing {:.1}", ms(list[*i].1 - list[*i].0));
+    }
+    s
+}
+
+/// Turns the wheel `n` times, `gap` ms apart, the way real input arrives (from outside the event loop).
+fn wheel(ui: &AppWindow, p: LogicalPosition, dy: f32, n: u32, gap: u64) {
+    ui.window().dispatch_event(WindowEvent::PointerMoved { position: p });
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        for _ in 0..n {
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                ui.window().dispatch_event(WindowEvent::PointerScrolled { position: p, delta_x: 0.0, delta_y: dy });
+            });
+            std::thread::sleep(Duration::from_millis(gap));
+        }
+    });
+}
+
 fn pos(a: &[&str]) -> Option<LogicalPosition> {
     let x: f32 = a.first()?.parse().ok()?;
     let y: f32 = a.get(1)?.parse().ok()?;
@@ -595,6 +681,17 @@ fn run(ui: &AppWindow, dir: &Path, line: &str, extra: &dyn Fn() -> String, app_c
             }
             _ => "usage: scroll x y dy [dx]".into(),
         },
+        "wheel" => match (pos(&args), args.get(2).and_then(|d| d.parse().ok())) {
+            (Some(p), Some(dy)) => {
+                let n = args.get(3).and_then(|d| d.parse().ok()).unwrap_or(10);
+                let gap = args.get(4).and_then(|d| d.parse().ok()).unwrap_or(50);
+                wheel(ui, p, dy, n, gap);
+                "ok".into()
+            }
+            _ => "usage: wheel x y dy [count] [gap ms]".into(),
+        },
+        "frames" if rest == "start" => frames_start(ui),
+        "frames" => frames_stop(),
         "type" => {
             for c in rest.chars() {
                 let t: SharedString = c.to_string().into();

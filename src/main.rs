@@ -3,6 +3,7 @@
 #[macro_use]
 mod lang;
 mod api;
+mod covers;
 mod debug;
 mod demo;
 mod extras;
@@ -10,6 +11,7 @@ mod features;
 mod home;
 mod meta;
 mod oauth;
+mod pace;
 mod player;
 mod setupkit;
 mod spot;
@@ -39,6 +41,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::sync::{Notify, Semaphore};
+use covers::{Cut, Picture};
 use features::page_uri;
 use home::Shelf;
 use util::{fmt_ms, log, tr_lower};
@@ -629,11 +632,12 @@ struct CardList {
     model: Rc<VecModel<CardItem>>,
     cards: Vec<Card>,
     size: u32,
+    cut: Cut,
 }
 
 impl CardList {
-    fn new(size: u32) -> Self {
-        CardList { model: Rc::new(VecModel::default()), cards: Vec::new(), size }
+    fn new(size: u32, cut: Cut) -> Self {
+        CardList { model: Rc::new(VecModel::default()), cards: Vec::new(), size, cut }
     }
 
     fn clear(&mut self) {
@@ -641,14 +645,14 @@ impl CardList {
         self.cards.clear();
     }
 
-    fn refresh(&self, url: &str, size: u32, image: &Image, color: Option<Color>) {
+    fn refresh(&self, url: &str, size: u32, pic: &mut Picture, color: Option<Color>) {
         if size != self.size {
             return;
         }
         for (i, c) in self.cards.iter().enumerate() {
             if card_url(c, size) == url {
                 if let Some(mut it) = self.model.row_data(i) {
-                    it.cover = image.clone();
+                    it.cover = pic.get(card_cut(c, self.cut));
                     if let (Some(col), false) = (color, c.liked || c.bare) {
                         it.color = col;
                     }
@@ -663,11 +667,12 @@ struct TrackList {
     model: Rc<VecModel<TrackItem>>,
     tracks: Vec<Track>,
     covers: bool,
+    cut: Cut,
 }
 
 impl TrackList {
-    fn new() -> Self {
-        TrackList { model: Rc::new(VecModel::default()), tracks: Vec::new(), covers: true }
+    fn new(cut: Cut) -> Self {
+        TrackList { model: Rc::new(VecModel::default()), tracks: Vec::new(), covers: true, cut }
     }
 
     fn clear(&mut self) {
@@ -675,14 +680,14 @@ impl TrackList {
         self.tracks.clear();
     }
 
-    fn refresh(&self, url: &str, size: u32, image: &Image) {
+    fn refresh(&self, url: &str, size: u32, pic: &mut Picture) {
         if size != IMG_S || !self.covers {
             return;
         }
         for (i, t) in self.tracks.iter().enumerate() {
             if t.img_s == url {
                 if let Some(mut it) = self.model.row_data(i) {
-                    it.cover = image.clone();
+                    it.cover = pic.get(self.cut);
                     self.model.set_row_data(i, it);
                 }
             }
@@ -740,10 +745,10 @@ impl EpisodeList {
         self.list.clear();
     }
 
-    fn refresh(&self, url: &str, image: &Image) {
+    fn refresh(&self, url: &str, pic: &mut Picture) {
         for (i, e) in self.list.iter().enumerate().filter(|(_, e)| e.img_l == url) {
             if let Some(mut it) = self.model.row_data(i) {
-                it.cover = image.clone();
+                it.cover = pic.get(Cut::Plain);
                 self.model.set_row_data(i, it);
             }
             let _ = e;
@@ -798,7 +803,7 @@ struct UiState {
     np_cover: String,
     avatar: String,
     artist_img: String,
-    images: HashMap<String, Image>,
+    images: HashMap<String, Picture>,
     image_order: VecDeque<String>,
     colors: HashMap<String, Color>,
     requested: HashSet<String>,
@@ -820,6 +825,11 @@ fn card_url(c: &Card, size: u32) -> &str {
     if size <= IMG_S { &c.img_s } else { &c.img_l }
 }
 
+/// Artists are round, and an artist's radio shows the picture in a circle on its drawn cover.
+fn card_cut(c: &Card, cut: Cut) -> Cut {
+    if cut != Cut::Plain && (c.round || c.art == 1) { Cut::Round } else { cut }
+}
+
 impl UiState {
     fn request(&mut self, url: &str, size: u32) {
         if url.is_empty() {
@@ -832,12 +842,12 @@ impl UiState {
         self.app.fetch_image(url.to_string(), size, key);
     }
 
-    fn image(&mut self, url: &str, size: u32, request: bool) -> Image {
+    fn image(&mut self, url: &str, size: u32, cut: Cut, request: bool) -> Image {
         if url.is_empty() {
             return Image::default();
         }
-        if let Some(i) = self.images.get(&img_key(url, size)) {
-            return i.clone();
+        if let Some(p) = self.images.get_mut(&img_key(url, size)) {
+            return p.get(cut);
         }
         if request {
             self.request(url, size);
@@ -846,13 +856,13 @@ impl UiState {
     }
 }
 
-fn card_items(u: &mut UiState, cards: &[Card], size: u32, request_first: usize) -> Vec<CardItem> {
+fn card_items(u: &mut UiState, cards: &[Card], size: u32, cut: Cut, request_first: usize) -> Vec<CardItem> {
     cards
         .iter()
         .enumerate()
         .map(|(i, c)| {
             let url = card_url(c, size);
-            let cover = u.image(url, size, i < request_first);
+            let cover = u.image(url, size, card_cut(c, cut), i < request_first);
             let color = if c.liked { liked_color() } else { u.colors.get(url).copied().unwrap_or_else(grey) };
             CardItem {
                 id: c.id.as_str().into(),
@@ -874,7 +884,7 @@ fn track_items(
     u: &mut UiState,
     tracks: &[Track],
     flags: &[bool],
-    covers: bool,
+    covers: Option<Cut>,
     request: std::ops::Range<usize>,
     offset: usize,
 ) -> Vec<TrackItem> {
@@ -883,7 +893,7 @@ fn track_items(
         .iter()
         .enumerate()
         .map(|(i, t)| {
-            let cover = if covers { u.image(&t.img_s, IMG_S, request.contains(&(offset + i))) } else { Image::default() };
+            let cover = covers.map(|cut| u.image(&t.img_s, IMG_S, cut, request.contains(&(offset + i)))).unwrap_or_default();
             TrackItem {
                 uri: t.uri.as_str().into(),
                 title: t.title.as_str().into(),
@@ -916,13 +926,12 @@ fn set_sections(u: &mut UiState, which: Secs, secs: &[(String, Vec<Card>)]) {
 /// When a downloaded image reaches the UI thread: cache it and update the rows waiting for it.
 fn apply_image(key: String, url: String, size: u32, img: Option<api::Rgba>, color: Option<(u8, u8, u8)>) {
     let Some(rgba) = img else { return };
-    let image = Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&rgba.data, rgba.w, rgba.h));
+    let mut pic = Picture::new(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&rgba.data, rgba.w, rgba.h));
     with_ui(|u| {
         if let Some((r, g, b)) = color {
             u.colors.insert(url.clone(), Color::from_rgb_u8(r, g, b));
         }
-        u.images.insert(key.clone(), image.clone());
-        u.image_order.push_back(key);
+        u.image_order.push_back(key.clone());
         while u.image_order.len() > 800 {
             if let Some(old) = u.image_order.pop_front() {
                 u.images.remove(&old);
@@ -931,36 +940,37 @@ fn apply_image(key: String, url: String, size: u32, img: Option<api::Rgba>, colo
         }
         let Some(ui) = u.app.ui.upgrade() else { return };
         let col = u.colors.get(&url).copied();
-        u.library.refresh(&url, size, &image, col);
-        u.shortcuts.refresh(&url, size, &image, col);
-        u.grid.refresh(&url, size, &image, col);
-        u.recent_cards.refresh(&url, size, &image, col);
+        let p = &mut pic;
+        u.library.refresh(&url, size, p, col);
+        u.shortcuts.refresh(&url, size, p, col);
+        u.grid.refresh(&url, size, p, col);
+        u.recent_cards.refresh(&url, size, p, col);
         for l in u.sections.lists.iter().chain(&u.page_sections.lists).chain(&u.search_sections.lists).chain(&u.disco.lists) {
-            l.refresh(&url, size, &image, col);
+            l.refresh(&url, size, p, col);
         }
-        u.recs.refresh(&url, size, &image);
-        extras::refresh_feed_images(u, &url, size, &image);
-        home::refresh_pics(u, &ui.global::<AppState>(), &url, size, &image);
-        u.page_tracks.refresh(&url, size, &image);
-        u.search_tracks.refresh(&url, size, &image);
-        u.queue.refresh(&url, size, &image);
-        u.recent.refresh(&url, size, &image);
+        u.recs.refresh(&url, size, p);
+        extras::refresh_feed_images(u, &url, size, p);
+        home::refresh_pics(u, &ui.global::<AppState>(), &url, size, p);
+        u.page_tracks.refresh(&url, size, p);
+        u.search_tracks.refresh(&url, size, p);
+        u.queue.refresh(&url, size, p);
+        u.recent.refresh(&url, size, p);
         let g = ui.global::<AppState>();
         if size == IMG_L {
-            u.page_eps.refresh(&url, &image);
-            u.search_eps.refresh(&url, &image);
+            u.page_eps.refresh(&url, p);
+            u.search_eps.refresh(&url, p);
             if u.dialog_cover == url {
                 let mut e = g.get_episode();
-                e.cover = image.clone();
+                e.cover = p.get(Cut::Plain);
                 g.set_episode(e);
             }
             if u.top.as_ref().is_some_and(|t| t.img_l == url) {
                 let mut it = g.get_top_result();
-                it.cover = image.clone();
+                it.cover = p.get(Cut::Plain);
                 g.set_top_result(it);
             }
             if u.page_cover == url {
-                g.set_page_cover(image.clone());
+                g.set_page_cover(p.get(Cut::Plain));
                 if u.page_fixed.is_none() {
                     if let Some(c) = col {
                         g.set_page_color(c);
@@ -968,19 +978,20 @@ fn apply_image(key: String, url: String, size: u32, img: Option<api::Rgba>, colo
                 }
             }
             if u.np_cover == url {
-                g.set_np_cover(image.clone());
+                g.set_np_cover(p.get(Cut::Plain));
                 g.set_np_color(col.unwrap_or_else(grey));
             }
             if u.artist_img == url {
-                g.set_np_artist_img(image.clone());
+                g.set_np_artist_img(p.get(Cut::Plain));
             }
         }
         if size == IMG_S && u.avatar == url {
-            g.set_user_avatar(image.clone());
+            g.set_user_avatar(p.get(Cut::Plain));
         }
         if size == IMG_S && u.page_owner_img == url {
-            g.set_page_owner_img(image.clone());
+            g.set_page_owner_img(p.get(Cut::Plain));
         }
+        u.images.insert(key, pic);
     });
 }
 
@@ -1429,7 +1440,7 @@ impl App {
             g.set_user_initial(initial.into());
             if let Some(img) = with_ui(|u| {
                 u.avatar = user.img.clone();
-                u.image(&user.img, IMG_S, true)
+                u.image(&user.img, IMG_S, Cut::Plain, true)
             }) {
                 g.set_user_avatar(img);
             }
@@ -2468,9 +2479,10 @@ impl App {
             }
         }
         with_ui(|u| {
-            u.library.size = if mode >= 2 { IMG_L } else { IMG_S };
+            // The cells of the grid have no fixed size, so the interface clips their covers.
+            (u.library.size, u.library.cut) = if mode >= 2 { (IMG_L, Cut::Plain) } else { (IMG_S, Cut::ROW) };
             let first = if mode == 0 { 0 } else { u.lib_visible.1.max(40) };
-            let mut items = card_items(u, &cards, u.library.size, first);
+            let mut items = card_items(u, &cards, u.library.size, u.library.cut, first);
             for it in &mut items {
                 it.pinned = it.liked || pins.iter().any(|p| p == it.id.as_str());
             }
@@ -2579,7 +2591,7 @@ impl App {
             Nav::Grid(title, cards) => {
                 g.set_grid_title(title.as_str().into());
                 with_ui(|u| {
-                    let items = card_items(u, &cards, IMG_L, usize::MAX);
+                    let items = card_items(u, &cards, IMG_L, Cut::CARD, usize::MAX);
                     u.grid.model.set_vec(items);
                     u.grid.cards = cards;
                 });
@@ -2739,13 +2751,13 @@ impl App {
         self.set_episodes(false, episodes);
         let uris: Vec<String> = tracks.iter().map(|t| t.uri.clone()).collect();
         with_ui(|u| {
-            let items = track_items(u, &tracks, &flags, true, 0..usize::MAX, 0);
+            let items = track_items(u, &tracks, &flags, Some(Cut::TRACK), 0..usize::MAX, 0);
             u.search_tracks.model.set_vec(items);
             u.search_tracks.tracks = tracks;
             set_sections(u, Secs::Search, &secs);
             match top {
                 Some((card, kind)) => {
-                    let item = card_items(u, std::slice::from_ref(&card), IMG_L, 1).remove(0);
+                    let item = card_items(u, std::slice::from_ref(&card), IMG_L, Cut::Plain, 1).remove(0);
                     g.set_top_result(item);
                     g.set_top_kind(kind.into());
                     g.set_has_top(true);
@@ -2902,9 +2914,9 @@ impl App {
             u.page_id = p.id.clone();
             u.page_cover = p.cover.clone();
             u.page_owner_img = p.owner_img.clone();
-            g.set_page_owner_img(u.image(&p.owner_img, IMG_S, true));
+            g.set_page_owner_img(u.image(&p.owner_img, IMG_S, Cut::Plain, true));
             u.page_fixed = fixed;
-            let cover = u.image(&p.cover, IMG_L, true);
+            let cover = u.image(&p.cover, IMG_L, Cut::Plain, true);
             g.set_page_cover(cover);
             g.set_page_color(fixed.or_else(|| u.colors.get(&p.cover).copied()).unwrap_or_else(grey));
             set_sections(u, Secs::Page, &p.sections);
@@ -2934,7 +2946,7 @@ impl App {
         ui.global::<AppState>().set_page_sel_count(0);
         with_ui(|u| {
             let vis = u.page_visible;
-            let items = track_items(u, &tracks, &flags, p.has_cover, vis.0..vis.1, 0);
+            let items = track_items(u, &tracks, &flags, p.has_cover.then_some(Cut::TRACK), vis.0..vis.1, 0);
             u.page_tracks.model.set_vec(items);
             u.page_tracks.tracks = tracks;
             u.page_tracks.covers = p.has_cover;
@@ -2985,7 +2997,7 @@ impl App {
         with_ui(|u| {
             if u.page_owner_img != p.owner_img {
                 u.page_owner_img = p.owner_img.clone();
-                g.set_page_owner_img(u.image(&p.owner_img, IMG_S, true));
+                g.set_page_owner_img(u.image(&p.owner_img, IMG_S, Cut::Plain, true));
             }
         });
         if new.is_empty() {
@@ -2994,7 +3006,7 @@ impl App {
         with_ui(|u| {
             let vis = u.page_visible;
             let covers = u.page_tracks.covers;
-            let items = track_items(u, &new, &flags, covers, vis.0..vis.1, have);
+            let items = track_items(u, &new, &flags, covers.then_some(Cut::TRACK), vis.0..vis.1, have);
             for it in items {
                 u.page_tracks.model.push(it);
             }
@@ -4393,11 +4405,11 @@ impl App {
         g.set_np_artist_name(aname.as_str().into());
         with_ui(|u| {
             u.np_cover = t.img_l.clone();
-            let c = u.image(&t.img_l, IMG_L, true);
+            let c = u.image(&t.img_l, IMG_L, Cut::Plain, true);
             g.set_np_cover(c);
             g.set_np_color(u.colors.get(&t.img_l).copied().unwrap_or_else(grey));
             u.artist_img = aimg.clone();
-            let a = u.image(&aimg, IMG_L, true);
+            let a = u.image(&aimg, IMG_L, Cut::Plain, true);
             g.set_np_artist_img(a);
         });
     }
@@ -4423,11 +4435,11 @@ impl App {
         g.set_auto_loading(busy);
         let want_recent = g.get_queue_tab().as_str() == "recent";
         with_ui(|u| {
-            let items = track_items(u, &tracks, &flags, true, 0..usize::MAX, 0);
+            let items = track_items(u, &tracks, &flags, Some(Cut::ROW), 0..usize::MAX, 0);
             u.queue.model.set_vec(items);
             u.queue.tracks = tracks;
             // Covers are requested only while the tab is open; switching to the tab redraws them.
-            let ritems = track_items(u, &recent, &rflags, true, if want_recent { 0..usize::MAX } else { 0..0 }, 0);
+            let ritems = track_items(u, &recent, &rflags, Some(Cut::ROW), if want_recent { 0..usize::MAX } else { 0..0 }, 0);
             u.recent.model.set_vec(ritems);
             u.recent.tracks = recent;
         });
@@ -4614,27 +4626,27 @@ fn settings_json(app: &App, ui: &AppWindow) -> String {
 fn init_ui(ui: &AppWindow, app: Arc<App>) {
     let u = UiState {
         app,
-        library: CardList::new(IMG_S),
+        library: CardList::new(IMG_S, Cut::ROW),
         lib_visible: (0, 40),
-        shortcuts: CardList::new(IMG_S),
+        shortcuts: CardList::new(IMG_S, Cut::Plain),
         sections: SectionList::new(),
         home_rows: Vec::new(),
         feature_cover: String::new(),
         feature_pic: String::new(),
         page_id: String::new(),
-        page_tracks: TrackList::new(),
+        page_tracks: TrackList::new(Cut::TRACK),
         page_visible: (0, 40),
         page_sections: SectionList::new(),
-        search_tracks: TrackList::new(),
+        search_tracks: TrackList::new(Cut::TRACK),
         search_sections: SectionList::new(),
-        grid: CardList::new(IMG_L),
-        queue: TrackList::new(),
-        recent: TrackList::new(),
+        grid: CardList::new(IMG_L, Cut::CARD),
+        queue: TrackList::new(Cut::ROW),
+        recent: TrackList::new(Cut::ROW),
         disco: SectionList::new(),
-        recs: TrackList::new(),
+        recs: TrackList::new(Cut::TRACK),
         page_eps: EpisodeList::new(),
         search_eps: EpisodeList::new(),
-        recent_cards: CardList::new(IMG_L),
+        recent_cards: CardList::new(IMG_L, Cut::CARD),
         feed: Rc::new(VecModel::default()),
         feed_urls: Vec::new(),
         tiles: Rc::new(VecModel::from(extras::tile_items())),
@@ -4888,7 +4900,8 @@ fn note_press(ui: &AppWindow, x: f32, y: f32) {
 
 /// Mouse presses are seen by the window before they reach the element under the pointer. Slint gives
 /// the focus only to what was clicked; an empty area takes the click without taking the focus.
-fn watch_presses(ui: &AppWindow) {
+/// Redraws pass through here too: while something moves, they keep step with the screen (pace.rs).
+fn watch_window(ui: &AppWindow) {
     use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
     let at = std::cell::Cell::new((0.0f32, 0.0f32));
     let weak = ui.as_weak();
@@ -4908,6 +4921,7 @@ fn watch_presses(ui: &AppWindow) {
                     note_press(&ui, x, y);
                 }
             }
+            winit::event::WindowEvent::RedrawRequested if !pace::draw_now(w) => return EventResult::PreventDefault,
             _ => {}
         }
         EventResult::Propagate
@@ -4936,7 +4950,8 @@ fn main() -> Result<()> {
         .build()?;
     let ui = AppWindow::new()?;
     lang::show();
-    watch_presses(&ui);
+    pace::start(&ui);
+    watch_window(&ui);
     let app = Arc::new(App {
         rt: rt.handle().clone(),
         ui: ui.as_weak(),

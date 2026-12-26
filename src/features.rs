@@ -602,7 +602,7 @@ impl App {
         let g = ui.global::<AppState>();
         if let Some(rest) = id.strip_prefix("track:") {
             if let Some(t) = self.card_track(id, rest) {
-                let item = with_ui(|u| track_items(u, std::slice::from_ref(&t), &[], true, 0..1, 0).remove(0));
+                let item = with_ui(|u| track_items(u, std::slice::from_ref(&t), &[], Some(Cut::Plain), 0..1, 0).remove(0));
                 if let Some(item) = item {
                     self.track_menu_for(ui, item, vec![t], "card", -1);
                 }
@@ -628,7 +628,7 @@ impl App {
             let pinned = st.pins.iter().any(|p| p == id);
             (card.clone(), kind, own, in_library, own.then_some(card.public).flatten(), pinned)
         };
-        let item = with_ui(|u| card_items(u, std::slice::from_ref(&card), IMG_S, 1).remove(0)).unwrap_or_default();
+        let item = with_ui(|u| card_items(u, std::slice::from_ref(&card), IMG_S, Cut::Plain, 1).remove(0)).unwrap_or_default();
         g.set_menu_kind("card".into());
         g.set_menu_card(item);
         g.set_menu_card_kind(kind.as_str().into());
