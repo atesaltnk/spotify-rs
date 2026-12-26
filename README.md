@@ -2,7 +2,7 @@
 
 # spotify-rs
 
-**Tired of Spotify weighing down your PC while you just want some music for a game or for work?** So was
+**Tired of Spotify Desktop App weighing down your PC while you just want some music for a game or for work?** So was
 I. spotify-rs is a full Spotify desktop client for Windows, written from scratch in Rust and
 [Slint](https://slint.dev) to be **super fast and responsive**: its home page is ready in about 3 seconds instead
 of 8, and with a song playing in an open window it uses less than half the CPU of the official app
