@@ -272,7 +272,7 @@ fn cover(path: &str) -> String {
     format!("{COVERS}/{path}/{}", lang::code())
 }
 
-/// "A, B, C ve daha fazlası ile" ("With A, B, C and more"), as under Spotify's radios and mixes.
+/// "With A, B, C and more", as under Spotify's radios and mixes.
 fn with_artists<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
     let names: Vec<&str> = names.into_iter().filter(|n| !n.is_empty()).take(3).collect();
     if names.is_empty() { String::new() } else { tr!("{} ve daha fazlası ile", "With {} and more", names.join(", ")) }
@@ -284,7 +284,7 @@ fn named(desc: &str) -> Option<&str> {
     Some(d.strip_prefix("With ").unwrap_or(d)).filter(|d| !d.is_empty())
 }
 
-/// A card that was kept in a file starts with its kind, "Albüm • …"; the language may have changed since.
+/// A card that was kept in a file starts with its kind, "Album • …"; the language may have changed since.
 pub(crate) fn relabel(c: &mut Card) {
     c.subtitle = relabeled(&c.subtitle);
 }

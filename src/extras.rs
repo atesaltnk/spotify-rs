@@ -19,7 +19,7 @@ pub(crate) struct News {
     pub id: String,
     pub title: String,
     pub sub: String,
-    /// "Albüm" ("Album"), "Single", "EP" or "Podcast"
+    /// "Album", "Single", "EP" or "Podcast"
     pub kind: String,
     pub img_s: String,
     pub img_l: String,

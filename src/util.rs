@@ -169,7 +169,7 @@ pub fn fmt_ms(ms: u64) -> String {
     }
 }
 
-/// Total length of a playlist: "yaklaşık 3 sa. 15 dk." ("about 3 hr 15 min") or "45 dk. 3 sn." ("45 min 3 sec").
+/// Total length of a playlist: "about 3 hr 15 min" or "45 min 3 sec".
 pub fn fmt_total(ms: u64) -> String {
     let s = ms / 1000;
     if s >= 3600 {
@@ -197,7 +197,7 @@ pub fn num(n: u64) -> String {
     out
 }
 
-/// "12 şarkı", "12 songs" or "1 song". (After a number Turkish has one form.)
+/// "12 songs" or "1 song".
 pub fn count(n: u64, tr: &str, en: &str) -> String {
     match lang::en() {
         false => format!("{} {tr}", num(n)),
@@ -257,7 +257,7 @@ pub fn date_str(ts: i64) -> String {
     tr!("{day} {y}", "{day}, {y}")
 }
 
-/// Date added: "3 gün önce" ("3 days ago") for recent ones, "5 Kas 2025" for older ones.
+/// Date added: "3 days ago" for recent ones, "Nov 5, 2025" for older ones.
 pub fn fmt_added(ts: i64, now: i64) -> String {
     if ts <= 0 {
         return String::new();
@@ -296,7 +296,7 @@ const MONTHS_LONG: [&str; 12] =
 const MONTHS_LONG_EN: [&str; 12] =
     ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-/// Release date at the bottom of an album page: "6 Ağustos 2021" ("August 6, 2021"), "Ağustos 2021" or "2021".
+/// Release date at the bottom of an album page: "August 6, 2021", "August 2021" or "2021".
 pub fn fmt_release(date: &str, precision: &str) -> String {
     let y = date.get(0..4).unwrap_or("");
     let m: usize = date.get(5..7).and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -320,7 +320,7 @@ pub fn tr_lower(s: &str) -> String {
         .collect()
 }
 
-/// Sort key in Turkish alphabetical order (a b c ç d … ı i … s ş … z), with digits and signs first.
+/// Sort key in Turkish alphabetical order, with digits and symbols first.
 /// In English letters with a mark go with the plain ones.
 pub fn tr_key(s: &str) -> Vec<u32> {
     const ABC: &str = "abcçdefgğhıijklmnoöpqrsştuüvwxyz";
@@ -335,7 +335,7 @@ pub fn tr_key(s: &str) -> Vec<u32> {
         .collect()
 }
 
-/// For search: lowercase without accents, so "sarki" finds "Şarkı" and "imagine" finds "Imagine".
+/// For search: lowercase and fold Turkish characters, so "sarki" matches the Turkish word for "song".
 pub fn fold(s: &str) -> String {
     s.chars()
         .flat_map(|c| c.to_lowercase())
@@ -363,7 +363,7 @@ pub fn year_now() -> i64 {
     civil_from_days(now_secs().div_euclid(86400)).0
 }
 
-/// Release day: "Bugün" ("Today"), "Dün" ("Yesterday"), "12 Ara" or, in another year, "12 Ara 2025".
+/// Release day: "Today", "Yesterday", "Dec 12" or, in another year, "Dec 12, 2025".
 pub fn fmt_day(ts: i64, now: i64) -> String {
     if ts <= 0 {
         return String::new();
@@ -379,7 +379,7 @@ pub fn fmt_day(ts: i64, now: i64) -> String {
     }
 }
 
-/// Day heading: "Bugün", "Dün" or "20 Ara Paz" ("Sun, Dec 20"), in local time.
+/// Day heading: "Today", "Yesterday" or "Sun, Dec 20", in local time.
 pub fn day_label(ts: i64, now: i64, offset: i64) -> String {
     let (d, today) = ((ts + offset).div_euclid(86400), (now + offset).div_euclid(86400));
     match today - d {

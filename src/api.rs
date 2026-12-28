@@ -188,7 +188,7 @@ pub struct AlbumInfo {
     pub year: String,
     pub kind: String,
     pub tracks: Vec<Track>,
-    /// e.g. "6 Ağustos 2021" (Turkish month names, like the rest of the UI)
+    /// e.g. "August 6, 2021" (English month names, like the rest of the UI)
     pub release: String,
     /// "© 2021 …", "℗ 2021 …"
     pub copyrights: Vec<String>,

@@ -2,7 +2,7 @@
 //!
 //! The texts of the `.slint` files are Turkish and marked with `@tr`; their English versions are in
 //! `lang/en/LC_MESSAGES/*.po` and are built into the exe. The texts the program makes itself have both
-//! versions side by side: `t("Ara", "Search")`, or `tr!("{n} şarkı", "{n} songs")` with values in them.
+//! versions side by side: `t(source_text, "English text")`, or `tr(source_format, "English format")` with values in them.
 //! The language is chosen once, at startup, because many texts are kept with the data they belong to;
 //! a change in the settings applies after a restart. The setup wizard uses this file as well.
 
