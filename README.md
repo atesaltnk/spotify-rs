@@ -88,6 +88,18 @@ run:
 
 </details>
 
+### Task Manager snapshots during playback
+
+Both apps were playing Drake’s *Champagne Poetry* with the window open. Windows Task Manager showed the following values in each app’s row.
+
+| | Official Spotify | spotify-rs |
+|---|--:|--:|
+| Playback position | 0:10 | 1:14 |
+| CPU | 18.9 % | 0.3 % |
+| Memory | 588.7 MB | 130.7 MB |
+
+These are single readings at different points in the track. The benchmark averages above also count the hidden Edge process used for playback, which isn’t shown in the spotify-rs row.
+
 ## Screenshots
 
 | Playlist | Artist |
