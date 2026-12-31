@@ -199,7 +199,10 @@ component HomeView inherits Rectangle {
     property <length> sc-w: (root.inner - (root.cols - 1) * root.sc-gap) / root.cols;
     property <length> grid-top: 68px;
     property <length> grid-h: root.rows > 0 ? root.rows * 48px + (root.rows - 1) * root.sc-gap : 0px;
-    property <length> sec-top: root.grid-top + root.grid-h + (root.rows > 0 ? 24px : 0px);
+    // The same space above every section: what a section shows ends at its own height.
+    // Without the shortcuts it is counted from the chips, 16 px above the grid.
+    property <length> sec-gap: 32px;
+    property <length> sec-top: root.grid-top + root.grid-h + root.sec-gap - (root.rows > 0 ? 0px : 16px);
     // The new release stands next to the first row, or above it when there is no room.
     property <bool> feature: AppState.feature-on && !root.podcast;
     property <bool> split: root.feature && AppState.sections.length > 0 && root.inner >= 840px;
@@ -223,16 +226,17 @@ component HomeView inherits Rectangle {
         }
         secs := VerticalLayout {
             x: root.pad; y: root.sec-top; width: root.inner; height: self.preferred-height;
-            spacing: 16px;
-            if root.feature && !root.split: FeatureCard { }
+            spacing: root.sec-gap;
+            if root.feature && !root.split: FeatureCard { pitch: root.pitch; }
             for sec[si] in AppState.sections: Rectangle {
                 property <bool> split: root.split && si == 0;
                 height: sh.height;
-                if self.split: FeatureCard { x: 0px; y: 0px; width: 412px; }
+                property <length> feature-w: root.pitch + 234px;
+                if self.split: FeatureCard { x: 0px; y: 0px; width: parent.feature-w; pitch: root.pitch; }
                 sh := Shelf {
-                    x: parent.split ? 444px : 0px; y: 0px; width: parent.width - self.x;
+                    x: parent.split ? parent.feature-w + 32px : 0px; y: 0px; width: parent.width - self.x;
                     bleed-l: parent.split ? 12px : root.pad; bleed-r: root.pad;
-                    pitch: root.pitch;
+                    pitch: root.pitch; tall: parent.split;
                     section: sec; sec-index: si; origin: "home";
                 }
             }

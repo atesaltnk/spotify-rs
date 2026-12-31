@@ -590,6 +590,10 @@ export component Shelf inherits Rectangle {
     in property <length> bleed-l: 12px;
     in property <length> bleed-r: 0px;
     in property <color> base: Theme.panel;
+    // Keeps the line above the title even when it is empty (next to the new release).
+    in property <bool> tall;
+    property <length> lift: root.tall || root.section.has-pic || root.section.eyebrow != "" ? 0px : 25px;
+    property <length> head: 56px - root.lift;
     property <int> n: root.section.items.length;
     property <bool> bare: root.n > 0 && root.section.items[0].bare;
     property <length> card-h: root.pitch + (root.bare ? 52px : 57px);
@@ -631,7 +635,8 @@ export component Shelf inherits Rectangle {
             AppState.rows-visible(root.origin + ":" + root.sec-index, 0, root.reach);
         }
     }
-    height: 56px + root.card-h;
+    // Up to the end of the captions, not of the hover area.
+    height: root.head + root.pitch + 40px;
 
     if root.section.has-pic: Cover {
         x: 0px; y: 0px; width: 48px; height: 48px;
@@ -642,19 +647,19 @@ export component Shelf inherits Rectangle {
         text: root.section.eyebrow; font-size: 12px; color: Theme.sub; overflow: elide;
     }
     Link {
-        x: root.title-x; y: 19px; width: min(self.preferred-width, root.width - root.title-x - 124px);
+        x: root.title-x; y: 19px - root.lift; width: min(self.preferred-width, root.width - root.title-x - 124px);
         text: root.section.title; font-size: 24px; font-weight: 700; letter-spacing: -0.7px;
         color: Theme.text; hover-color: Theme.text;
         clicked => { AppState.show-all(root.origin, root.sec-index); }
     }
     if root.max-off > 0px: Link {
-        x: root.width - self.width; y: 27px; width: self.preferred-width;
+        x: root.width - self.width; y: 27px - root.lift; width: self.preferred-width;
         text: @tr("Tümünü göster"); font-size: 14px; font-weight: 700;
         clicked => { AppState.show-all(root.origin, root.sec-index); }
     }
 
     ha := TouchArea {
-        x: -root.bleed-l; y: 56px; width: root.width + root.bleed-l + root.bleed-r; height: root.card-h;
+        x: -root.bleed-l; y: root.head; width: root.width + root.bleed-l + root.bleed-r; height: root.card-h;
         // Sideways wheel, touchpad or Shift + wheel moves the row; the plain wheel scrolls the page.
         scroll-event(e) => {
             let d = e.modifiers.shift && e.delta-x == 0px ? e.delta-y : e.delta-x;
@@ -703,8 +708,13 @@ export component Shelf inherits Rectangle {
 
 // "New releases" of the home page: the artist above, the newest album or single in a box below.
 export component FeatureCard inherits Rectangle {
+    // The same as the shelf's next to it, so that both end on one line.
+    in property <length> pitch: 178px;
+    // In a narrow window the cover gets smaller, so that the name and the buttons keep their room.
+    property <length> art: clamp(root.width - 218px, 120px, root.pitch + 16px);
+    property <length> text-x: root.art + 28px;
     property <bool> playing: AppState.np-context == AppState.feature.id && AppState.playing;
-    height: 274px;
+    height: root.art + 80px;
     pic := Cover {
         x: 0px; y: 0px; width: 48px; height: 48px;
         source: AppState.feature-pic; round: true; cut: true;
@@ -718,7 +728,7 @@ export component FeatureCard inherits Rectangle {
         clicked => { AppState.open-artist(AppState.feature-artist-id); }
     }
     Rectangle {
-        x: 0px; y: 56px; width: 100%; height: 218px; border-radius: 8px;
+        x: 0px; y: 56px; width: 100%; height: root.art + 24px; border-radius: 8px;
         background: ta.has-hover ? Theme.elevated-hi : Theme.elevated;
         animate background { duration: 200ms; }
         ta := TouchArea {
@@ -730,28 +740,28 @@ export component FeatureCard inherits Rectangle {
                 }
             }
             Cover {
-                x: 12px; y: 12px; width: 194px; height: 194px; radius: 6px;
+                x: 12px; y: 12px; width: root.art; height: root.art; radius: 6px;
                 source: AppState.feature.cover;
             }
             Text {
-                x: 222px; y: 16px; width: max(0px, root.width - 222px - 16px);
+                x: root.text-x; y: 16px; width: max(0px, root.width - root.text-x - 16px);
                 text: AppState.feature.subtitle; font-size: 14px; color: Theme.sub;
                 wrap: word-wrap; max-lines: 2; overflow: elide; line-height-factor: Theme.leading;
             }
             Title {
-                x: 222px; y: 60px; width: max(0px, root.width - 222px - 16px);
+                x: root.text-x; y: 60px; width: max(0px, root.width - root.text-x - 16px);
                 text: AppState.feature.title; font-size: 24px;
-                wrap: word-wrap; max-lines: 3; overflow: elide;
+                wrap: word-wrap; max-lines: min(3, floor((root.art - 84px) / 29px)); overflow: elide;
             }
             IconBtn {
-                x: 218px; y: 170px;
+                x: root.text-x - 4px; y: root.art - 24px;
                 active: AppState.feature-saved;
                 clicked => { AppState.feature-save(); }
                 if !AppState.feature-saved: IcPlusCircle { color: parent.fg; }
                 if AppState.feature-saved: IcCheckCircle { color: parent.fg; }
             }
             Rectangle {
-                x: root.width - 48px; y: 170px; width: 32px; height: 32px; border-radius: 16px;
+                x: root.width - 48px; y: root.art - 24px; width: 32px; height: 32px; border-radius: 16px;
                 background: pta.has-hover ? #f0f0f0 : #ffffff;
                 if !root.playing: IcPlay { x: 9px; width: 15px; height: 15px; color: #000000; }
                 if root.playing: IcPause { width: 14px; height: 14px; color: #000000; }
