@@ -263,6 +263,7 @@ export component PillButton inherits Rectangle {
         text: root.text; font-size: 14px; font-weight: 700;
         color: root.primary || root.green ? #000000 : #ffffff;
     }
+    opacity: pta.pressed ? 0.7 : 1;
     pta := TouchArea { clicked => { root.clicked(); } }
 }
 
@@ -363,44 +364,78 @@ export component ScrollFrame inherits Rectangle {
     out property <length> scroll-y: -flick.content-y;
     out property <length> view-height: flick.height;
     property <bool> recent;
-    // Smooth wheel scrolling: each notch only moves the target, and every frame the content follows it like
-    // a damped spring (settles in ~0.2 s). It keeps its speed from one notch to the next, so turning the
-    // wheel steadily moves the page steadily. Slint's own smooth wheel and `animate` are disabled on
+    // Smooth scrolling: each notch of the wheel only moves the target, and every frame the content follows
+    // it like a damped spring (settles in ~0.2 s). It keeps its speed from one notch to the next, so turning
+    // the wheel steadily moves the page steadily. Slint's own smooth wheel and `animate` are disabled on
     // Windows when "Show animations" is off (as on this computer), so the motion follows AppState.frame;
     // animation-tick() keeps the frames coming. Other animations are not affected.
-    property <length> max-scroll: max(0px, flick.content-height - flick.height);
-    property <bool> wheel-on;
-    property <length> wheel-target;
-    // The position we last wrote: if something else (a page change, the scrollbar, the lyrics following
-    // themselves) changed content-y, smoothing stops right there.
-    property <length> wheel-set;
-    property <float> wheel-speed; // px per ms
-    property <int> wheel-last;
-    property <int> wheel-frame: root.wheel-on && animation-tick() >= 0ms ? AppState.frame : -1;
-    changed wheel-frame => {
-        if !root.wheel-on || root.wheel-frame == root.wheel-last {
+    //
+    // The content only ever stands at whole pixels of the screen, and `at` keeps the exact place. Text is
+    // always drawn at whole pixels: with the content in between, every line of it would jump to the next
+    // pixel at a moment of its own, back and forth against the pictures and boxes around it.
+    property <length> px: 1phx;
+    property <length> max-scroll: max(0px, floor((flick.content-height - flick.height) / root.px) * root.px);
+    property <bool> glide-on;
+    property <length> target;
+    property <length> at;
+    // The place we last wrote: if something else (a page change, the scrollbar) changed content-y, the
+    // motion stops right there.
+    property <length> glide-set;
+    property <float> speed; // px per ms
+    property <float> k; // how stiff the spring is, per ms
+    property <int> glide-last;
+    property <int> glide-frame: root.glide-on && animation-tick() >= 0ms ? AppState.frame : -1;
+    pure function whole(y: length) -> length {
+        return round(y / root.px) * root.px;
+    }
+    function begin() {
+        if !root.glide-on {
+            root.glide-last = AppState.frame;
+            root.speed = 0;
+            // What a touchpad sends may be less than a pixel at a time: the rest is not lost.
+            if abs(flick.content-y - root.glide-set) > 0.01px {
+                root.at = flick.content-y;
+                root.glide-set = flick.content-y;
+            }
+            root.target = root.at;
+            root.glide-on = true;
+        }
+    }
+    // Moves to this place (from the top of the content) a little slower than the wheel does.
+    public function glide-to(y: length) {
+        root.begin();
+        root.target = clamp(-y, -root.max-scroll, 0px);
+        root.k = 0.012;
+    }
+    public function jump-to(y: length) {
+        flick.content-y = clamp(root.whole(-y), -root.max-scroll, 0px);
+    }
+    changed glide-frame => {
+        if !root.glide-on || root.glide-frame == root.glide-last {
             return;
         }
-        root.wheel-last = root.wheel-frame;
-        if abs(flick.content-y - root.wheel-set) > 0.01px {
-            root.wheel-on = false;
+        root.glide-last = root.glide-frame;
+        if abs(flick.content-y - root.glide-set) > 0.01px {
+            root.glide-on = false;
             return;
         }
-        let to = clamp(root.wheel-target, -root.max-scroll, 0px);
+        let to = clamp(root.target, -root.max-scroll, 0px);
         // Exact step of a critically damped spring, whatever the time between two frames.
-        let k = 0.028; // per ms
-        let d = (flick.content-y - to) / 1px;
-        let m = (root.wheel-speed + k * d) * AppState.frame-ms;
-        let e = exp(-k * AppState.frame-ms);
-        root.wheel-speed = (root.wheel-speed - k * m) * e;
+        let d = (root.at - to) / 1px;
+        let m = (root.speed + root.k * d) * AppState.frame-ms;
+        let e = exp(-root.k * AppState.frame-ms);
+        root.speed = (root.speed - root.k * m) * e;
         let left = (d + m) * e;
-        if abs(left) < 0.5 && abs(root.wheel-speed) < 0.05 {
-            flick.content-y = to;
-            root.wheel-on = false;
+        if abs(left) < 0.5 && abs(root.speed) < 0.05 {
+            root.at = to;
+            root.glide-on = false;
+            AppState.scrolled();
         } else {
-            flick.content-y = clamp(to + left * 1px, -root.max-scroll, 0px);
+            root.at = clamp(to + left * 1px, -root.max-scroll, 0px);
         }
-        root.wheel-set = flick.content-y;
+        flick.content-y = root.whole(root.at);
+        root.glide-set = flick.content-y;
+        AppState.scroll-at = flick.content-y;
     }
     flick := Flickable {
         x: 0px; y: 0px; width: 100%; height: 100%;
@@ -421,14 +456,9 @@ export component ScrollFrame inherits Rectangle {
                 if root.max-scroll <= 0px || e.delta-y == 0px {
                     return reject;
                 }
-                let from = root.wheel-on ? root.wheel-target : flick.content-y;
-                root.wheel-target = clamp(from + e.delta-y, -root.max-scroll, 0px);
-                if !root.wheel-on {
-                    root.wheel-last = AppState.frame;
-                    root.wheel-speed = 0;
-                    root.wheel-set = flick.content-y;
-                    root.wheel-on = true;
-                }
+                root.begin();
+                root.target = clamp(root.target + e.delta-y, -root.max-scroll, 0px);
+                root.k = 0.028;
                 accept
             }
         }
@@ -452,7 +482,7 @@ export component ScrollFrame inherits Rectangle {
         content-h: max(flick.height, root.content-height);
         view-h: flick.height;
         show: root.recent;
-        scrolled(v) => { flick.content-y = v; }
+        scrolled(v) => { flick.content-y = root.whole(v); }
     }
 }
 
@@ -567,7 +597,7 @@ export component SectionRow inherits Rectangle {
     }
 }
 
-component ShelfArrow inherits Rectangle {
+export component ShelfArrow inherits Rectangle {
     out property <color> fg: ta.has-hover ? Theme.text : Theme.sub;
     callback clicked();
     width: 32px; height: 32px; border-radius: 16px;
@@ -577,6 +607,80 @@ component ShelfArrow inherits Rectangle {
     drop-shadow-color: #00000080;
     ta := TouchArea { clicked => { root.clicked(); } }
     @children
+}
+
+// Long lists only have as many rows as fit on the screen. A row that leaves at one end comes back at the
+// other, and all the others keep what they show: giving every row new content each time the list moved on by
+// one took a third of a frame, and the row under the mouse jumped back.
+export global Recycle {
+    // What row number `k` of `slots` shows when `first` is the first item on the screen.
+    public pure function place(k: int, first: int, slots: int) -> int {
+        return first + Math.mod(k - Math.mod(first, max(1, slots)) + slots, max(1, slots));
+    }
+}
+
+// How far a row of cards has moved sideways. Driven by the frames as in ScrollFrame, so it also moves
+// smoothly when Windows' animations are off.
+export component Rail inherits Rectangle {
+    in property <length> max-off;
+    // Whole pixels of the screen, as in ScrollFrame; `off` keeps the exact place.
+    out property <length> pos: round(clamp(root.off, 0px, root.max-off) / root.px) * root.px;
+    property <length> px: 1phx;
+    property <length> off;
+    property <length> to;
+    property <bool> gliding;
+    property <float> speed; // px per ms
+    property <float> k; // how stiff the spring is, per ms
+    property <int> last;
+    property <int> frame: root.gliding && animation-tick() >= 0ms ? AppState.frame : -1;
+    width: 0px; height: 0px;
+    changed frame => {
+        if !root.gliding || root.frame == root.last {
+            return;
+        }
+        root.last = root.frame;
+        let to = clamp(root.to, 0px, root.max-off);
+        let d = (root.off - to) / 1px;
+        let m = (root.speed + root.k * d) * AppState.frame-ms;
+        let e = exp(-root.k * AppState.frame-ms);
+        root.speed = (root.speed - root.k * m) * e;
+        let left = (d + m) * e;
+        if abs(left) < 0.5 && abs(root.speed) < 0.05 {
+            root.off = to;
+            root.gliding = false;
+            AppState.scrolled();
+        } else {
+            root.off = to + left * 1px;
+        }
+    }
+    function move(d: length, k: float) {
+        if !root.gliding {
+            root.off = clamp(root.off, 0px, root.max-off);
+            root.to = root.off;
+            root.speed = 0;
+            root.last = AppState.frame;
+            root.gliding = true;
+        }
+        root.to = clamp(root.to + d, 0px, root.max-off);
+        root.k = k;
+    }
+    // For the arrow buttons: a whole page of cards, gently.
+    public function glide(d: length) {
+        root.move(d, 0.014);
+    }
+    // Sideways wheel, touchpad or Shift + wheel moves the row; the plain wheel scrolls the page.
+    public function wheel(dx: length, dy: length, shift: bool) -> bool {
+        let d = shift && dx == 0px ? dy : dx;
+        if d == 0px || root.max-off == 0px {
+            return false;
+        }
+        root.move(-d, 0.028);
+        return true;
+    }
+    public function to-start() {
+        root.gliding = false;
+        root.off = 0px;
+    }
 }
 
 // A row of the home page: cards of a fixed size that run on to the panel's edge, with arrow buttons on
@@ -599,34 +703,8 @@ export component Shelf inherits Rectangle {
     property <length> card-h: root.pitch + (root.bare ? 52px : 57px);
     property <length> title-x: root.section.has-pic ? 60px : 0px;
     property <length> max-off: max(0px, root.n * root.pitch - 24px - root.width);
-    property <length> off;
-    property <length> pos: clamp(root.off, 0px, root.max-off);
-    // Driven by the frames as in ScrollFrame, so it also moves smoothly when Windows' animations are off.
-    property <length> to;
-    property <bool> gliding;
-    property <int> last;
-    property <int> frame: root.gliding && animation-tick() >= 0ms ? AppState.frame : -1;
-    changed frame => {
-        if !root.gliding || root.frame == root.last {
-            return;
-        }
-        root.last = root.frame;
-        let to = clamp(root.to, 0px, root.max-off);
-        let d = to - root.pos;
-        if abs(d) < 0.5px {
-            root.off = to;
-            root.gliding = false;
-        } else {
-            root.off = root.pos + d * (1 - pow(0.5, AppState.frame-ms / 60));
-        }
-    }
-    function glide(d: length) {
-        root.to = clamp((root.gliding ? root.to : root.pos) + d, 0px, root.max-off);
-        if !root.gliding {
-            root.last = AppState.frame;
-            root.gliding = true;
-        }
-    }
+    property <length> pos: rail.pos;
+    rail := Rail { max-off: root.max-off; }
     property <length> page: max(1, floor((root.width + 24px) / root.pitch)) * root.pitch;
     // Covers past the first ten are fetched when the row is moved.
     property <int> reach: ceil((root.pos + root.width + root.bleed-r) / root.pitch) + 2;
@@ -660,16 +738,7 @@ export component Shelf inherits Rectangle {
 
     ha := TouchArea {
         x: -root.bleed-l; y: root.head; width: root.width + root.bleed-l + root.bleed-r; height: root.card-h;
-        // Sideways wheel, touchpad or Shift + wheel moves the row; the plain wheel scrolls the page.
-        scroll-event(e) => {
-            let d = e.modifiers.shift && e.delta-x == 0px ? e.delta-y : e.delta-x;
-            if d == 0px || root.max-off == 0px {
-                return reject;
-            }
-            root.gliding = false;
-            root.off = clamp(root.pos - d, 0px, root.max-off);
-            return accept;
-        }
+        scroll-event(e) => { return rail.wheel(e.delta-x, e.delta-y, e.modifiers.shift) ? accept : reject; }
         Rectangle {
             x: 0px; y: 0px; width: 100%; height: 100%;
             clip: true;
@@ -695,12 +764,12 @@ export component Shelf inherits Rectangle {
         }
         if ha.has-hover && root.pos > 0.5px: ShelfArrow {
             x: min(18px, root.bleed-l + 6px); y: (parent.height - 32px) / 2;
-            clicked => { root.glide(-root.page); }
+            clicked => { rail.glide(-root.page); }
             IcChevronLeft { x: 7px; color: parent.fg; }
         }
         if ha.has-hover && root.pos < root.max-off - 0.5px: ShelfArrow {
             x: parent.width - 50px; y: (parent.height - 32px) / 2;
-            clicked => { root.glide(root.page); }
+            clicked => { rail.glide(root.page); }
             IcChevronRight { x: 9px; color: parent.fg; }
         }
     }
@@ -1078,8 +1147,9 @@ export component TrackRow inherits Rectangle {
             }
         }
 
+        // Right-aligned with room on the left: wide numbers such as 40 or 200 are not cut off.
         if root.show-index && !root.hov && !root.active: Text {
-            x: 16px; width: root.idx-w; height: 100%;
+            x: 0px; width: 16px + root.idx-w; height: 100%;
             text: "\{root.index + 1}";
             color: root.current ? Theme.green : Theme.sub;
             font-size: 16px;

@@ -124,7 +124,11 @@ The pictures show the app's built-in demo data. All names and covers in them are
   edit, make public or private, and recommended songs below your own playlists.
 - **Search and Browse**: songs, artists, albums, playlists, podcasts and episodes; recent searches; 52
   categories with genre and mood pages.
-- **Artists**: popular songs, discography tabs, related artists, "appears on" and the biography.
+- **Artists**: popular songs, discography tabs, related artists, "appears on", monthly listeners, and an
+  "About" card that opens the full biography with pictures, followers and links.
+- **Now playing panel**: a lyrics preview that follows the song, the artist's music videos (they open in
+  the browser), the artist with monthly listeners and a follow button, the people behind the song, and
+  what comes next. The panel can be made wider or narrower, or closed to a narrow strip.
 - **Podcasts**: show pages, episodes, saving and following.
 - **What's new** and **Recently played** pages, and a profile page with your top songs and artists for
   the last four weeks, six months or year.
@@ -182,8 +186,8 @@ App core (Rust + Tokio)
   hidden Edge window with a separate profile, so your own Edge is not touched, and Edge closes whenever
   the app does. If Spotify drops the player's device after a long time, the app connects it again.
 - **Data** comes from the Web API first. A librespot session fills in what the API does not give to new
-  apps: songs of playlists you do not own, an artist's popular songs, radio, similar songs, lyrics and
-  biographies.
+  apps: songs of playlists you do not own, an artist's popular songs, radio, similar songs, lyrics,
+  credits and artist pictures. Monthly listeners and music videos are read from the artist's public page.
 - **The home page** is built in two steps. One collects radios, mixes and "This Is" lists in the
   background; the other arranges the page from them at once, following what you played lately and
   holding back what was just shown. This happens at every start and about every 45 minutes while the
@@ -226,6 +230,7 @@ variable.
 | `src/main.rs` | app state, page loading, playback and the link to the interface |
 | `src/home.rs` | the home page: collecting and arranging its rows |
 | `src/features.rs` | queue, autoplay, menus, lyrics, sleep timer, Connect devices, playlist editing |
+| `src/about.rs` | cards of the "Now playing" panel: artist, music videos, credits |
 | `src/extras.rs` | browse, podcasts, profile, library order, full screen and the mini player |
 | `src/api.rs`, `src/oauth.rs` | Web API client and sign-in |
 | `src/meta.rs`, `src/spot.rs` | data read through librespot |

@@ -85,6 +85,28 @@ export struct CreditItem {
     id: string,
 }
 
+// A music video in the "Now playing" panel.
+export struct VideoItem {
+    title: string,
+    artist: string,
+    cover: image,
+    explicit: bool,
+}
+
+// Somebody in the credits card of the "Now playing" panel.
+export struct PersonItem {
+    name: string,
+    role: string,
+    id: string,
+    artist: bool,    // performs the song: can be followed
+    following: bool,
+}
+
+export struct LinkItem {
+    name: string,
+    url: string,
+}
+
 export struct DeviceItem {
     id: string,
     name: string,
@@ -123,6 +145,8 @@ export global AppState {
     // Goes up once per refresh of the screen while something moves (pace.rs), with the time since the last one.
     in-out property <int> frame;
     in-out property <float> frame-ms;
+    in-out property <length> scroll-at; // where the last scrolling stands, for the test hook
+    callback scrolled(); // a page has come to rest: something else may be under the mouse now
     in-out property <int> focus-tick;
     // Where the mouse was last pressed, set by the window before the press is handled (FocusKeeper).
     in-out property <int> press-tick;
@@ -147,6 +171,9 @@ export global AppState {
     in-out property <string> home-chip: "all"; // all | music | podcast
     in-out property <bool> home-loading;
     callback home-chip-changed();
+    // How many rows of the home page have been on the screen, counted generously; 0 at the top.
+    in-out property <int> home-seen;
+    callback home-top();
     // "New releases": the newest album or single of an artist the user follows or plays a lot.
     in-out property <bool> feature-on;
     in-out property <CardItem> feature;
@@ -268,6 +295,35 @@ export global AppState {
     in-out property <string> np-context-name;
     in-out property <string> np-artist-name;
     in-out property <image> np-artist-img;
+    in-out property <image> np-cover-l; // the cover in the size of the panel, once it is here
+
+    // cards of the "Now playing" panel. The window tells when the panel is on the screen.
+    in-out property <bool> np-open;
+    callback np-opened();
+    callback np-menu();
+    callback np-copy();
+    in-out property <string> np-listeners; // "Monthly … listeners", "" if unknown
+    in-out property <string> np-bio;
+    in-out property <bool> np-following;
+    in-out property <[VideoItem]> np-videos;
+    in-out property <[PersonItem]> np-people;
+    callback follow-artist(string, bool);
+    callback open-video(int);
+    callback video-menu(int);
+    callback show-credits();
+
+    // "About the artist" dialog
+    callback open-about(string);
+    callback about-step(int);
+    callback about-link(string);
+    in-out property <string> about-name;
+    in-out property <string> about-followers;
+    in-out property <string> about-listeners;
+    in-out property <[styled-text]> about-bio; // one per paragraph
+    in-out property <[LinkItem]> about-links;
+    in-out property <image> about-img;
+    in-out property <int> about-pic;
+    in-out property <int> about-pics;
     in-out property <bool> playing;
     in-out property <float> progress;
     in-out property <string> pos-text: "-:--";
@@ -338,6 +394,7 @@ export global AppState {
     in-out property <bool> page-saved;
     in-out property <bool> page-own;
     in-out property <string> page-bio;
+    in-out property <image> page-about-img;
     callback page-save();
     callback new-playlist();
 
@@ -359,7 +416,7 @@ export global AppState {
     in-out property <bool> start-win;
     callback set-start-win(bool);
 
-    // dialogs: "" | edit | delete | keys | credits | episode
+    // dialogs: "" | edit | delete | keys | credits | episode | about
     in-out property <string> dialog;
     in-out property <string> dialog-name;
     in-out property <string> dialog-desc;
@@ -373,6 +430,8 @@ export global AppState {
     in-out property <color> lyrics-text: #000000;
     in-out property <color> lyrics-hi: #ffffff;
     in-out property <string> lyrics-provider;
+    in-out property <color> preview-bg: #2f363d; // the preview in the "Now playing" panel
+    in-out property <color> preview-text: #c5cfd8;
     in-out property <int> lyrics-current: -1;
     callback toggle-lyrics();
     callback lyrics-seek(int);

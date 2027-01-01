@@ -1695,24 +1695,7 @@ impl App {
         g.set_dialog("credits".into());
         let app = self.clone();
         self.rt.spawn(async move {
-            let mut credits = Vec::new();
-            let mut source = String::new();
-            // In the test hook's demo mode there is no session to wait for.
-            if app.api().is_some() {
-                if let Some(session) = app.wait_session(Duration::from_secs(15)).await {
-                    match spot::credits(&session, &t.id).await {
-                        Ok(r) => (credits, source) = r,
-                        Err(e) => log(format!("could not get the credits: {e:#}")),
-                    }
-                }
-            }
-            if credits.is_empty() {
-                credits = t
-                    .artists
-                    .iter()
-                    .map(|(id, name)| (lang::t("Seslendirenler", "Performed by").to_string(), name.clone(), id.clone()))
-                    .collect();
-            }
+            let (credits, source) = app.credits_of(&t).await;
             app.ui_do(move |_, ui| {
                 let g = ui.global::<AppState>();
                 if g.get_credits_title().as_str() != t.title {
@@ -1721,10 +1704,11 @@ impl App {
                 let mut last = String::new();
                 let items: Vec<CreditItem> = credits
                     .into_iter()
-                    .map(|(role, name, id)| {
-                        let head = if role == last { "" } else { role.as_str() };
-                        let item = CreditItem { head: head.into(), name: name.into(), role: role.as_str().into(), id: id.into() };
-                        last = role;
+                    .map(|c| {
+                        let head = if c.group == last { "" } else { c.group.as_str() };
+                        let item =
+                            CreditItem { head: head.into(), name: c.name.into(), role: c.group.as_str().into(), id: c.id.into() };
+                        last = c.group;
                         item
                     })
                     .collect();
@@ -1733,6 +1717,21 @@ impl App {
                 g.set_credits_source(source.into());
             });
         });
+    }
+
+    /// The people behind a song and where that comes from; without an answer from Spotify, its artists.
+    pub(crate) async fn credits_of(self: &Arc<Self>, t: &Track) -> (Vec<spot::Credit>, String) {
+        // In the test hook's demo mode there is no session to wait for.
+        if self.api().is_some() {
+            if let Some(session) = self.wait_session(Duration::from_secs(15)).await {
+                match spot::credits(&session, &t.id).await {
+                    Ok(r) if !r.0.is_empty() => return r,
+                    Ok(_) => {}
+                    Err(e) => log(format!("could not get the credits: {e:#}")),
+                }
+            }
+        }
+        (t.artists.iter().map(|(id, name)| spot::Credit::performer(id, name)).collect(), String::new())
     }
 
     // ------------------------------------------------------------ full screen, mini player, start with Windows

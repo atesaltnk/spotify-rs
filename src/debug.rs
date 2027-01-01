@@ -100,6 +100,8 @@ struct Frames {
     hooked: bool,
     on: bool,
     list: Vec<(Instant, Instant)>,
+    /// Where the page stood in each frame, and by how many ms the motion went on.
+    places: Vec<(f32, f32)>,
 }
 
 thread_local! {
@@ -110,19 +112,24 @@ fn frames_start(ui: &AppWindow) -> String {
     let hooked = FRAMES.with_borrow_mut(|f| {
         f.on = true;
         f.list.clear();
+        f.places.clear();
         std::mem::replace(&mut f.hooked, true)
     });
     if hooked {
         return "ok".into();
     }
     let begin = std::cell::Cell::new(None);
+    let weak = ui.as_weak();
     let r = ui.window().set_rendering_notifier(move |state, _| match state {
         slint::RenderingState::BeforeRendering => begin.set(Some(Instant::now())),
         slint::RenderingState::AfterRendering => {
             if let Some(b) = begin.take() {
+                let Some(ui) = weak.upgrade() else { return };
+                let g = ui.global::<AppState>();
                 FRAMES.with_borrow_mut(|f| {
                     if f.on {
                         f.list.push((b, Instant::now()));
+                        f.places.push((g.get_scroll_at(), g.get_frame_ms()));
                     }
                 });
             }
@@ -132,13 +139,19 @@ fn frames_start(ui: &AppWindow) -> String {
     format!("{r:?}")
 }
 
-/// Time between frames and time spent drawing, in ms; pauses over 150 ms are not counted.
-fn frames_stop() -> String {
-    let list = FRAMES.with_borrow_mut(|f| {
+/// Time between frames and time spent drawing, in ms; pauses over 150 ms are not counted. Every frame goes
+/// to frames.csv: start and end of drawing, place of the page, step of the motion.
+fn frames_stop(dir: &Path) -> String {
+    let (list, places) = FRAMES.with_borrow_mut(|f| {
         f.on = false;
-        std::mem::take(&mut f.list)
+        (std::mem::take(&mut f.list), std::mem::take(&mut f.places))
     });
     let ms = |d: Duration| d.as_secs_f64() * 1000.0;
+    let mut csv = String::from("start,end,place,step\n");
+    for ((b, a), (y, step)) in list.iter().zip(&places) {
+        let _ = writeln!(csv, "{:.3},{:.3},{y},{step:.2}", ms(*b - list[0].0), ms(*a - list[0].0));
+    }
+    let _ = std::fs::write(dir.join("frames.csv"), csv);
     let line = |name: &str, mut v: Vec<f64>| {
         if v.is_empty() {
             return format!("{name}: none");
@@ -166,9 +179,15 @@ fn frames_stop() -> String {
     s
 }
 
+fn move_to(ui: &AppWindow, p: LogicalPosition) {
+    // Events sent this way don't pass the window's own event hook.
+    crate::POINTER.set(Some(p));
+    ui.window().dispatch_event(WindowEvent::PointerMoved { position: p });
+}
+
 /// Turns the wheel `n` times, `gap` ms apart, the way real input arrives (from outside the event loop).
 fn wheel(ui: &AppWindow, p: LogicalPosition, dy: f32, n: u32, gap: u64) {
-    ui.window().dispatch_event(WindowEvent::PointerMoved { position: p });
+    move_to(ui, p);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         for _ in 0..n {
@@ -237,7 +256,7 @@ fn click(ui: &AppWindow, p: LogicalPosition, button: PointerEventButton) {
     let w = ui.window();
     // Events sent this way don't pass the window's own event hook.
     crate::note_press(ui, p.x, p.y);
-    w.dispatch_event(WindowEvent::PointerMoved { position: p });
+    move_to(ui, p);
     w.dispatch_event(WindowEvent::PointerPressed { position: p, button });
     w.dispatch_event(WindowEvent::PointerReleased { position: p, button });
 }
@@ -378,6 +397,20 @@ fn call(ui: &AppWindow, name: &str, arg: &str) -> String {
         "start-win" => g.invoke_set_start_win(arg != "false"),
         "lib-collapsed" => g.set_lib_collapsed(arg == "true"),
         "right" => g.set_right_mode(arg.into()),
+        "right-width" => ui.set_right_width(arg.parse().unwrap_or(340.0)),
+        "open-about" => g.invoke_open_about(arg.into()),
+        "about-step" => g.invoke_about_step(arg.parse().unwrap_or(1)),
+        "about-link" => g.invoke_about_link(arg.into()),
+        "open-video" => g.invoke_open_video(arg.parse().unwrap_or(0)),
+        "video-menu" => {
+            g.invoke_menu_at(600.0, 200.0, false, false);
+            g.invoke_video_menu(arg.parse().unwrap_or(0));
+        }
+        // "dR0" or "dR0 false"
+        "follow" => {
+            let (id, on) = arg.split_once(' ').unwrap_or((arg, "true"));
+            g.invoke_follow_artist(id.into(), on != "false");
+        }
         "update" => g.invoke_update_clicked(),
         "client-input" => g.set_client_id_input(arg.into()),
         "save-client" => g.invoke_save_client_id(arg.into()),
@@ -503,6 +536,35 @@ fn rows(ui: &AppWindow, which: &str) -> String {
             for c in g.get_credits().iter() {
                 let _ = writeln!(s, "  {:?} {} ({})", c.head, c.name, c.id);
             }
+            s
+        }
+        "cards" => {
+            let mut s = format!(
+                "  {} | {} | following={} | picture={} cover={} | {}\n",
+                g.get_np_artist_name(),
+                g.get_np_listeners(),
+                g.get_np_following(),
+                g.get_np_artist_img().size().width,
+                g.get_np_cover_l().size().width,
+                g.get_np_bio().chars().take(60).collect::<String>(),
+            );
+            for v in g.get_np_videos().iter() {
+                let _ = writeln!(s, "  video {} | {} | {:?}", v.title, v.artist, v.cover.size());
+            }
+            for p in g.get_np_people().iter() {
+                let _ = writeln!(s, "  {} | {} | {:?} artist={} following={}", p.name, p.role, p.id, p.artist, p.following);
+            }
+            let _ = writeln!(
+                s,
+                "  dialog {} | {} | {} | {} paragraphs | {} links | picture {} of {}",
+                g.get_about_name(),
+                g.get_about_followers(),
+                g.get_about_listeners(),
+                g.get_about_bio().row_count(),
+                g.get_about_links().row_count(),
+                g.get_about_pic(),
+                g.get_about_pics(),
+            );
             s
         }
         "menu-tracks" => format!("{} {}", g.get_menu_count(), g.get_menu_item().title),
@@ -667,14 +729,14 @@ fn run(ui: &AppWindow, dir: &Path, line: &str, extra: &dyn Fn() -> String, app_c
         },
         "move" => match pos(&args) {
             Some(p) => {
-                w.dispatch_event(WindowEvent::PointerMoved { position: p });
+                move_to(ui, p);
                 "ok".into()
             }
             None => "usage: move x y".into(),
         },
         "scroll" => match (pos(&args), args.get(2).and_then(|d| d.parse::<f32>().ok())) {
             (Some(p), Some(dy)) => {
-                w.dispatch_event(WindowEvent::PointerMoved { position: p });
+                move_to(ui, p);
                 let dx = args.get(3).and_then(|d| d.parse().ok()).unwrap_or(0.0);
                 w.dispatch_event(WindowEvent::PointerScrolled { position: p, delta_x: dx, delta_y: dy });
                 "ok".into()
@@ -691,7 +753,7 @@ fn run(ui: &AppWindow, dir: &Path, line: &str, extra: &dyn Fn() -> String, app_c
             _ => "usage: wheel x y dy [count] [gap ms]".into(),
         },
         "frames" if rest == "start" => frames_start(ui),
-        "frames" => frames_stop(),
+        "frames" => frames_stop(dir),
         "type" => {
             for c in rest.chars() {
                 let t: SharedString = c.to_string().into();

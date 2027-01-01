@@ -16,20 +16,25 @@ import {
     IcPlus, IcMic, IcDevices, IcMoon, IcLine, Ico
 } from "icons.slint";
 import {
-    AppState, CardItem, TrackItem, Section, LyricItem, DeviceItem, EpisodeItem, FeedItem, TileItem, CreditItem
+    AppState, CardItem, TrackItem, Section, LyricItem, DeviceItem, EpisodeItem, FeedItem, TileItem, CreditItem,
+    VideoItem, PersonItem, LinkItem
 } from "state.slint";
 import {
     Title, Link, IconBtn, Cover, Chip, ChipRow, GreenPlay, PillButton, Toggle, Bar, ScrollFrame, Card, CardGrid,
     SectionRow, Shelf, FeatureCard, FocusKeeper, Shortcut, LibRow, LibCell, TableHead, TrackRow, FindBox, ViewButton, PageHero, PageStrip,
-    MoreButton, EpisodeRow
+    MoreButton, EpisodeRow, Recycle
 } from "parts.slint";
 import { MenuPanel, ContextMenu, DialogLayer } from "menus.slint";
+import { NowPlayingPanel, PanelStrip, AboutCard } from "panel.slint";
 import {
     BrowseView, GenreView, ShowView, ProfileView, FeedView, LyricsView, FullScreenView, MiniView,
     Discography, Recommendations
 } from "extra.slint";
 
-export { AppState, CardItem, TrackItem, Section, LyricItem, DeviceItem, EpisodeItem, FeedItem, TileItem, CreditItem }
+export {
+    AppState, CardItem, TrackItem, Section, LyricItem, DeviceItem, EpisodeItem, FeedItem, TileItem, CreditItem,
+    VideoItem, PersonItem, LinkItem
+}
 
 // ---------------------------------------------------------------- library
 
@@ -48,8 +53,8 @@ component LibraryPanel inherits Rectangle {
     property <int> cols: root.grid ? max(2, floor((root.width - 16px) / 132px)) : 1;
     property <length> cell-w: (root.width - 16px) / root.cols;
     property <length> pitch: root.mode == 0 ? 32px : root.mode == 1 ? 64px : root.mode == 2 ? root.cell-w : root.cell-w + 52px;
-    property <int> first: max(0, floor(lsf.scroll-y / root.pitch)) * root.cols;
-    property <int> count: max(0, min(root.n - root.first, (ceil(lsf.view-height / root.pitch) + 2) * root.cols));
+    property <int> count: min(root.n, (ceil(lsf.view-height / root.pitch) + 2) * root.cols);
+    property <int> first: clamp(floor(lsf.scroll-y / root.pitch), 0, ceil((root.n - root.count) / root.cols)) * root.cols;
     changed mode => { lsf.content-y = 0px; }
     changed first => { AppState.rows-visible("library", root.first, root.count); }
     changed count => { AppState.rows-visible("library", root.first, root.count); }
@@ -161,19 +166,28 @@ component LibraryPanel inherits Rectangle {
     lsf := ScrollFrame {
         x: 0px; y: root.list-top; width: root.width; height: root.height - root.list-top;
         content-height: ceil(root.n / root.cols) * root.pitch + 8px;
-        for i in root.grid ? 0 : root.count: LibRow {
-            x: 8px; width: root.width - 16px; y: (root.first + i) * root.pitch;
-            item: AppState.library[root.first + i];
+        for k in root.grid ? 0 : root.count: LibRow {
+            property <int> i;
+            property <int> place: Recycle.place(k, root.first, root.count);
+            init => { self.i = self.place; }
+            changed place => { self.i = self.place; }
+            x: 8px; width: root.width - 16px; y: self.i * root.pitch;
+            item: AppState.library[self.i];
             collapsed: root.folded;
             compact: root.mode == 0;
             active: AppState.view == "page" && AppState.page-id == self.item.id;
             playing-ctx: AppState.np-context == self.item.id;
         }
-        for i in root.grid ? root.count : 0: LibCell {
-            x: 8px + Math.mod(root.first + i, root.cols) * root.cell-w;
-            y: floor((root.first + i) / root.cols) * root.pitch;
+        for k in root.grid ? root.count : 0: LibCell {
+            property <int> i;
+            property <int> place: Recycle.place(k, root.first, root.count);
+            init => { self.i = self.place; }
+            changed place => { self.i = self.place; }
+            x: 8px + Math.mod(self.i, root.cols) * root.cell-w;
+            y: floor(self.i / root.cols) * root.pitch;
             width: root.cell-w; height: root.pitch;
-            item: AppState.library[root.first + i];
+            visible: self.i < root.n;
+            item: AppState.library[self.i];
             compact: root.mode == 2;
             active: AppState.view == "page" && AppState.page-id == self.item.id;
             playing-ctx: AppState.np-context == self.item.id;
@@ -207,6 +221,15 @@ component HomeView inherits Rectangle {
     property <bool> feature: AppState.feature-on && !root.podcast;
     property <bool> split: root.feature && AppState.sections.length > 0 && root.inner >= 840px;
     property <length> pitch: AppState.win-w >= 1500px ? 196px : 178px;
+    // No row is lower than 200 px.
+    property <int> seen: sf.scroll-y > 0px ? max(1, ceil((sf.scroll-y + sf.height - root.sec-top) / 200px)) : 0;
+    changed seen => {
+        AppState.home-seen = root.seen;
+        if root.seen == 0 {
+            AppState.home-top();
+        }
+    }
+    init => { AppState.home-seen = 0; }
 
     sf := ScrollFrame {
         content-height: root.sec-top + secs.preferred-height + 48px;
@@ -289,8 +312,8 @@ component PageView inherits Rectangle {
     property <length> bio-top: root.secs-top + secs.preferred-height + (AppState.page-sections.length > 0 ? 40px : 0px);
     property <length> sy: sf.scroll-y;
     property <length> head-y: min(64px, root.rows-top + root.shown * root.row-h - root.sy - 36px);
-    property <int> first: max(0, floor((root.sy - root.rows-top) / root.row-h));
-    property <int> count: max(0, min(root.shown - root.first, ceil(sf.view-height / root.row-h) + 2));
+    property <int> count: min(root.shown, ceil(sf.view-height / root.row-h) + 2);
+    property <int> first: clamp(floor((root.sy - root.rows-top) / root.row-h), 0, root.shown - root.count);
     property <int> key: AppState.page-key;
     property <int> find: AppState.page-find-tick;
     changed key => {
@@ -332,7 +355,7 @@ component PageView inherits Rectangle {
             if AppState.page-can-save && root.is-artist: VerticalLayout {
                 alignment: center;
                 PillButton {
-                    text: AppState.page-saved ? @tr("Takip ediliyor") : @tr("Takip et");
+                    text: AppState.page-saved ? @tr("Takip Ediliyor") : @tr("Takip Et");
                     clicked => { AppState.page-save(); }
                 }
             }
@@ -380,11 +403,13 @@ component PageView inherits Rectangle {
             clicked => { root.artist-more = !root.artist-more; }
         }
 
-        for i in root.count: TrackRow {
+        for k in root.count: TrackRow {
+            property <int> place: Recycle.place(k, root.first, root.count);
+            init => { self.index = self.place; }
+            changed place => { self.index = self.place; }
             x: root.pad; width: root.width - 2 * root.pad;
-            y: root.rows-top + (root.first + i) * root.row-h;
-            item: AppState.page-tracks[root.first + i];
-            index: root.first + i;
+            y: root.rows-top + self.index * root.row-h;
+            item: AppState.page-tracks[self.index];
             current: AppState.np-uri == self.item.uri;
             selected: self.item.sel;
             show-album: root.show-album; show-date: root.show-date;
@@ -439,23 +464,12 @@ component PageView inherits Rectangle {
         }
 
         bio := VerticalLayout {
-            x: root.pad; y: root.bio-top; width: min(root.width - 2 * root.pad, 800px);
+            x: root.pad; y: root.bio-top; width: min(root.width - 2 * root.pad, 672px);
             height: root.has-bio ? self.preferred-height : 0px;
             visible: root.has-bio;
             spacing: 16px;
             Title { text: @tr("Hakkında"); font-size: 24px; }
-            Rectangle {
-                border-radius: 8px;
-                background: #ffffff12;
-                VerticalLayout {
-                    padding: 24px;
-                    Text {
-                        text: AppState.page-bio; font-size: 16px; color: Theme.text;
-                        wrap: word-wrap; max-lines: 14; overflow: elide;
-                        line-height-factor: Theme.leading;
-                    }
-                }
-            }
+            ab := AboutCard { transform-scale: ab.lit ? 1.01 : 1; }
         }
     }
 
@@ -879,123 +893,7 @@ component LoginView inherits Rectangle {
     }
 }
 
-// ---------------------------------------------------------------- right panel
-
-component NowPlayingPanel inherits Rectangle {
-    background: Theme.panel;
-    border-radius: 8px;
-    clip: true;
-    property <length> pad: 16px;
-    property <length> cw: root.width - 2 * root.pad;
-    property <length> img-h: root.cw * 0.62;
-
-    ScrollFrame {
-        content-height: next-card.y + next-card.height + 24px;
-        Text {
-            x: root.pad; y: 0px; height: 64px; width: root.cw - 40px;
-            text: AppState.np-context-name != "" ? AppState.np-context-name : AppState.np-title;
-            font-size: 16px; font-weight: 700; color: Theme.text;
-            vertical-alignment: center; overflow: elide;
-        }
-        IconBtn {
-            x: root.width - root.pad - 32px; y: 16px; round-hover: true;
-            clicked => { AppState.right-mode = ""; }
-            IcX { color: parent.fg; }
-        }
-        if !AppState.np-has: Text {
-            x: root.pad; y: 80px; width: root.cw;
-            text: @tr("Bir şey çaldığında burada görünecek.");
-            font-size: 14px; color: Theme.sub; wrap: word-wrap;
-            line-height-factor: Theme.leading;
-        }
-        cov := Cover {
-            visible: AppState.np-has;
-            x: root.pad; y: 64px; width: root.cw; height: root.cw; radius: 8px;
-            source: AppState.np-cover;
-        }
-        tl := Link {
-            visible: AppState.np-has;
-            x: root.pad; y: cov.y + cov.height + 16px; width: min(self.preferred-width, root.cw - 44px);
-            text: AppState.np-title; font-size: 24px; font-weight: 700; letter-spacing: -0.7px;
-            color: Theme.text; hover-color: Theme.text;
-            clicked => { AppState.open-album(AppState.np-album-id); }
-        }
-        Link {
-            visible: AppState.np-has;
-            x: root.pad; y: tl.y + tl.height + 2px; width: min(self.preferred-width, root.cw - 44px);
-            text: AppState.np-artist; font-size: 16px;
-            clicked => { AppState.open-artist(AppState.np-artist-id); }
-        }
-        if AppState.np-has: Rectangle {
-            x: root.width - root.pad - 32px; y: tl.y + 10px; width: 32px; height: 32px;
-            if AppState.np-liked: IcCheckCircle { }
-            if !AppState.np-liked: IcPlusCircle { color: lk.has-hover ? Theme.text : Theme.sub; }
-            lk := TouchArea { clicked => { AppState.like(AppState.np-uri, !AppState.np-liked); } }
-        }
-        about := Rectangle {
-            x: root.pad; y: tl.y + 84px; width: root.cw;
-            height: AppState.np-has && AppState.np-artist-name != "" ? root.img-h + 76px : 0px;
-            visible: self.height > 0px;
-            border-radius: 8px;
-            background: #1f1f1f;
-            clip: true;
-            ata := TouchArea {
-                clicked => { AppState.open-artist(AppState.np-artist-id); }
-                Rectangle {
-                    x: 0px; y: 0px; width: 100%; height: root.img-h;
-                    background: Theme.placeholder;
-                    clip: true;
-                    if AppState.np-artist-img.width > 0: Image {
-                        width: 100%; height: 100%; source: AppState.np-artist-img; image-fit: cover;
-                    }
-                    Rectangle {
-                        x: 0px; y: 0px; height: 80px;
-                        background: @linear-gradient(180deg, #00000099 0%, #00000000 100%);
-                    }
-                    Text { x: 16px; y: 16px; text: @tr("Sanatçı hakkında"); font-size: 16px; font-weight: 700; color: Theme.text; }
-                }
-                Text {
-                    x: 16px; y: root.img-h + 14px; width: root.cw - 32px;
-                    text: AppState.np-artist-name; font-size: 16px; font-weight: 700; color: Theme.text; overflow: elide;
-                }
-                Text {
-                    x: 16px; y: root.img-h + 40px;
-                    text: @tr("Sanatçı profilini aç"); font-size: 14px;
-                    color: ata.has-hover ? Theme.text : Theme.sub;
-                }
-            }
-        }
-        next-card := Rectangle {
-            x: root.pad; y: about.y + about.height + (about.height > 0px ? 16px : 0px); width: root.cw;
-            height: AppState.np-has && AppState.queue-next.length > 0 ? 132px : 0px;
-            visible: self.height > 0px;
-            border-radius: 8px;
-            background: #1f1f1f;
-            Text { x: 16px; y: 16px; text: @tr("Sıradaki"); font-size: 16px; font-weight: 700; color: Theme.text; }
-            Link {
-                x: root.cw - 16px - self.width; y: 18px; width: self.preferred-width;
-                text: @tr("Sırayı aç"); font-size: 14px; font-weight: 700;
-                clicked => { AppState.right-mode = "queue"; }
-            }
-            if AppState.queue-next.length > 0: Rectangle {
-                x: 8px; y: 56px; width: root.cw - 16px; height: 64px; border-radius: 6px;
-                background: qta.has-hover ? #ffffff1a : #ffffff00;
-                qta := TouchArea {
-                    clicked => { AppState.play-queue(0); }
-                    Cover { x: 8px; y: 8px; width: 48px; height: 48px; source: AppState.queue-next[0].cover; radius: 4px; cut: true; }
-                    Text {
-                        x: 68px; y: 12px; width: root.cw - 16px - 76px;
-                        text: AppState.queue-next[0].title; font-size: 16px; font-weight: 700; color: Theme.text; overflow: elide;
-                    }
-                    Text {
-                        x: 68px; y: 36px; width: root.cw - 16px - 76px;
-                        text: AppState.queue-next[0].artist; font-size: 14px; color: Theme.sub; overflow: elide;
-                    }
-                }
-            }
-        }
-    }
-}
+// ---------------------------------------------------------------- queue
 
 component QueueRow inherits Rectangle {
     in property <TrackItem> item;
@@ -1494,9 +1392,21 @@ export component AppWindow inherits Window {
     property <length> corner: root.maximized || AppState.fullscreen ? 0px : 8px;
 
     in-out property <length> lib-width: 300px;
+    in-out property <length> right-width: 340px;
     property <length> lib-w: AppState.lib-collapsed ? 72px : clamp(root.lib-width, 280px, 420px);
     property <bool> right-open: AppState.right-mode != "" && (AppState.right-mode != "np" || AppState.np-has)
         && root.width >= 1000px && AppState.login-state == "ready";
+    // The middle keeps at least 420 px.
+    property <length> right-w: clamp(root.right-width, 280px, max(280px, min(420px, root.width - root.lib-w - 452px)));
+    property <bool> right-strip: AppState.right-mode == "" && AppState.np-has
+        && root.width >= 1000px && AppState.login-state == "ready";
+    property <bool> np-open: root.right-open && AppState.right-mode == "np";
+    changed np-open => {
+        AppState.np-open = root.np-open;
+        if root.np-open {
+            AppState.np-opened();
+        }
+    }
     property <length> search-w: min(474px, max(220px, root.width - (AppState.update-state == "" ? 570px : 640px)));
     property <length> center-x: (root.width - 48px - 8px - root.search-w) / 2;
     // While playing on another device, a green "Playing on …" strip at the very bottom.
@@ -1766,8 +1676,9 @@ export component AppWindow inherits Window {
                     if AppState.login-state == "ready" && AppState.view == "lyrics": LyricsView { }
                     if AppState.login-state == "ready" && AppState.view == "settings": SettingsView { }
                 }
-                if root.right-open && AppState.right-mode == "np": NowPlayingPanel { width: 340px; }
-                if root.right-open && AppState.right-mode == "queue": QueuePanel { width: 340px; }
+                if root.right-open && AppState.right-mode == "np": NowPlayingPanel { width: root.right-w; }
+                if root.right-open && AppState.right-mode == "queue": QueuePanel { width: root.right-w; }
+                if root.right-strip: PanelStrip { }
             }
             // resizing the library by dragging
             TouchArea {
@@ -1781,6 +1692,16 @@ export component AppWindow inherits Window {
                             AppState.lib-collapsed = false;
                             root.lib-width = clamp(root.lib-w + self.mouse-x - self.pressed-x, 280px, 420px);
                         }
+                    }
+                }
+            }
+            // and the panel on the right
+            if root.right-open: TouchArea {
+                x: root.width - 16px - root.right-w; y: 64px; width: 8px; height: root.mid-h;
+                mouse-cursor: col-resize;
+                moved => {
+                    if self.pressed {
+                        root.right-width = clamp(root.right-w - (self.mouse-x - self.pressed-x), 280px, 420px);
                     }
                 }
             }

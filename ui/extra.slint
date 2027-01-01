@@ -8,7 +8,7 @@ import {
 import { AppState, CardItem, TrackItem, Section, EpisodeItem, FeedItem, TileItem, LyricItem } from "state.slint";
 import {
     Title, Link, IconBtn, Cover, Chip, GreenPlay, PillButton, Bar, ScrollFrame, Card, SectionRow,
-    TrackRow, TableHead, Table, Cols, PageHero, PageStrip, MoreButton, EpisodeRow
+    TrackRow, TableHead, Table, Cols, PageHero, PageStrip, MoreButton, EpisodeRow, Recycle
 } from "parts.slint";
 
 // ---------------------------------------------------------------- browse
@@ -71,8 +71,8 @@ export component BrowseView inherits Rectangle {
     property <length> th: root.tw * 9 / 16;
     property <length> tiles-y: 24px + root.recent-h + 49px;
     property <int> n: AppState.browse-tiles.length;
-    property <int> first: max(0, floor((bs.scroll-y - root.tiles-y) / (root.th + 24px))) * root.cols;
-    property <int> count: max(0, min(root.n - root.first, (ceil(bs.view-height / (root.th + 24px)) + 1) * root.cols));
+    property <int> count: min(root.n, (ceil(bs.view-height / (root.th + 24px)) + 1) * root.cols);
+    property <int> first: clamp(floor((bs.scroll-y - root.tiles-y) / (root.th + 24px)), 0, ceil((root.n - root.count) / root.cols)) * root.cols;
     changed first => { AppState.rows-visible("tiles", root.first, root.count); }
     changed count => { AppState.rows-visible("tiles", root.first, root.count); }
     init => { AppState.rows-visible("tiles", root.first, root.count); }
@@ -91,12 +91,17 @@ export component BrowseView inherits Rectangle {
             index: i;
         }
         Title { x: root.pad; y: 24px + root.recent-h; text: @tr("Hepsine göz at"); font-size: 24px; }
-        for i in root.count: Tile {
-            x: root.pad + Math.mod(root.first + i, root.cols) * (root.tw + 24px);
-            y: root.tiles-y + floor((root.first + i) / root.cols) * (root.th + 24px);
+        for k in root.count: Tile {
+            property <int> i;
+            property <int> place: Recycle.place(k, root.first, root.count);
+            init => { self.i = self.place; }
+            changed place => { self.i = self.place; }
+            x: root.pad + Math.mod(self.i, root.cols) * (root.tw + 24px);
+            y: root.tiles-y + floor(self.i / root.cols) * (root.th + 24px);
             width: root.tw; height: root.th;
-            item: AppState.browse-tiles[root.first + i];
-            clicked => { AppState.open-tile(root.first + i); }
+            visible: self.i < root.n;
+            item: AppState.browse-tiles[self.i];
+            clicked => { AppState.open-tile(self.i); }
         }
     }
 }
@@ -152,8 +157,8 @@ export component ShowView inherits Rectangle {
     property <length> about-h: AppState.page-desc == "" ? 0px : 44px + about.preferred-height + 12px + 17px + 40px;
     property <length> list-y: hero.height + 104px + root.about-h;
     property <length> rows-y: root.list-y + 45px;
-    property <int> first: max(0, floor((ss.scroll-y - root.rows-y) / 224px));
-    property <int> count: max(0, min(root.n - root.first, ceil(ss.view-height / 224px) + 2));
+    property <int> count: min(root.n, ceil(ss.view-height / 224px) + 2);
+    property <int> first: clamp(floor((ss.scroll-y - root.rows-y) / 224px), 0, root.n - root.count);
     property <int> key: AppState.page-key;
     changed key => {
         ss.content-y = 0px;
@@ -168,7 +173,7 @@ export component ShowView inherits Rectangle {
             if AppState.page-can-save: VerticalLayout {
                 alignment: center;
                 PillButton {
-                    text: AppState.page-saved ? @tr("Takip ediliyor") : @tr("Takip et");
+                    text: AppState.page-saved ? @tr("Takip Ediliyor") : @tr("Takip Et");
                     clicked => { AppState.page-save(); }
                 }
             }
@@ -188,14 +193,16 @@ export component ShowView inherits Rectangle {
         }
         Title { x: root.pad; y: root.list-y; text: @tr("Tüm Bölümler"); font-size: 24px; }
         // Rows stick out by their own padding, so the pictures line up with the headings.
-        for i in root.count: EpisodeRow {
-            x: root.pad - 16px; y: root.rows-y + (root.first + i) * 224px; width: root.w + 32px;
-            item: AppState.page-episodes[root.first + i];
-            index: root.first + i;
-        }
-        for i in max(0, root.count - 1): Rectangle {
-            x: root.pad; y: root.rows-y + (root.first + i) * 224px + 222px; width: root.w; height: 1px;
-            background: Theme.line;
+        for k in root.count: EpisodeRow {
+            property <int> place: Recycle.place(k, root.first, root.count);
+            init => { self.index = self.place; }
+            changed place => { self.index = self.place; }
+            x: root.pad - 16px; y: root.rows-y + self.index * 224px; width: root.w + 32px;
+            item: AppState.page-episodes[self.index];
+            if self.index < root.n - 1: Rectangle {
+                x: 16px; y: 222px; width: root.w; height: 1px;
+                background: Theme.line;
+            }
         }
         if root.n == 0: Text {
             x: root.pad; y: root.rows-y + 8px; color: Theme.sub; font-size: 16px;
@@ -496,13 +503,34 @@ export component LyricsView inherits Rectangle {
     // being sung "becomes" the current line and is scrolled to.
     property <bool> placed;
     property <[LyricItem]> lines: AppState.lyrics-lines;
-    changed lines => { root.placed = false; }
+    changed lines => {
+        root.placed = false;
+        root.there = false;
+    }
     Timer {
         interval: 40ms;
         running: !root.placed;
         triggered => { root.placed = true; }
     }
-    function follow(y: length) { sf.content-y = -max(0px, y + 48px - sf.view-height * 0.33); }
+    // Goes straight to the first line after opening, and glides from line to line from then on.
+    property <bool> there;
+    property <int> line: -1;
+    function follow(i: int, y: length) {
+        let next = i == root.line + 1;
+        let at = y + 48px - sf.scroll-y;
+        root.line = i;
+        // Someone who scrolled away to read on is left alone until the song gets there, or is moved.
+        if root.there && next && (at < 0px || at > sf.view-height) {
+            return;
+        }
+        let to = max(0px, y + 48px - sf.view-height * 0.33);
+        if root.there {
+            sf.glide-to(to);
+        } else {
+            root.there = true;
+            sf.jump-to(to);
+        }
+    }
     background: root.plain ? #00000000 : root.ready ? AppState.lyrics-bg : #3a3a3a;
     sf := ScrollFrame {
         content-height: lc.preferred-height + 96px + root.height * 0.4;
@@ -518,7 +546,7 @@ export component LyricsView inherits Rectangle {
                 property <bool> on: root.placed && i == AppState.lyrics-current;
                 changed on => {
                     if self.on {
-                        root.follow(self.y);
+                        root.follow(i, self.y);
                     }
                 }
                 clicked => {

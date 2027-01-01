@@ -2,6 +2,7 @@
 
 #[macro_use]
 mod lang;
+mod about;
 mod api;
 mod covers;
 mod debug;
@@ -50,6 +51,9 @@ slint::include_modules!();
 
 const IMG_S: u32 = 64;
 const IMG_L: u32 = 300;
+/// The pictures of the "Now playing" panel, and the one of the "About the artist" dialog.
+const IMG_M: u32 = 420;
+const IMG_XL: u32 = 768;
 /// How many upcoming tracks are sent to the browser player at once. Spotify plays them back to
 /// back on its own; when the list nears its end, the app sends a new one.
 const WEB_WINDOW: usize = 100;
@@ -274,6 +278,8 @@ struct State {
     /// What the home page is built from (kept on disk) and when it was last brought up to date.
     hd: home::HomeData,
     home_checked: i64,
+    /// The home page has changed, but not on the screen yet, because it is scrolled.
+    home_late: bool,
     /// What the home page is made of is being collected.
     home_busy: bool,
     /// When the podcast rows were read.
@@ -354,6 +360,8 @@ struct State {
     /// context (playlist/album) is loaded and playback continues from there.
     restored: bool,
     artist_info: HashMap<String, (String, String)>,
+    /// For the cards of the "Now playing" panel.
+    facts: about::Facts,
     toast_id: u64,
 
     /// The list last sent to the browser player: positions in `order`, in playback order.
@@ -801,8 +809,8 @@ struct UiState {
     page_owner_img: String,
     page_fixed: Option<Color>,
     np_cover: String,
+    cards: about::Cards,
     avatar: String,
-    artist_img: String,
     images: HashMap<String, Picture>,
     image_order: VecDeque<String>,
     colors: HashMap<String, Color>,
@@ -923,8 +931,46 @@ fn set_sections(u: &mut UiState, which: Secs, secs: &[(String, Vec<Card>)]) {
     target.lists = lists;
 }
 
+/// A downloaded picture on its way into the interface.
+struct Arrived {
+    key: String,
+    url: String,
+    size: u32,
+    img: Option<api::Rgba>,
+    color: Option<(u8, u8, u8)>,
+}
+
+thread_local! {
+    static ARRIVED: std::cell::RefCell<VecDeque<Arrived>> = const { std::cell::RefCell::new(VecDeque::new()) };
+}
+
+/// Pictures tend to arrive in bunches, just when a page is scrolled to them. Putting a whole bunch on the
+/// screen in one frame would make that frame late, so each frame takes as many as fit into `ms`.
+/// Whether some are left.
+fn take_pictures(ms: u64) -> bool {
+    let start = Instant::now();
+    loop {
+        let Some(a) = ARRIVED.with_borrow_mut(|q| q.pop_front()) else { return false };
+        apply_image(a.key, a.url, a.size, a.img, a.color);
+        if start.elapsed() > Duration::from_millis(ms) {
+            return ARRIVED.with_borrow(|q| !q.is_empty());
+        }
+    }
+}
+
+/// While nothing moves: a few at a time, so that the mouse and the keyboard get their turn.
+fn take_pictures_at_rest() {
+    if !pace::moving() && take_pictures(8) {
+        slint::Timer::single_shot(Duration::from_millis(1), take_pictures_at_rest);
+    }
+}
+
 /// When a downloaded image reaches the UI thread: cache it and update the rows waiting for it.
 fn apply_image(key: String, url: String, size: u32, img: Option<api::Rgba>, color: Option<(u8, u8, u8)>) {
+    if size == IMG_M || size == IMG_XL {
+        about::large_arrived(key, &url, size, img);
+        return;
+    }
     let Some(rgba) = img else { return };
     let mut pic = Picture::new(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&rgba.data, rgba.w, rgba.h));
     with_ui(|u| {
@@ -981,9 +1027,7 @@ fn apply_image(key: String, url: String, size: u32, img: Option<api::Rgba>, colo
                 g.set_np_cover(p.get(Cut::Plain));
                 g.set_np_color(col.unwrap_or_else(grey));
             }
-            if u.artist_img == url {
-                g.set_np_artist_img(p.get(Cut::Plain));
-            }
+            about::refresh_videos(u, &url, p);
         }
         if size == IMG_S && u.avatar == url {
             g.set_user_avatar(p.get(Cut::Plain));
@@ -1201,7 +1245,10 @@ impl App {
                 api::fetch_image(&app.http, &url, size).await
             };
             let color = img.as_ref().map(|i| util::dominant(&i.data));
-            let _ = slint::invoke_from_event_loop(move || apply_image(key, url, size, img, color));
+            let _ = slint::invoke_from_event_loop(move || {
+                ARRIVED.with_borrow_mut(|q| q.push_back(Arrived { key, url, size, img, color }));
+                take_pictures_at_rest();
+            });
         });
     }
 
@@ -1510,9 +1557,11 @@ impl App {
             u.page_owner_img.clear();
             u.np_cover.clear();
             u.avatar.clear();
-            u.artist_img.clear();
+            u.cards = Default::default();
         });
         let g = ui.global::<AppState>();
+        g.set_np_videos(Default::default());
+        g.set_np_people(Default::default());
         g.set_login_state("login".into());
         g.set_login_msg(login_hint().into());
         g.set_user_name(SharedString::new());
@@ -2571,6 +2620,10 @@ impl App {
         }
         match nav {
             Nav::Home => {
+                if g.get_view().as_str() != "home" {
+                    g.set_home_seen(0);
+                    self.home_top(ui);
+                }
                 g.set_view("home".into());
                 self.home_opened(ui);
             }
@@ -2893,7 +2946,7 @@ impl App {
         g.set_page_owner(p.owner.as_str().into());
         g.set_page_release(p.release.as_str().into());
         g.set_page_copy(p.copy.as_str().into());
-        g.set_page_meta(p.meta().into());
+        g.set_page_meta(self.st().page_meta(p).into());
         g.set_page_round(p.round);
         g.set_page_liked(p.liked);
         g.set_page_verified(false);
@@ -2979,7 +3032,7 @@ impl App {
             if plain {
                 st.view = (0..p.tracks.len()).collect();
             }
-            (p.clone_head(), p.meta(), new, flags, redraw, p.tracks.len())
+            (p.clone_head(), st.page_meta(p), new, flags, redraw, p.tracks.len())
         };
         let g = ui.global::<AppState>();
         g.set_page_title(p.title.as_str().into());
@@ -3877,14 +3930,14 @@ impl App {
         self.after_track_change();
     }
 
-    /// When the playing track changes: whether autoplay is needed, and new lyrics if they are open.
+    /// When the playing track changes: whether autoplay is needed, and what is shown about the new one.
     fn after_track_change(self: &Arc<Self>) {
         self.check_autoplay();
         self.ui_do(|app, ui| {
-            let g = ui.global::<AppState>();
-            if g.get_view().as_str() == "lyrics" || (g.get_fullscreen() && g.get_fs_lyrics()) {
+            if features::lyrics_shown(&ui.global::<AppState>()) {
                 app.load_lyrics();
             }
+            app.load_cards(ui);
         });
     }
 
@@ -4374,7 +4427,11 @@ impl App {
         let g = ui.global::<AppState>();
         let (cur, ctx_id, ctx_name, liked, playing, shuffle, repeat, artist) = {
             let st = self.st();
-            let artist = st.cur.as_ref().and_then(|t| st.artist_info.get(&t.artist_id()).cloned());
+            let artist = st.cur.as_ref().map(|t| {
+                let (name, picture) = st.artist_face(&t.artist_id());
+                let name = if name.is_empty() { t.artists.first().map(|a| a.1.clone()).unwrap_or_default() } else { name };
+                (name, picture)
+            });
             (
                 st.cur.clone(),
                 st.ctx_id.clone(),
@@ -4408,9 +4465,8 @@ impl App {
             let c = u.image(&t.img_l, IMG_L, Cut::Plain, true);
             g.set_np_cover(c);
             g.set_np_color(u.colors.get(&t.img_l).copied().unwrap_or_else(grey));
-            u.artist_img = aimg.clone();
-            let a = u.image(&aimg, IMG_L, Cut::Plain, true);
-            g.set_np_artist_img(a);
+            g.set_np_cover_l(u.np_large(&t.img_l));
+            g.set_np_artist_img(u.np_artist(&aimg));
         });
     }
 
@@ -4593,6 +4649,9 @@ fn apply_settings(app: &App, ui: &AppWindow) {
     if let Some(w) = v["lib_width"].as_f64() {
         ui.set_lib_width(w as f32);
     }
+    if let Some(w) = v["right_width"].as_f64() {
+        ui.set_right_width(w as f32);
+    }
 }
 
 fn settings_json(app: &App, ui: &AppWindow) -> String {
@@ -4617,6 +4676,7 @@ fn settings_json(app: &App, ui: &AppWindow) -> String {
         "page_compact": g.get_page_compact(),
         "pins": pins,
         "lib_width": ui.get_lib_width(),
+        "right_width": ui.get_right_width(),
     })
     .to_string()
 }
@@ -4657,8 +4717,8 @@ fn init_ui(ui: &AppWindow, app: Arc<App>) {
         page_owner_img: String::new(),
         page_fixed: None,
         np_cover: String::new(),
+        cards: Default::default(),
         avatar: String::new(),
-        artist_img: String::new(),
         images: HashMap::new(),
         image_order: VecDeque::new(),
         colors: HashMap::new(),
@@ -4825,6 +4885,28 @@ fn wire(ui: &AppWindow, app: &Arc<App>) {
     });
     on!(on_dialog_ok, |ui, app| { app.dialog_ok(ui) });
     on!(on_toggle_lyrics, |ui, app| { app.toggle_lyrics(ui) });
+    on!(on_scrolled, |ui, app| {
+        let _ = app;
+        refresh_hover(ui)
+    });
+    on!(on_np_opened, |ui, app| {
+        app.render_np(ui);
+        app.load_cards(ui)
+    });
+    on!(on_np_menu, |ui, app| { app.np_menu(ui) });
+    on!(on_np_copy, |ui, app| { app.np_copy(ui) });
+    on!(on_show_credits, |ui, app| {
+        let t = app.st().cur.clone();
+        if let Some(t) = t {
+            app.open_credits(ui, t);
+        }
+    });
+    on!(on_follow_artist, |ui, app, id, want| { app.save_item(ui, format!("artist:{id}"), want) });
+    on!(on_open_video, |ui, app, i| { app.open_video(ui, i.max(0) as usize) });
+    on!(on_video_menu, |ui, app, i| { app.video_menu(ui, i.max(0) as usize) });
+    on!(on_open_about, |ui, app, id| { app.open_about(ui, &id) });
+    on!(on_about_step, |ui, app, d| { app.about_step(ui, d) });
+    on!(on_about_link, |ui, app, link| { app.about_link(ui, &link) });
     on!(on_lyrics_seek, |ui, app, ms| {
         let _ = ui;
         app.lyrics_seek(ms)
@@ -4842,6 +4924,7 @@ fn wire(ui: &AppWindow, app: &Arc<App>) {
     // extras.rs
     on!(on_card_menu, |ui, app, item| { app.open_card_menu(ui, item.id.as_str()) });
     on!(on_home_chip_changed, |ui, app| { app.home_chip_changed(ui) });
+    on!(on_home_top, |ui, app| { app.home_top(ui) });
     on!(on_feature_save, |ui, app| { app.feature_save(ui) });
     on!(on_page_select, |ui, app, row, ctrl, shift| { app.page_select(ui, row, ctrl, shift) });
     on!(on_page_view_changed, |ui, app| { app.page_query_changed(ui) });
@@ -4898,12 +4981,27 @@ fn note_press(ui: &AppWindow, x: f32, y: f32) {
     g.set_press_tick(g.get_press_tick().wrapping_add(1));
 }
 
+thread_local! {
+    /// Where the mouse is, as long as it is in the window.
+    static POINTER: std::cell::Cell<Option<slint::LogicalPosition>> = const { std::cell::Cell::new(None) };
+}
+
+/// A page has come to rest: what is under the mouse now lights up, without waiting for it to move.
+fn refresh_hover(ui: &AppWindow) {
+    let weak = ui.as_weak();
+    // Later: this is called while the interface handles something else.
+    slint::Timer::single_shot(Duration::ZERO, move || {
+        if let (Some(ui), Some(position)) = (weak.upgrade(), POINTER.get()) {
+            ui.window().dispatch_event(slint::platform::WindowEvent::PointerMoved { position });
+        }
+    });
+}
+
 /// Mouse presses are seen by the window before they reach the element under the pointer. Slint gives
 /// the focus only to what was clicked; an empty area takes the click without taking the focus.
 /// Redraws pass through here too: while something moves, they keep step with the screen (pace.rs).
 fn watch_window(ui: &AppWindow) {
     use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
-    let at = std::cell::Cell::new((0.0f32, 0.0f32));
     let weak = ui.as_weak();
     ui.window().on_winit_window_event(move |w, e| {
         use winit::event::WindowEvent::{KeyboardInput, MouseInput, MouseWheel};
@@ -4913,12 +5011,12 @@ fn watch_window(ui: &AppWindow) {
         match e {
             winit::event::WindowEvent::CursorMoved { position, .. } => {
                 let k = w.scale_factor();
-                at.set((position.x as f32 / k, position.y as f32 / k));
+                POINTER.set(Some(slint::LogicalPosition::new(position.x as f32 / k, position.y as f32 / k)));
             }
+            winit::event::WindowEvent::CursorLeft { .. } => POINTER.set(None),
             winit::event::WindowEvent::MouseInput { state: winit::event::ElementState::Pressed, .. } => {
-                if let Some(ui) = weak.upgrade() {
-                    let (x, y) = at.get();
-                    note_press(&ui, x, y);
+                if let (Some(ui), Some(p)) = (weak.upgrade(), POINTER.get()) {
+                    note_press(&ui, p.x, p.y);
                 }
             }
             winit::event::WindowEvent::RedrawRequested if !pace::draw_now(w) => return EventResult::PreventDefault,

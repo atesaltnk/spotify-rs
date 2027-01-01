@@ -94,7 +94,7 @@ fn clipboard_set(_text: &str) -> bool {
     false
 }
 
-fn spotify_link(uri: &str) -> String {
+pub(crate) fn spotify_link(uri: &str) -> String {
     let mut it = uri.split(':');
     match (it.next(), it.next(), it.next()) {
         (Some("spotify"), Some(kind), Some(id)) => format!("https://open.spotify.com/{kind}/{id}"),
@@ -126,6 +126,11 @@ fn argb_color(v: u32) -> Color {
 /// Whether the page is in the library: Spotify's answer or, until it arrives, the library list.
 fn page_saved(st: &State, p: &PageData) -> Option<bool> {
     p.saved.or_else(|| st.playlists.iter().chain(&st.albums).chain(&st.artists).chain(&st.shows).any(|c| c.id == p.id).then_some(true))
+}
+
+/// Whether the words of the song are on the screen: in a view of their own or in the panel.
+pub(crate) fn lyrics_shown(g: &AppState) -> bool {
+    g.get_view().as_str() == "lyrics" || (g.get_fullscreen() && g.get_fs_lyrics()) || g.get_np_open()
 }
 
 impl App {
@@ -568,17 +573,7 @@ impl App {
                 };
                 self.like_many(ui, uris, !liked);
             }
-            "copy" => {
-                let ok = copy_text(self.debug.as_deref(), &spotify_link(&first.uri));
-                self.toast(
-                    ui,
-                    if ok {
-                        lang::t("Bağlantı panoya kopyalandı", "Link copied to clipboard")
-                    } else {
-                        lang::t("Bağlantı kopyalanamadı", "The link couldn't be copied")
-                    },
-                );
-            }
+            "copy" => self.copy_link(ui, &first.uri),
             "remove-playlist" => {
                 let pid = self.st().page_id.strip_prefix("playlist:").map(String::from);
                 if let Some(pid) = pid {
@@ -595,6 +590,16 @@ impl App {
                 }
             }
         }
+    }
+
+    pub(crate) fn copy_link(self: &Arc<Self>, ui: &AppWindow, uri: &str) {
+        let ok = !uri.is_empty() && copy_text(self.debug.as_deref(), &spotify_link(uri));
+        let msg = if ok {
+            lang::t("Bağlantı panoya kopyalandı", "Link copied to clipboard")
+        } else {
+            lang::t("Bağlantı kopyalanamadı", "The link couldn't be copied")
+        };
+        self.toast(ui, msg);
     }
 
     /// Right-click on a card, a library row or a shortcut.
@@ -688,17 +693,7 @@ impl App {
                 };
                 self.save_item(ui, id, !saved);
             }
-            "copy" => {
-                let ok = page_uri(&id).is_some_and(|u| copy_text(self.debug.as_deref(), &spotify_link(&u)));
-                self.toast(
-                    ui,
-                    if ok {
-                        lang::t("Bağlantı panoya kopyalandı", "Link copied to clipboard")
-                    } else {
-                        lang::t("Bağlantı kopyalanamadı", "The link couldn't be copied")
-                    },
-                );
-            }
+            "copy" => self.copy_link(ui, &page_uri(&id).unwrap_or_default()),
             "edit" | "delete" => {
                 let (title, desc) = {
                     let mut st = self.st();
@@ -941,6 +936,7 @@ impl App {
         let Some(uri) = page_uri(&id) else { return };
         // Show it right away; undo it if Spotify refuses.
         self.page_update(&id, |p| p.saved = Some(want));
+        self.note_follow(&id, want);
         if self.st().page_id == id {
             ui.global::<AppState>().set_page_saved(want);
         }
@@ -969,6 +965,7 @@ impl App {
                 Err(e) => {
                     log(format!("save failed: {e:#}"));
                     app.page_update(&id, |p| p.saved = Some(!want));
+                    app.note_follow(&id, !want);
                     app.ui_do(move |app, ui| {
                         if app.st().page_id == id {
                             ui.global::<AppState>().set_page_saved(!want);
@@ -978,6 +975,14 @@ impl App {
                 }
             }
         });
+    }
+
+    /// The follow buttons of the "Now playing" panel go along with the one on the artist's page.
+    fn note_follow(self: &Arc<Self>, id: &str, on: bool) {
+        if let Some(arid) = id.strip_prefix("artist:") {
+            self.st().facts.follow.insert(arid.to_string(), on);
+            self.ui_do(|app, ui| app.render_cards(ui));
+        }
     }
 
     /// "Save" or "Delete" in the edit / delete dialog.
@@ -1102,7 +1107,7 @@ impl App {
         g.set_page_own(own);
         g.set_page_can_save(!own && saved.is_some() && page_uri(&p.id).is_some());
         g.set_page_saved(saved.unwrap_or(false));
-        g.set_page_bio(p.bio.as_str().into());
+        self.page_about(ui, p);
     }
 
     // ------------------------------------------------------------ lyrics
@@ -1198,6 +1203,10 @@ impl App {
         g.set_lyrics_bg(argb_color(l.bg));
         g.set_lyrics_text(argb_color(l.text));
         g.set_lyrics_hi(argb_color(l.highlight));
+        let [_, r, gr, b] = l.bg.to_be_bytes();
+        let (bg, text) = util::preview_colors(r, gr, b);
+        g.set_preview_bg(Color::from_rgb_u8(bg.0, bg.1, bg.2));
+        g.set_preview_text(Color::from_rgb_u8(text.0, text.1, text.2));
         g.set_lyrics_provider(l.provider.as_str().into());
         g.set_lyrics_current(-1);
         g.set_lyrics_state("ready".into());
@@ -1207,8 +1216,7 @@ impl App {
     /// The line being sung (for time-synced lyrics): called from `tick`.
     pub(crate) fn lyrics_tick(&self, ui: &AppWindow) {
         let g = ui.global::<AppState>();
-        let open = g.get_view().as_str() == "lyrics" || (g.get_fullscreen() && g.get_fs_lyrics());
-        if !open || g.get_lyrics_state().as_str() != "ready" || !g.get_lyrics_synced() {
+        if !lyrics_shown(&g) || g.get_lyrics_state().as_str() != "ready" || !g.get_lyrics_synced() {
             return;
         }
         let pos = self.st().position() as i32 + 250;
@@ -1442,6 +1450,7 @@ impl App {
 
     /// Biography and "Fans also like" for the artist page.
     pub(crate) fn spawn_artist_extras(self: &Arc<Self>, id: &str, arid: &str) {
+        self.load_about(arid);
         let (app, id, arid) = (self.clone(), id.to_string(), arid.to_string());
         self.rt.spawn(async move {
             let Some(session) = app.wait_session(Duration::from_secs(25)).await else { return };

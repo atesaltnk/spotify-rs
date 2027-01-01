@@ -19,7 +19,7 @@ use tokio::{sync::Semaphore, task::JoinSet};
 use crate::api::{Card, Track};
 use crate::lang;
 
-fn img_url(images: &Images, want: ImageSize) -> String {
+pub fn img_url(images: &Images, want: ImageSize) -> String {
     let pick = images.iter().find(|i| i.size == want).or_else(|| images.iter().next());
     pick.and_then(|i| i.id.to_base16().ok())
         .map(|h| format!("https://i.scdn.co/image/{h}"))

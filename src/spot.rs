@@ -1,12 +1,12 @@
 //! Spotify's own client endpoints (through the librespot session) for things the Web API doesn't
-//! give new apps: autoplay (similar songs), song radio, time-synced lyrics, artist biography and
-//! similar artists.
+//! give new apps: autoplay (similar songs), song radio, time-synced lyrics, song credits, artist
+//! biography and similar artists.
 
 use crate::lang;
-use crate::meta::patient;
+use crate::meta::{img_url, patient};
 use anyhow::{Result, anyhow};
 use librespot_core::{session::Session, spotify_uri::SpotifyUri};
-use librespot_metadata::{Artist, Metadata};
+use librespot_metadata::{Artist, Metadata, image::ImageSize};
 use librespot_protocol::autoplay_context_request::AutoplayContextRequest;
 use serde_json::Value;
 
@@ -77,8 +77,32 @@ pub async fn playlist_dates(session: &Session) -> Result<std::collections::HashM
     Ok(out)
 }
 
-/// A name in the credits dialog: (role heading, name, artist id or "").
-pub type Credit = (String, String, String);
+/// Somebody who worked on a song.
+#[derive(Clone, Debug, Default)]
+pub struct Credit {
+    /// The heading of the role in the credits dialog.
+    pub group: String,
+    /// What this person did, for the card in the "Now playing" panel.
+    pub role: String,
+    pub name: String,
+    /// Artist id or "".
+    pub id: String,
+    /// One of the artists of the song.
+    pub artist: bool,
+}
+
+impl Credit {
+    /// An artist of the song, when Spotify has no credits for it.
+    pub fn performer(id: &str, name: &str) -> Self {
+        Credit {
+            group: lang::t("Seslendirenler", "Performed by").into(),
+            role: lang::t("Ana sanatçı", "Main artist").into(),
+            name: name.into(),
+            id: id.into(),
+            artist: true,
+        }
+    }
+}
 
 /// Who worked on a song, and where the information comes from.
 pub async fn credits(session: &Session, track_id: &str) -> Result<(Vec<Credit>, String)> {
@@ -87,17 +111,29 @@ pub async fn credits(session: &Session, track_id: &str) -> Result<(Vec<Credit>, 
     let v: Value = serde_json::from_slice(&b)?;
     let mut out = Vec::new();
     for role in v["roleCredits"].as_array().into_iter().flatten() {
-        let title = match role["roleTitle"].as_str().unwrap_or("") {
-            "Performers" => lang::t("Seslendirenler", "Performed by"),
-            "Writers" | "Songwriters" | "Composition & Lyrics" => lang::t("Yazanlar", "Written by"),
-            "Producers" | "Production & Engineering" => lang::t("Prodüktörler", "Produced by"),
-            other => other,
+        let title = role["roleTitle"].as_str().unwrap_or("");
+        let (group, did) = match title {
+            "Performers" => (lang::t("Seslendirenler", "Performed by"), lang::t("Ana sanatçı", "Main artist")),
+            "Writers" | "Songwriters" | "Composition & Lyrics" => (lang::t("Yazanlar", "Written by"), lang::t("Yazar", "Writer")),
+            "Producers" | "Production & Engineering" => {
+                (lang::t("Prodüktörler", "Produced by"), lang::t("Prodüktör", "Producer"))
+            }
+            other => (other, other),
         };
         for a in role["artists"].as_array().into_iter().flatten() {
             let name = a["name"].as_str().unwrap_or("");
             let id = a["uri"].as_str().and_then(|u| u.strip_prefix("spotify:artist:")).unwrap_or("");
             if !name.is_empty() {
-                out.push((title.to_string(), name.to_string(), id.to_string()));
+                let guest = a["subroles"].as_array().into_iter().flatten().any(|s| {
+                    s.as_str().is_some_and(|s| s.to_ascii_lowercase().contains("featured"))
+                });
+                out.push(Credit {
+                    group: group.into(),
+                    role: if guest { lang::t("Konuk sanatçı", "Featured artist") } else { did }.into(),
+                    name: name.into(),
+                    id: id.into(),
+                    artist: title == "Performers",
+                });
             }
         }
     }
@@ -181,15 +217,34 @@ pub fn strip_html(s: &str) -> String {
             _ => {}
         }
     }
-    let out = out
-        .replace("&amp;", "&")
-        .replace("&quot;", "\"")
+    unescape(&out).split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The characters that HTML character references stand for.
+pub fn unescape(s: &str) -> String {
+    s.replace("&quot;", "\"")
+        .replace("&#34;", "\"")
         .replace("&#39;", "'")
         .replace("&#x27;", "'")
         .replace("&lt;", "<")
         .replace("&gt;", ">")
-        .replace("&nbsp;", " ");
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+}
+
+/// The artist's biography as Spotify gives it (HTML), and the addresses of the pictures next to it.
+pub async fn biography(session: &Session, artist_id: &str) -> Result<(String, Vec<String>)> {
+    let uri = SpotifyUri::from_uri(&format!("spotify:artist:{artist_id}"))?;
+    let a = patient(|| Artist::get(session, &uri)).await?;
+    let Some(b) = a.biographies.first() else { return Ok(Default::default()) };
+    let mut pictures: Vec<String> = Vec::new();
+    for group in &b.portrait_group {
+        let url = img_url(group, ImageSize::LARGE);
+        if !url.is_empty() && !pictures.contains(&url) {
+            pictures.push(url);
+        }
+    }
+    Ok((b.text.clone(), pictures))
 }
 
 #[derive(Clone, Debug, Default)]

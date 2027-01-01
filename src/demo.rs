@@ -4,6 +4,7 @@
 //! All names are made up. They come in both languages, like the interface.
 
 use crate::{
+    about::{self, About, Video},
     App, AppState, AppWindow, IMG_S, LIKED, Nav, PageData,
     api::{self, Card, Episode, Rgba, Track},
     covers::Cut,
@@ -211,10 +212,17 @@ pub fn image(url: &str, size: u32) -> Option<Rgba> {
     let rad = 0.22 + ((h >> 32) % 20) as f32 / 100.0;
     let stripes = (h >> 40) % 3 == 0;
     let n = size.max(8);
-    let mut data = Vec::with_capacity((n * n * 4) as usize);
-    for y in 0..n {
+    // Videos are wide, the pictures of an artist have all kinds of shapes.
+    let m = match key {
+        k if k.starts_with("video") => n * 9 / 16,
+        k if k.ends_with("-wide") => n * 2 / 3,
+        k if k.ends_with("-tall") => n * 5 / 4,
+        _ => n,
+    };
+    let mut data = Vec::with_capacity((n * m * 4) as usize);
+    for y in 0..m {
         for x in 0..n {
-            let (fx, fy) = (x as f32 / n as f32, y as f32 / n as f32);
+            let (fx, fy) = (x as f32 / n as f32, y as f32 / m as f32);
             let t = ((fx + fy) / 2.0).clamp(0.0, 1.0);
             let mut c = [
                 a.0 as f32 + (b.0 as f32 - a.0 as f32) * t,
@@ -236,11 +244,47 @@ pub fn image(url: &str, size: u32) -> Option<Rgba> {
             data.extend_from_slice(&[c[0] as u8, c[1] as u8, c[2] as u8, 255]);
         }
     }
-    Some(Rgba { w: n, h: n, data })
+    Some(Rgba { w: n, h: m, data })
 }
 
 fn img(key: &str) -> (String, String) {
     (format!("demo:{key}"), format!("demo:{key}"))
+}
+
+/// What the cards of the "Now playing" panel say about an artist.
+fn about(i: usize) -> About {
+    let name = say(ARTISTS[i]);
+    let other = (i + 2) % ARTISTS.len();
+    let friend = format!("<a href=\"spotify:artist:dR{other}\">{}</a>", say(ARTISTS[other]));
+    let bio = tr!(
+        "{name}, bu demo kitaplığındaki uydurma bir sanatçıdır. İlk şarkılarını {friend} ile birlikte küçük bir odada kaydetti; \
+         gerçek hesapla girişte burada Spotify'daki biyografi görünür.\n\nİkinci paragraf yalnızca uzun yazıların nasıl \
+         durduğunu göstermek için var: satırlar sütunun sonunda kırılır, isimler tıklanabilir ve paragrafların arası açıktır. \
+         Uzun bir turneden sonra yeni albümü için yeniden stüdyoya girdi.\n\nSon paragraf kısadır.",
+        "{name} is a made-up artist of this demo library. The first songs were recorded in a small room together with {friend}; \
+         with a real account the biography from Spotify shows up here.\n\nThe second paragraph is only here to show what long \
+         texts look like: lines break at the end of the column, names can be clicked and there is space between paragraphs. \
+         After a long tour it was back to the studio for a new album.\n\nThe last paragraph is a short one."
+    );
+    let video = |k: usize| {
+        let t = track(i + k * ARTISTS.len(), 0);
+        Video { uri: t.uri, title: t.title, artists: t.artists, img: format!("demo:video{i}{k}"), explicit: k == 1 }
+    };
+    About {
+        name: name.into(),
+        listeners: [96_163_233, 1_204_518, 48_902, 7_315_006][i % 4],
+        followers: [121_480_772, 890_114, 12_037, 3_960_245][i % 4],
+        // One without a biography and one without videos, as it happens.
+        bio: if i == 5 { String::new() } else { bio },
+        avatar: format!("demo:artist{i}"),
+        gallery: ["-wide", "-tall", ""].iter().map(|s| format!("demo:artist{i}{s}")).collect(),
+        links: [("Instagram", "instagram"), ("X", "x"), ("Wikipedia", "wikipedia")]
+            .iter()
+            .map(|(n, a)| (n.to_string(), format!("https://example.com/{a}")))
+            .collect(),
+        videos: if i == 4 { Vec::new() } else { (0..6).map(video).collect() },
+        until: i64::MAX,
+    }
 }
 
 fn kind_name(kind: &str) -> &'static str {
@@ -751,6 +795,22 @@ impl crate::App {
             for (i, a) in ARTISTS.iter().enumerate() {
                 st.artist_info.insert(format!("dR{i}"), (say(*a).to_string(), format!("demo:artist{i}")));
             }
+            for i in 0..ARTISTS.len() {
+                st.facts.known.insert(format!("dR{i}"), Arc::new(about(i)));
+            }
+            st.facts.follow.insert("dR0".into(), false);
+            st.facts.people = cur.as_ref().map(|t| {
+                let mut c: Vec<_> = t.artists.iter().map(|(id, name)| crate::spot::Credit::performer(id, name)).collect();
+                let first = t.artists[0].1.as_str();
+                for (role, name) in [
+                    (lang::t("Yazar", "Writer"), say(ARTISTS[5])),
+                    (lang::t("Yazar", "Writer"), first),
+                    (lang::t("Prodüktör", "Producer"), say(ARTISTS[5])),
+                ] {
+                    c.push(crate::spot::Credit { group: role.into(), role: role.into(), name: name.into(), ..Default::default() });
+                }
+                (t.uri.clone(), about::people(&c))
+            });
             st.history = vec![Nav::Home];
             st.hist_pos = 0;
             st.queue = queue.clone();

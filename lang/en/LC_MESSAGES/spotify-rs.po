@@ -60,8 +60,11 @@ msgstr "All"
 msgid "Müzik"
 msgstr "Music"
 
-msgid "Takip ediliyor"
+msgid "Takip Ediliyor"
 msgstr "Following"
+
+msgid "Takip Et"
+msgstr "Follow"
 
 msgid "Takip et"
 msgstr "Follow"
@@ -180,14 +183,23 @@ msgstr "Log in"
 msgid "Client ID'yi değiştir"
 msgstr "Change the Client ID"
 
-msgid "Bir şey çaldığında burada görünecek."
-msgstr "What you play will show up here."
-
 msgid "Sanatçı hakkında"
 msgstr "About the artist"
 
-msgid "Sanatçı profilini aç"
-msgstr "Open artist profile"
+msgid "Şarkı sözleri önizlemesi"
+msgstr "Lyrics preview"
+
+msgid "İlgili müzik videoları"
+msgstr "Related music videos"
+
+msgid "Takipçiler"
+msgstr "Followers"
+
+msgid "Aylık Dinleyiciler"
+msgstr "Monthly Listeners"
+
+msgid "Bu sanatçı için bir tanıtım yazısı yok."
+msgstr "There is no biography for this artist."
 
 msgid "Sıradaki"
 msgstr "Next in queue"

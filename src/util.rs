@@ -536,6 +536,17 @@ pub fn dominant(rgba: &[u8]) -> (u8, u8, u8) {
     ((r * 255.0).round() as u8, (g * 255.0).round() as u8, (b * 255.0).round() as u8)
 }
 
+/// Background and text of the lyrics preview, from the background Spotify picks for the lyrics: the same
+/// hue, dark and calm, with light text on it.
+pub fn preview_colors(r: u8, g: u8, b: u8) -> ((u8, u8, u8), (u8, u8, u8)) {
+    let (h, s, _) = rgb_to_hsl(r as f64 / 255.0, g as f64 / 255.0, b as f64 / 255.0);
+    let make = |s: f64, l: f64| {
+        let (r, g, b) = hsl_to_rgb(h, s, l);
+        ((r * 255.0).round() as u8, (g * 255.0).round() as u8, (b * 255.0).round() as u8)
+    };
+    (make((s * 0.7).min(0.45), 0.21), make((s * 0.5).min(0.35), 0.81))
+}
+
 /// Simple random generator (xorshift); good enough for shuffle order.
 pub struct Rng(u64);
 

@@ -1233,6 +1233,12 @@ impl State {
 
 /// Puts new rows on the page. Rows that didn't change are left alone, so one that the user has moved
 /// sideways stays where it is.
+/// Whether the first `seen` rows, the ones that have been on the screen, stay as they are.
+fn same_start(old: &[Shelf], new: &[Shelf], seen: usize) -> bool {
+    let seen = seen.min(old.len());
+    new.len() >= seen && old[..seen] == new[..seen]
+}
+
 fn set_rows(u: &mut UiState, rows: Vec<Shelf>) {
     for (i, s) in rows.iter().enumerate() {
         if u.home_rows.get(i) == Some(s) {
@@ -1300,11 +1306,45 @@ pub(crate) fn refresh_pics(u: &UiState, g: &AppState, url: &str, size: u32, pic:
 }
 
 impl App {
+    /// Shows what came in the background. While the page is scrolled, a new row above would push away what is
+    /// being looked at: then only rows further down are added, and the rest waits until the page is back at
+    /// the top or opened again.
+    fn refresh_home(self: &Arc<Self>, ui: &AppWindow) {
+        let g = ui.global::<AppState>();
+        let seen = if g.get_view().as_str() == "home" { g.get_home_seen().max(0) as usize } else { 0 };
+        if seen > 0 {
+            let chip = g.get_home_chip().to_string();
+            let (shortcuts, rows, feature) = {
+                let st = self.st();
+                (st.shortcuts.len(), st.home_rows(&chip), st.feature().is_some())
+            };
+            let same = with_ui(|u| {
+                u.shortcuts.cards.len() == shortcuts
+                    && g.get_feature_on() == feature
+                    && same_start(&u.home_rows, &rows, seen)
+            });
+            if same == Some(false) {
+                self.st().home_late = true;
+                return;
+            }
+        }
+        self.render_home(ui);
+    }
+
+    /// The home page is at its top again.
+    pub(crate) fn home_top(self: &Arc<Self>, ui: &AppWindow) {
+        let late = self.st().home_late;
+        if late {
+            self.render_home(ui);
+        }
+    }
+
     pub(crate) fn render_home(self: &Arc<Self>, ui: &AppWindow) {
         let g = ui.global::<AppState>();
         let chip = g.get_home_chip().to_string();
         let (shortcuts, rows, feature, saved) = {
             let mut st = self.st();
+            st.home_late = false;
             st.home_view = st.home_rows(&chip);
             let feature = st.feature().cloned();
             let saved = feature.as_ref().is_some_and(|n| st.albums.iter().any(|a| a.id == n.id));
@@ -1345,7 +1385,7 @@ impl App {
     /// Rebuilds the page from what is known now and shows it.
     fn update_home(self: &Arc<Self>) {
         self.st().rebuild_home();
-        self.ui_do(|app, ui| app.render_home(ui));
+        self.ui_do(|app, ui| app.refresh_home(ui));
     }
 
     /// After "What's new" has been fetched.
@@ -1469,7 +1509,7 @@ impl App {
             st.arrange(util::now_secs());
             st.rebuild_home();
         }
-        self.render_home(ui);
+        self.refresh_home(ui);
     }
 
     async fn read_recent(self: &Arc<Self>) {
@@ -1551,7 +1591,7 @@ impl App {
         self.save_home();
         self.ui_do(|app, ui| {
             app.st().rebuild_home();
-            app.render_home(ui);
+            app.refresh_home(ui);
             app.render_library(ui);
         });
     }
@@ -2080,6 +2120,18 @@ mod tests {
 
     fn artist(id: &str, name: &str) -> Card {
         Card { id: format!("artist:{id}"), title: name.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn what_is_on_the_screen_stays() {
+        let row = |t: &str| Shelf::new("mixes", t, vec![artist("1", t)]);
+        let old = [row("a"), row("b"), row("c")];
+        // More below is fine, something new above or in between is not.
+        assert!(same_start(&old, &[row("a"), row("b"), row("c"), row("d")], 9));
+        assert!(same_start(&old, &[row("a"), row("b"), row("x")], 2));
+        assert!(!same_start(&old, &[row("x"), row("a"), row("b"), row("c")], 1));
+        assert!(!same_start(&old, &[row("a")], 2));
+        assert!(same_start(&[], &[row("a")], 3));
     }
 
     #[test]

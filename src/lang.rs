@@ -115,6 +115,7 @@ mod tests {
             include_str!("../ui/app.slint"),
             include_str!("../ui/extra.slint"),
             include_str!("../ui/menus.slint"),
+            include_str!("../ui/panel.slint"),
             include_str!("../ui/parts.slint"),
             include_str!("../ui/icons.slint"),
             include_str!("../ui/state.slint"),
