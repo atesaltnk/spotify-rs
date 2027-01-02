@@ -244,12 +244,12 @@ export component SetupWindow inherits Window {
                 font-size: 32px; font-weight: 800;
             }
             Text {
-                x: root.pad; y: 176px; width: root.inner;
+                x: root.pad; y: 176px; width: root.inner; height: 44px;
                 text: root.start-menu && root.desktop ? @tr("spotify-rs'i Başlat menüsünden ya da masaüstündeki kısayoldan açabilirsin.")
                     : root.start-menu ? @tr("spotify-rs'i Başlat menüsünden açabilirsin.")
                     : root.desktop ? @tr("spotify-rs'i masaüstündeki kısayoldan açabilirsin.")
                     : @tr("Uygulama şu klasörde: {}", root.dir);
-                color: Theme.sub; font-size: 14px; wrap: word-wrap; line-height-factor: Theme.leading;
+                color: Theme.sub; font-size: 14px; wrap: word-wrap; line-height-factor: Theme.leading; overflow: elide;
             }
             Check {
                 x: root.pad; y: 232px;

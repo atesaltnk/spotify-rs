@@ -1,14 +1,14 @@
-"""spotify-rs simgesi: tuvali kenara kadar dolduran kırmızı daire ve içinde üç beyaz yay.
+"""The spotify-rs icon: a red disc that fills the canvas to its edges, with three white arcs in it.
 
-Tasarım kullanıcının verdiği 32x32 .ico'dan (yalnız o boyutta vardı) alındı ve vektörel olarak
-yeniden çizildi: yaylar o görüntüdeki uç ve tepe noktalarından geçen çember yaylarıdır. Her boyut
-ayrı çizilir ve 8 kat örneklemeyle yumuşatılır; böylece 256 piksele kadar keskin kalır.
+The design comes from a given 32x32 .ico (it existed only in that size) and is drawn anew as shapes:
+the arcs are circle arcs through the ends and the peaks seen in that picture. Every size is drawn
+separately and smoothed with 8x oversampling, so it stays sharp up to 256 pixels.
 
-Çıktı: icon.ico (16-256 arası çok boyutlu; build.rs exe'ye ve kurulum sihirbazına gömer,
-src/winicon.rs pencereye verir), icon.png (256, kurulum sihirbazının ekranlarında) ve istenirse
-önizleme (koyu ve açık zeminde küçük boyutlar 4 kat büyütülmüş).
-Kullanım: python assets/make_icon.py [çıktı klasörü, varsayılan bu klasör] [önizleme.png]
-Gerekli: Pillow.
+Output: icon.ico (16 to 256; build.rs embeds it in the exe and in the setup wizard, src/winicon.rs
+gives it to the window), icon.png (256, for the screens of the setup wizard) and, if asked for, a
+preview (small sizes enlarged 4x on dark and light backgrounds).
+Usage: python assets/make_icon.py [output folder, by default this one] [preview.png]
+Needs Pillow.
 """
 import math
 import sys
@@ -30,7 +30,7 @@ SIZES = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
 
 
 def circle_through(a, b, c):
-    """Üç noktadan geçen çemberin merkezi ve yarıçapı."""
+    """Center and radius of the circle through three points."""
     (ax, ay), (bx, by), (cx, cy) = a, b, c
     d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by))
     ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / d
@@ -39,7 +39,7 @@ def circle_through(a, b, c):
 
 
 def arc_points(a, b, c, steps):
-    """a'dan b üzerinden c'ye giden çember yayı üzerinde eşit aralıklı noktalar."""
+    """Evenly spaced points on the circle arc from a over b to c."""
     (ux, uy), r = circle_through(a, b, c)
     t0 = math.atan2(a[1] - uy, a[0] - ux)
     t1 = math.atan2(b[1] - uy, b[0] - ux)
@@ -100,7 +100,7 @@ def main() -> None:
     if len(sys.argv) > 2:
         save_preview(imgs, Path(sys.argv[2]))
     with Image.open(out / "icon.ico") as ico:
-        print("ico boyutları:", sorted(ico.info.get("sizes", [])))
+        print("sizes in the ico:", sorted(ico.info.get("sizes", [])))
 
 
 if __name__ == "__main__":

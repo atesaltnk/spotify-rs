@@ -220,6 +220,7 @@ mod sys {
         fn GetWindowThreadProcessId(hwnd: Hwnd, pid: *mut u32) -> u32;
         fn GetWindow(hwnd: Hwnd, cmd: u32) -> Hwnd;
         fn IsWindowVisible(hwnd: Hwnd) -> i32;
+        fn GetClassNameW(hwnd: Hwnd, buf: *mut u16, len: i32) -> i32;
         fn PostMessageW(hwnd: Hwnd, msg: u32, w: usize, l: isize) -> i32;
     }
 
@@ -300,6 +301,13 @@ mod sys {
         }
     }
 
+    fn is_helper(h: Hwnd) -> bool {
+        let mut buf = [0u16; 64];
+        // SAFETY: the buffer length is passed correctly.
+        let n = unsafe { GetClassNameW(h, buf.as_mut_ptr(), buf.len() as i32) }.max(0) as usize;
+        String::from_utf16_lossy(&buf[..n]) == "Winit Thread Event Target"
+    }
+
     pub fn post_close(pid: u32) {
         unsafe extern "system" fn collect(h: Hwnd, lp: isize) -> i32 {
             // SAFETY: `lp` is the address of the local Vec below; it lives for the whole EnumWindows call.
@@ -310,12 +318,12 @@ mod sys {
         unsafe {
             let mut all: Vec<Hwnd> = Vec::new();
             EnumWindows(collect, &mut all as *mut Vec<Hwnd> as isize);
-            // Only the visible main window: if winit's hidden helper window gets WM_CLOSE it is destroyed
-            // and the event loop can't exit (the app can then only be killed).
+            // Only the main window: if winit's helper window gets WM_CLOSE it is destroyed and the event
+            // loop can't exit (the app can then only be killed). Windows counts the helper as visible.
             for h in all {
                 let mut owner = 0u32;
                 GetWindowThreadProcessId(h, &mut owner);
-                if owner == pid && IsWindowVisible(h) != 0 && GetWindow(h, GW_OWNER).is_null() {
+                if owner == pid && IsWindowVisible(h) != 0 && GetWindow(h, GW_OWNER).is_null() && !is_helper(h) {
                     PostMessageW(h, WM_CLOSE, 0, 0);
                 }
             }
